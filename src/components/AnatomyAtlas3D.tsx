@@ -616,7 +616,7 @@ function shuffleArray<T>(arr: T[]): T[] {
 
 const _vec3 = new THREE.Vector3();
 const _explodeDir = new THREE.Vector3();
-const _explodeTarget = new THREE.Vector3();
+const _popDir = new THREE.Vector3();
 const _popDir = new THREE.Vector3();
 const _pinProj = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
@@ -871,7 +871,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
   const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
-  const [ghostOthers, setGhostOthers] = useState<boolean>(false);
+const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
+  const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
   const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
   const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredStructureState | null>(
@@ -959,7 +960,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const hoveredKeyRef = useRef<string | null>(null);
   const hiddenKeysRef = useRef<string[]>(hiddenKeys);
   const isolatedKeyRef = useRef<string | null>(isolatedKey);
-  const ghostOthersRef = useRef<boolean>(ghostOthers);
+  const popOutSelectedRef = useRef<boolean>(popOutSelected);
+  const autoSpotlightRef = useRef<boolean>(autoSpotlight);
   const popOutSelectedRef = useRef<boolean>(popOutSelected);
   const autoSpotlightRef = useRef<boolean>(autoSpotlight);
   const clipModeRef = useRef<ClipPlaneMode>(clipMode);
@@ -1260,10 +1262,21 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     requestRenderFnRef.current?.(true);
   }, [isolatedKey]);
 
-  useEffect(() => {
-    ghostOthersRef.current = ghostOthers;
+ useEffect(() => {
+    popOutSelectedRef.current = popOutSelected;
     requestRenderFnRef.current?.(true);
-  }, [ghostOthers]);
+    if (popOutSelected && activeSelectionKey) {
+      requestAnimationFrame(() => {
+        focusKeyFnRef.current?.(activeSelectionKey);
+      });
+    }
+  }, [popOutSelected, activeSelectionKey]);
+
+  useEffect(() => {
+    autoSpotlightRef.current = autoSpotlight;
+    if (autoSpotlight) setGhostOthers(true);
+    requestRenderFnRef.current?.(true);
+  }, [autoSpotlight]);
 useEffect(() => {
     popOutSelectedRef.current = popOutSelected;
     requestRenderFnRef.current?.(true);
@@ -1691,19 +1704,52 @@ useEffect(() => {
     setSpeakingStructure(true);
     window.speechSynthesis.speak(utter);
   };
-const toggleSystemLayer = (id: ConcreteSystemId) => {
-    setVisibleSystems((prev) => {
-      const nextOn = !prev[id];
-      if (id === "integumentary" && nextOn) {
-        setSystemOpacities((op) => ({
-          ...op,
-          integumentary: (op.integumentary ?? 0) < 50 ? 100 : op.integumentary,
-        }));
-      }
-      return {
-        ...prev,
-        [id]: nextOn,
-      };
+const handleRestoreAllHidden = () => {
+    setHiddenKeys([]);
+    setIsolatedKey(null);
+    setGhostOthers(false);
+    setPopOutSelected(false);
+    setAutoSpotlight(false);
+  };
+
+  const handleToggleIsolateSelected = () => {
+    if (!activeSelectionKey) return;
+    setIsolatedKey((prev) =>
+      prev === activeSelectionKey ? null : activeSelectionKey
+    );
+  };
+
+  const handleTogglePopOut = () => {
+    if (!activeSelectionKey) return;
+    setPopOutSelected((prev) => !prev);
+  };
+
+  const handleSearchAndIsolate = (
+    struct: AnatomicalStructureInfo,
+    customMeshName?: string | null,
+    mode: "isolate" | "popout" = "isolate"
+  ) => {
+    const targetKey = customMeshName || struct.id;
+    setSelectedStructure(struct);
+    setSelectedMeshName(customMeshName ?? null);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setHiddenKeys((prev) => prev.filter((k) => k !== targetKey));
+    setVisibleSystems((prev) => ({ ...prev, [struct.system]: true }));
+
+    if (mode === "isolate") {
+      setPopOutSelected(false);
+      setIsolatedKey(targetKey);
+    } else {
+      setIsolatedKey(null);
+      setGhostOthers(true);
+      setPopOutSelected(true);
+    }
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        focusCurrentStructure(struct.graysRegion, targetKey);
+      });
     });
   };
   const isolateSystem = (id: ConcreteSystemId) => {
