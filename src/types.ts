@@ -68,6 +68,10 @@ export type CourseId =
   | "badr_afrikaans";
 
 export type SpecificTermPeriod =
+  | "sem3"
+  | "sem4"
+  | "sem5"
+  | "sem6"
   | "term1"
   | "term2"
   | "term3"
