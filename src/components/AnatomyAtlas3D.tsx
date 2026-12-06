@@ -617,7 +617,7 @@ function shuffleArray<T>(arr: T[]): T[] {
 const _vec3 = new THREE.Vector3();
 const _explodeDir = new THREE.Vector3();
 const _popDir = new THREE.Vector3();
-const _popDir = new THREE.Vector3();
+const _explodeTarget = new THREE.Vector3();
 const _pinProj = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
@@ -689,10 +689,11 @@ function makeFallbackMedicalMaterial(
     });
   }
 if (system === "cardiovascular") {
+    const normName = lower.replace(/[_-]+/g, " ");
     const isVein =
-      /\b(veins?|vena|venae|v\.|vv\.|venous|venule(s)?|vena cava|saphenous|jugular|azygos|sinus|portal|pampiniform|basilic|cephalic)\b/.test(
-        lower
-      ) && !/\b(arter(y|ies|ia|iae)?|aort(a|ic)?)\b/.test(lower);
+      /\b(veins?|vena|venae|v\.|vv\.|venous|venules?|vena cava|saphenous|jugular|azygos|sinus|portal|pampiniform|basilic|cephalic)[lr]?\b/.test(
+        normName
+      ) && !/\b(arter(?:y|ies|ia|iae)?|aort(?:a|ic)?)[lr]?\b/.test(normName);
     return new THREE.MeshStandardMaterial({
       color: isVein ? 0x104cc9 : 0xc91220, // Royal Blue for Veins, Deep Red for Arteries
       roughness: 0.36,
@@ -869,10 +870,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     });
   const [selectedMeshName, setSelectedMeshName] = useState<string | null>(null);
 
-  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
-const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
-  const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
+  const [ghostOthers, setGhostOthers] = useState<boolean>(false);
   const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
   const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredStructureState | null>(
@@ -958,10 +958,9 @@ const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
   const selectedIdRef = useRef<string | null>(selectedStructure?.id || "heart");
   const selectedMeshNameRef = useRef<string | null>(selectedMeshName);
   const hoveredKeyRef = useRef<string | null>(null);
-  const hiddenKeysRef = useRef<string[]>(hiddenKeys);
+const hiddenKeysRef = useRef<string[]>(hiddenKeys);
   const isolatedKeyRef = useRef<string | null>(isolatedKey);
-  const popOutSelectedRef = useRef<boolean>(popOutSelected);
-  const autoSpotlightRef = useRef<boolean>(autoSpotlight);
+  const ghostOthersRef = useRef<boolean>(ghostOthers);
   const popOutSelectedRef = useRef<boolean>(popOutSelected);
   const autoSpotlightRef = useRef<boolean>(autoSpotlight);
   const clipModeRef = useRef<ClipPlaneMode>(clipMode);
@@ -1262,7 +1261,17 @@ const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
     requestRenderFnRef.current?.(true);
   }, [isolatedKey]);
 
- useEffect(() => {
+useEffect(() => {
+    isolatedKeyRef.current = isolatedKey;
+    requestRenderFnRef.current?.(true);
+  }, [isolatedKey]);
+
+  useEffect(() => {
+    ghostOthersRef.current = ghostOthers;
+    requestRenderFnRef.current?.(true);
+  }, [ghostOthers]);
+
+  useEffect(() => {
     popOutSelectedRef.current = popOutSelected;
     requestRenderFnRef.current?.(true);
     if (popOutSelected && activeSelectionKey) {
@@ -1277,19 +1286,6 @@ const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
     if (autoSpotlight) setGhostOthers(true);
     requestRenderFnRef.current?.(true);
   }, [autoSpotlight]);
-useEffect(() => {
-    popOutSelectedRef.current = popOutSelected;
-    requestRenderFnRef.current?.(true);
-    if (popOutSelected && activeSelectionKey) {
-      requestAnimationFrame(() => {
-        focusKeyFnRef.current?.(activeSelectionKey);
-      });
-    }
-  }, [popOutSelected, activeSelectionKey]);
-
-  useEffect(() => {
-    autoSpotlightRef.current = autoSpotlight;
-    if (autoSpotlight) {
       setGhostOthers(true);
     }
     requestRenderFnRef.current?.(true);
@@ -1752,6 +1748,20 @@ const handleRestoreAllHidden = () => {
       });
     });
   };
+ const toggleSystemLayer = (id: ConcreteSystemId) => {
+    setFilterMode("systems");
+    setVisibleSystems((prev) => {
+      const nextVal = !prev[id];
+      if (id === "integumentary" && nextVal) {
+        setSystemOpacities((op) => ({
+          ...op,
+          integumentary: (op.integumentary ?? 100) < 50 ? 100 : op.integumentary,
+        }));
+      }
+      return { ...prev, [id]: nextVal };
+    });
+  };
+
   const isolateSystem = (id: ConcreteSystemId) => {
     setFilterMode("systems");
     setActiveRegion("all");
@@ -1766,7 +1776,7 @@ const handleRestoreAllHidden = () => {
     if (id === "integumentary") {
       setSystemOpacities((prev) => ({
         ...prev,
-        integumentary: (prev.integumentary ?? 40) < 90 ? 100 : prev.integumentary,
+        integumentary: (prev.integumentary ?? 100) < 90 ? 100 : prev.integumentary,
       }));
     }
     setVisibleSystems(makeInitialVisibleSystems(id));
@@ -1840,12 +1850,12 @@ const handleRestoreAllHidden = () => {
     });
   };
 
-  const handleSelectSkinTone = (toneId: string) => {
+const handleSelectSkinTone = (toneId: string) => {
     setSkinToneId(toneId);
     if (!visibleSystems.integumentary) {
       setVisibleSystems((prev) => ({ ...prev, integumentary: true }));
     }
-    if ((systemOpacities.integumentary ?? 40) < 90) {
+    if ((systemOpacities.integumentary ?? 100) < 90) {
       setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
     }
   };
@@ -1985,30 +1995,9 @@ const handleRestoreAllHidden = () => {
     );
   };
 
-  const handleUndoHide = () => {
+ const handleUndoHide = () => {
     setHiddenKeys((prev) => prev.slice(0, -1));
   };
-
-const handleRestoreAllHidden = () => {
-    setHiddenKeys([]);
-    setIsolatedKey(null);
-    setGhostOthers(false);
-    setPopOutSelected(false);
-    setAutoSpotlight(false);
-  };
-
-  const handleToggleIsolateSelected = () => {
-    if (!activeSelectionKey) return;
-    setIsolatedKey((prev) =>
-      prev === activeSelectionKey ? null : activeSelectionKey
-    );
-  };
-
-  const handleTogglePopOut = () => {
-    if (!activeSelectionKey) return;
-    setPopOutSelected((prev) => !prev);
-  };
-
   const CORE_PACK_IDS = useMemo(
     () =>
       new Set([
