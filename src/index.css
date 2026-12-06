@@ -1,0 +1,328 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Outfit", "Google Sans", -apple-system, sans-serif;
+    --font-sans: "Plus Jakarta Sans", "Google Sans Text", -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    --meridian-accent: #1A73E8;
+  }
+
+  [data-accent="uct_navy"] { --meridian-accent: #003B73; }
+  [data-accent="sage"] { --meridian-accent: #1E8E68; }
+  [data-accent="coral"] { --meridian-accent: #D95D5B; }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: #F6F8FC;
+    color: #20252D;
+    transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .dark body {
+    background-color: #131518;
+    color: #E2E5EC;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Gentle Thinking Wave Animation (NotebookLM-inspired) */
+@keyframes meridian-dot-wave {
+  0%, 60%, 100% {
+    transform: translateY(0) scale(0.9);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px) scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes meridian-soft-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.meridian-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.meridian-thinking-dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background-color: currentColor;
+  animation: meridian-dot-wave 1.2s ease-in-out infinite;
+}
+
+.meridian-thinking-dots > span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.meridian-thinking-dots > span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.meridian-spark-thinking {
+  animation: meridian-soft-spin 4.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meridian-thinking-dots > span,
+  .meridian-spark-thinking {
+    animation: none;
+  }
+}
+
+/* Gemini & Google AI Studio Dynamic Gradient Text */
+.gemini-greeting-gradient {
+  background: linear-gradient(90deg, #1A73E8 0%, #4B7BEC 50%, #7B61FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .gemini-greeting-gradient {
+  background: linear-gradient(90deg, #8AB4F8 0%, #A8C7FA 45%, #C5B4FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* NotebookLM & Gemini-Grade Clinical Reading Prose */
+.prose-medical {
+  font-size: 15px;
+  line-height: 1.78;
+  letter-spacing: -0.004em;
+  color: inherit;
+  max-width: 68ch;
+}
+
+.prose-medical > *:first-child {
+  margin-top: 0 !important;
+}
+
+.prose-medical h1,
+.prose-medical h2 {
+  font-family: var(--font-display);
+  font-size: 1.14rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  margin-top: 1.45rem;
+  margin-bottom: 0.55rem;
+  padding-left: 0.7rem;
+  border-left: 3px solid #0B57D0;
+  color: #0F2D5C;
+}
+
+.dark .prose-medical h1,
+.dark .prose-medical h2 {
+  border-left-color: #38BDF8;
+  color: #E0F2FE;
+}
+
+.prose-medical h3 {
+  font-family: var(--font-display);
+  font-size: 0.99rem;
+  font-weight: 650;
+  margin-top: 1.1rem;
+  margin-bottom: 0.4rem;
+  color: #1A5FB4;
+}
+
+.dark .prose-medical h3 {
+  color: #7DD3FC;
+}
+
+.prose-medical h4 {
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 0.9rem;
+  margin-bottom: 0.3rem;
+  color: #5F6368;
+}
+
+.dark .prose-medical h4 {
+  color: #94A3B8;
+}
+
+.prose-medical p {
+  margin-bottom: 0.85rem;
+}
+
+.prose-medical ul,
+.prose-medical ol {
+  margin: 0.5rem 0 1rem 1.3rem;
+}
+
+.prose-medical ul {
+  list-style-type: disc;
+}
+
+.prose-medical ol {
+  list-style-type: decimal;
+}
+
+.prose-medical li {
+  margin-bottom: 0.48rem;
+  padding-left: 0.2rem;
+}
+
+.prose-medical li::marker {
+  color: #0B57D0;
+  font-weight: 600;
+}
+
+.dark .prose-medical li::marker {
+  color: #38BDF8;
+}
+
+/* Important Clinical Details stand out in Display Font + Soft Highlight */
+.prose-medical strong {
+  font-family: var(--font-display);
+  font-weight: 650;
+  color: #0B3D91;
+  background-color: rgba(11, 87, 208, 0.07);
+  padding: 0.04rem 0.32rem;
+  border-radius: 5px;
+}
+
+.dark .prose-medical strong {
+  color: #7DD3FC;
+  background-color: rgba(56, 189, 248, 0.12);
+}
+
+.prose-medical hr {
+  border: 0;
+  height: 1px;
+  background: linear-gradient(to right, transparent, #DDE3EA, transparent);
+  margin: 1.25rem 0;
+}
+
+.dark .prose-medical hr {
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.14), transparent);
+}
+
+/* Soft Comparison Table */
+.prose-medical table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0.25rem 0;
+  font-size: 13px;
+  border: 1px solid #DDE3EA;
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: #FAFBFD;
+}
+
+.dark .prose-medical table {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: #141923;
+}
+
+.prose-medical thead {
+  background-color: #EAF0F9;
+  font-family: var(--font-display);
+}
+
+.dark .prose-medical thead {
+  background-color: #1C2433;
+}
+
+.prose-medical th,
+.prose-medical td {
+  padding: 0.7rem 0.9rem;
+  text-align: left;
+  border-bottom: 1px solid #E4E9F2;
+  vertical-align: top;
+}
+
+.dark .prose-medical th,
+.dark .prose-medical td {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.prose-medical tbody tr:nth-child(even) {
+  background-color: rgba(240, 244, 249, 0.45);
+}
+
+.dark .prose-medical tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.025);
+}
+
+.prose-medical tr:last-child td {
+  border-bottom: none;
+}
+
+.prose-medical code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  font-weight: 500;
+  background-color: #EFF3F9;
+  color: #0B57D0;
+  padding: 0.15rem 0.42rem;
+  border-radius: 6px;
+}
+
+.dark .prose-medical code {
+  background-color: #1E293B;
+  color: #93C5FD;
+}
+/* Smooth custom scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 150, 165, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 150, 165, 0.42);
+}
+
+/* Clean multi-page PDF / Consultant Portfolio printing */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    overflow: visible !important;
+    background: #FFFFFF !important;
+    color: #111827 !important;
+  }
+}

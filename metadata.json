@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Med",
+  "description": "An AI-powered clinical reasoning tutor, active recall studio, and time-management planner designed for medical students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,3355 @@
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  CloudDrivePicker,
+  type CloudAiAction,
+  type CloudPickedFile,
+} from "./CloudDrivePicker";
+import {
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  BookmarkPlus,
+  BookOpen,
+  Brain,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Cloud,
+  Copy,
+  FileCheck2,
+  FileText,
+  Film,
+  Headphones,
+  HelpCircle,
+  Layers,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Network,
+  PanelLeft,
+  PanelRight,
+  Paperclip,
+  Pause,
+  Pin,
+  Play,
+  Plus,
+  Presentation,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Table2,
+  Trash2,
+ AlertTriangle,
+  Info,
+  Upload,
+  Volume2,
+  X,
+} from "lucide-react";
+import type {
+  AttachmentPayload,
+  BodySystemId,
+  ChatMessage,
+  ExamTrack,
+  NotebookLayoutMode,
+  NotebookSource,
+  SourceGuideResult,
+  StudioOutput,
+  ThinkingDepth,
+  TutorMode,
+  UserProfile,
+  WeakSpotTopic,
+} from "../types";
+import {
+  MODE_META,
+  STARTER_PROMPTS,
+  TRACK_LABELS,
+  getTrackLabel,
+} from "../data/seedData";
+import { cleanMedicalMarkdown } from "../utils/markdownClean";
+import { extractAnyFile } from "../utils/fileVault";
+import { FileDropzone } from "./FileDropzone";
+import { GeminiSpark } from "./GeminiSpark";
+
+interface NotebookWorkspaceProps {
+  profile: UserProfile;
+  sources: NotebookSource[];
+  messages: ChatMessage[];
+  mode: TutorMode;
+  track: ExamTrack;
+  thinkingDepth: ThinkingDepth;
+  systemFocus: BodySystemId;
+  isStreaming: boolean;
+  notebookLayout?: NotebookLayoutMode;
+  onNotebookLayoutChange?: (layout: NotebookLayoutMode) => void;
+  onToggleSource: (id: string) => void;
+  onAddSource: (src: Omit<NotebookSource, "id" | "addedAt">) => void;
+  onDeleteSource: (id: string) => void;
+  onTogglePinSource?: (id: string) => void;
+  onMoveSource?: (id: string, dir: "up" | "down") => void;
+  onSystemFocusChange: (sys: BodySystemId) => void;
+  onModeChange: (mode: TutorMode) => void;
+  onTrackChange: (track: ExamTrack) => void;
+  onThinkingDepthChange: (depth: ThinkingDepth) => void;
+  onSendMessage: (
+    text: string,
+    attachment?: AttachmentPayload,
+    overrideMode?: TutorMode
+  ) => void;
+  onSaveCardsToRecall: (
+    title: string,
+    specialty: string,
+    cards: Array<{
+      front: string;
+      back: string;
+      clinicalPearl: string;
+      highYieldTag: string;
+    }>,
+    skipNavigate?: boolean
+  ) => void;
+  onJumpToAnatomy: (sys: BodySystemId) => void;
+  onLogWeakSpot?: (
+    topic: string,
+    source: WeakSpotTopic["source"],
+    detail: string
+  ) => void;
+}
+
+interface SavedStudioEntry {
+  id: string;
+  createdAt: number;
+  focusLabel?: string;
+  output: StudioOutput;
+}
+
+const STUDIO_LIBRARY_KEY = "meridian_studio_library_v1";
+
+function extractNodeText(node: React.ReactNode): string {
+  if (node == null || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractNodeText).join(" ");
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractNodeText(node.props.children);
+  }
+  return "";
+}
+
+const MEDICAL_MARKDOWN_COMPONENTS: React.ComponentProps<typeof ReactMarkdown>["components"] = {
+  table: ({ children }) => (
+    <div className="overflow-x-auto my-3.5 rounded-2xl">
+      <table>{children}</table>
+    </div>
+  ),
+  blockquote: ({ children }) => {
+    const plain = extractNodeText(children);
+    const isAlert =
+      /red flag|warning|trap|contraindic|never|emergency|caution|⚠️|fatal|toxic/i.test(
+        plain
+      );
+    return (
+      <div
+        className={`my-3.5 rounded-2xl border px-4 py-3 text-[13.5px] leading-relaxed flex items-start gap-2.5 ${
+          isAlert
+            ? "bg-amber-50/90 dark:bg-amber-500/10 border-amber-300/80 dark:border-amber-500/35 text-amber-950 dark:text-amber-100"
+            : "bg-[#EEF4FF]/80 dark:bg-cyan-500/10 border-[#C7DAFA] dark:border-cyan-500/30 text-[#0F2D5C] dark:text-slate-100"
+        }`}
+      >
+        {isAlert ? (
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        ) : (
+          <Info className="w-4 h-4 text-[#0B57D0] dark:text-cyan-400 shrink-0 mt-0.5" />
+        )}
+        <div className="min-w-0 flex-1 [&>p]:mb-1 [&>p:last-child]:mb-0">
+          {children}
+        </div>
+      </div>
+    );
+  },
+};
+
+interface ThinkingProcessDrawerProps {
+  msg: ChatMessage;
+  sourceCount: number;
+  expanded: boolean | undefined;
+  onToggle: () => void;
+}
+
+const QUICK_CLINICAL_CHIPS = [
+  "Clinical Pearls & High-Yield Traps",
+  "SA STG / EML Treatment Regimen",
+  "Differential Diagnosis Comparison Table",
+  "Summarize Ashraaf Surgical Principles",
+];
+
+const STUDIO_FOCUS_CHIPS = [
+  "Exam Traps",
+  "SA STG Doses",
+  "5-Min High Yield",
+  "OSCE Viva Prep",
+];
+
+const STUDIO_KIND_META: Record<
+  StudioOutput["kind"],
+  { label: string; badgeCls: string }
+> = {
+  study_guide: { label: "Study Guide", badgeCls: "bg-cyan-500/15 text-cyan-500" },
+  slides: { label: "Slide Deck", badgeCls: "bg-sky-500/15 text-sky-400" },
+  video_overview: { label: "Video Explainer", badgeCls: "bg-rose-500/15 text-rose-400" },
+  briefing: { label: "Briefing Doc", badgeCls: "bg-teal-500/15 text-teal-400" },
+  audio_overview: { label: "Audio Deep-Dive", badgeCls: "bg-indigo-500/15 text-indigo-400" },
+  mind_map: { label: "Mind Map", badgeCls: "bg-emerald-500/15 text-emerald-400" },
+  faq: { label: "Viva FAQ", badgeCls: "bg-violet-500/15 text-violet-400" },
+  timeline: { label: "Timeline", badgeCls: "bg-cyan-500/15 text-cyan-400" },
+  quiz: { label: "MCQ Quiz", badgeCls: "bg-amber-500/15 text-amber-400" },
+  matrix: { label: "Compare Table", badgeCls: "bg-purple-500/15 text-purple-400" },
+};
+
+const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
+  msg,
+  sourceCount,
+  expanded,
+  onToggle,
+}) => {
+  const isActivelyThinking = Boolean(
+    msg.isStreaming && !msg.isReasoningComplete && !msg.error
+  );
+  const [liveMs, setLiveMs] = useState<number>(() =>
+    msg.thinkingStartedAt ? Math.max(100, Date.now() - msg.thinkingStartedAt) : 0
+  );
+
+  useEffect(() => {
+    if (!isActivelyThinking || !msg.thinkingStartedAt) return;
+    const start = msg.thinkingStartedAt;
+    const tick = () => setLiveMs(Math.max(100, Date.now() - start));
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [isActivelyThinking, msg.thinkingStartedAt]);
+
+  const displayMs = isActivelyThinking
+    ? liveMs
+    : msg.thinkingDurationMs ?? (msg.reasoning ? 1400 : 0);
+
+  if (!isActivelyThinking && !msg.reasoning && !displayMs) {
+    return null;
+  }
+
+  const secondsText = `${(displayMs / 1000).toFixed(1)}s`;
+  const isOpen = expanded ?? isActivelyThinking;
+
+  return (
+    <div className="rounded-2xl border border-[#E3E9F2] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#141923]/90 backdrop-blur-md transition-all overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs font-medium text-[#3C4657] dark:text-slate-300 hover:bg-[#EBF0F8]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          {isActivelyThinking ? (
+            <>
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[#E0EAFA] dark:bg-cyan-500/15 text-[#1A5FB4] dark:text-cyan-400 shrink-0">
+                <span className="meridian-spark-thinking inline-flex">
+                  <Sparkles className="w-3 h-3" />
+                </span>
+              </span>
+              <span className="truncate font-semibold text-[#1A5FB4] dark:text-cyan-400">
+                Thinking through clinical steps
+              </span>
+              <span
+                aria-hidden="true"
+                className="meridian-thinking-dots text-[#1A5FB4] dark:text-cyan-400 shrink-0"
+              >
+                <span />
+                <span />
+                <span />
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[#E6EDF7] dark:bg-white/10 text-[#1A5FB4] dark:text-cyan-400 shrink-0">
+                <Brain className="w-3 h-3" />
+              </span>
+              <span className="truncate">Clinical reasoning trail</span>
+            </>
+          )}
+        </span>
+
+        <span className="flex items-center gap-2 shrink-0 text-[11px] font-mono tabular-nums text-[#647084] dark:text-slate-400">
+          <span>
+            {isActivelyThinking ? secondsText : `Thought for ${secondsText}`}
+          </span>
+          {isOpen ? (
+            <ChevronDown className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5" />
+          )}
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className="px-4 pb-3.5 pt-2 border-t border-[#E3E9F2] dark:border-white/10 space-y-2 text-xs text-[#4A5568] dark:text-slate-300 leading-relaxed">
+          {msg.reasoning ? (
+            <div className="prose-medical text-xs leading-relaxed">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {cleanMedicalMarkdown(msg.reasoning)}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            <ul className="space-y-1.5 text-[11.5px] text-[#5B677A] dark:text-slate-400">
+              <li className="flex items-center gap-2">
+                <Clock className="w-3 h-3 text-[#1A5FB4] dark:text-cyan-400 shrink-0" />
+                <span>
+                  Reading {sourceCount} active notebook{" "}
+                  {sourceCount === 1 ? "source" : "sources"} and case objectives...
+                </span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Brain className="w-3 h-3 text-[#1A5FB4] dark:text-cyan-400 shrink-0" />
+                <span>
+                  Cross-checking pathophysiology, differentials, and SA STG/EML safety rules...
+                </span>
+              </li>
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+function getStudioTitle(out: StudioOutput): string {
+  if (out.kind === "mind_map") return out.centralTopic;
+  return out.title;
+}
+
+function formatStudioOutputToMarkdown(out: StudioOutput): {
+  title: string;
+  content: string;
+} {
+  if (out.kind === "study_guide") {
+    return {
+      title: `Study Guide: ${out.title}`,
+      content: `# ${out.title}\n\n${out.overview}\n\n## Core Concepts\n${out.keyConcepts
+        .map((k) => `- **${k.term}**: ${k.explanation}`)
+        .join("\n")}\n\n## Exam Traps\n${out.examTraps.map((t) => `- ${t}`).join("\n")}`,
+    };
+  }
+  if (out.kind === "slides") {
+    return {
+      title: `Slides: ${out.title}`,
+      content: `# ${out.title}\n${out.subtitle}\n\n${out.slides
+        .map(
+          (sl, i) =>
+            `## Slide ${i + 1}: ${sl.title}\n${sl.bullets
+              .map((b) => `- ${b}`)
+              .join("\n")}\n> Clinical Callout: ${sl.clinicalCallout}\n*Notes:* ${sl.speakerNotes}`
+        )
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "briefing") {
+    return {
+      title: `Briefing: ${out.title}`,
+      content: `# ${out.title}\n\n${out.summary}\n\n## Diagnostics\n${out.diagnostics
+        .map((d) => `- ${d}`)
+        .join("\n")}\n\n## SA STG Management\n${out.managementSA
+        .map((m) => `- ${m}`)
+        .join("\n")}\n\n## Red Flags\n${out.redFlags.map((r) => `- ${r}`).join("\n")}`,
+    };
+  }
+  if (out.kind === "faq") {
+    return {
+      title: `Viva FAQ: ${out.title}`,
+      content: `# ${out.title}\n\n${out.items
+        .map(
+          (it, i) =>
+            `### Q${i + 1}: ${it.question}\n${it.answer}\n*Examiner Tip:* ${it.examinerTip}`
+        )
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "timeline") {
+    return {
+      title: `Timeline: ${out.title}`,
+      content: `# ${out.title}\n${out.subtitle}\n\n${out.steps
+        .map(
+          (st) =>
+            `### ${st.stage}\n${st.mechanism}\n*Clinical Correlate:* ${st.clinicalCorrelate}`
+        )
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "mind_map") {
+    return {
+      title: `Mind Map: ${out.centralTopic}`,
+      content: `# ${out.centralTopic}\n\n${out.branches
+        .map(
+          (b) =>
+            `## ${b.title}\n${b.nodes.map((n) => `- ${n}`).join("\n")}\n*Clinical Link:* ${b.clinicalLink}`
+        )
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "audio_overview") {
+    return {
+      title: `Audio Script: ${out.title}`,
+      content: `# ${out.title}\n\n${out.turns
+        .map((t) => `**${t.speaker}:** ${t.line}`)
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "video_overview") {
+    return {
+      title: `Video Script: ${out.title}`,
+      content: `# ${out.title}\n\n${out.scenes
+        .map(
+          (sc, i) =>
+            `## Scene ${i + 1}: ${sc.title}\n${sc.visualPoints
+              .map((p) => `- ${p}`)
+              .join("\n")}\n*Narration:* ${sc.narration}`
+        )
+        .join("\n\n")}`,
+    };
+  }
+  if (out.kind === "matrix") {
+    const header = `| ${out.columns.join(" | ")} |`;
+    const sep = `| ${out.columns.map(() => "---").join(" | ")} |`;
+    const rows = out.rows.map((r) => `| ${r.join(" | ")} |`).join("\n");
+    return {
+      title: `Matrix: ${out.title}`,
+      content: `# ${out.title}\n\n${header}\n${sep}\n${rows}\n\n**Takeaway:** ${out.keyTakeaway}`,
+    };
+  }
+  return {
+    title: `Quiz: ${out.title}`,
+    content: `# ${out.title}\n\n${out.questions
+      .map(
+        (q, i) =>
+          `### ${i + 1}. ${q.stem}\nAnswer: **${q.options[q.correctIndex] || ""}**\n${q.explanation}`
+      )
+      .join("\n\n")}`,
+  };
+}
+
+export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
+  profile,
+  sources,
+  messages,
+  mode,
+  track,
+  thinkingDepth,
+  isStreaming,
+  notebookLayout = "three_pane",
+  onNotebookLayoutChange,
+  onToggleSource,
+  onAddSource,
+  onDeleteSource,
+  onTogglePinSource,
+  onMoveSource,
+  onModeChange,
+  onTrackChange,
+  onThinkingDepthChange,
+  onSendMessage,
+  onSaveCardsToRecall,
+  onLogWeakSpot,
+}) => {
+  const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
+    "chat"
+  );
+  const [input, setInput] = useState("");
+  const [attachment, setAttachment] = useState<AttachmentPayload | undefined>(
+    undefined
+  );
+  const [expandedReasoning, setExpandedReasoning] = useState<
+    Record<string, boolean>
+  >({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
+
+  const [showAddSource, setShowAddSource] = useState(false);
+  const [showCloudPicker, setShowCloudPicker] = useState(false);
+  const [srcTitle, setSrcTitle] = useState("");
+  const [srcKind, setSrcKind] =
+    useState<NotebookSource["kind"]>("lecture_notes");
+  const [srcContent, setSrcContent] = useState("");
+  const [pdfReading, setPdfReading] = useState(false);
+
+  // Chatbox File Dropbox & Drag-and-Drop State
+  const [showChatDropbox, setShowChatDropbox] = useState(false);
+  const [isChatDragOver, setIsChatDragOver] = useState(false);
+  const [chatFileBusy, setChatFileBusy] = useState(false);
+  const [saveDroppedToSources, setSaveDroppedToSources] = useState(true);
+  const [isStudioDragOver, setIsStudioDragOver] = useState(false);
+
+  // Persistent NotebookLM Studio Library + Active Output
+  const [studioLibrary, setStudioLibrary] = useState<SavedStudioEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(STUDIO_LIBRARY_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeStudioId, setActiveStudioId] = useState<string | null>(() =>
+    studioLibrary[0]?.id ?? null
+  );
+  const [studioExpanded, setStudioExpanded] = useState(false);
+
+  const [studioFocus, setStudioFocus] = useState("");
+  const [studioLoadingLabel, setStudioLoadingLabel] = useState<string | null>(null);
+  const [studioError, setStudioError] = useState<string | null>(null);
+  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
+
+  // Audio Overview playback controls
+  const [isSpeakingAudio, setIsSpeakingAudio] = useState(false);
+  const [audioTurnIndex, setAudioTurnIndex] = useState<number | null>(null);
+  const [audioRate, setAudioRate] = useState<1 | 1.25 | 1.5>(1);
+
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [showSpeakerNotes, setShowSpeakerNotes] = useState(false);
+  const [videoSceneIndex, setVideoSceneIndex] = useState(0);
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+  const [activeGuideSourceId, setActiveGuideSourceId] = useState<string | null>(
+    null
+  );
+  const [sourceGuides, setSourceGuides] = useState<
+    Record<string, SourceGuideResult>
+  >({});
+  const [guideLoadingId, setGuideLoadingId] = useState<string | null>(null);
+
+  const scrollEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
+  const videoCanvasRef = useRef<HTMLCanvasElement>(null);
+  const audioCancelRef = useRef(false);
+
+  const studioLoading = Boolean(studioLoadingLabel);
+  const activeStudioEntry = useMemo(
+    () => studioLibrary.find((e) => e.id === activeStudioId) || null,
+    [studioLibrary, activeStudioId]
+  );
+  const studioOutput = activeStudioEntry?.output ?? null;
+
+  const latestAudioEntry = useMemo(
+    () =>
+      studioLibrary.find((e) => e.output.kind === "audio_overview") || null,
+    [studioLibrary]
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STUDIO_LIBRARY_KEY,
+        JSON.stringify(studioLibrary.slice(0, 25))
+      );
+    } catch {
+      /* ignore quota limits */
+    }
+  }, [studioLibrary]);
+
+  const orderedSources = useMemo(() => {
+    const pinned = sources.filter((s) => s.pinned);
+    const unpinned = sources.filter((s) => !s.pinned);
+    return [...pinned, ...unpinned];
+  }, [sources]);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [
+    messages.length,
+    messages[messages.length - 1]?.content,
+    messages[messages.length - 1]?.reasoning,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      audioCancelRef.current = true;
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (studioOutput?.kind !== "video_overview") return;
+    const canvas = videoCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const scene =
+      studioOutput.scenes[videoSceneIndex] || studioOutput.scenes[0];
+    if (!scene) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const wrapText = (
+      text: string,
+      x: number,
+      y: number,
+      maxWidth: number,
+      lineHeight: number
+    ): number => {
+      const words = text.split(" ");
+      let line = "";
+      let curY = y;
+      for (const w of words) {
+        const test = line ? `${line} ${w}` : w;
+        if (ctx.measureText(test).width > maxWidth && line) {
+          ctx.fillText(line, x, curY);
+          line = w;
+          curY += lineHeight;
+        } else {
+          line = test;
+        }
+      }
+      if (line) ctx.fillText(line, x, curY);
+      return curY + lineHeight;
+    };
+
+    const drawFrame = (now: number) => {
+      const elapsed = (now - startTime) / 1000;
+      const w = canvas.width;
+      const h = canvas.height;
+
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#0F172A");
+      grad.addColorStop(0.55, "#112240");
+      grad.addColorStop(1, "#0B3B5B");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(168, 199, 250, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 12) {
+        const y =
+          h - 38 + Math.sin(x * 0.025 + elapsed * (isPlayingVideo ? 2.4 : 0.8)) * 7;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(168, 199, 250, 0.18)";
+      ctx.fillRect(22, 18, 190, 24);
+      ctx.fillStyle = "#A8C7FA";
+      ctx.font = "600 11px 'Plus Jakarta Sans', sans-serif";
+      ctx.fillText(
+        `SCENE ${videoSceneIndex + 1}/${studioOutput.scenes.length} · ${scene.highlightTag.toUpperCase()}`,
+        30,
+        34
+      );
+
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "700 20px 'Outfit', sans-serif";
+      let nextY = wrapText(scene.visualHeadline, 22, 72, w - 44, 26);
+      nextY += 8;
+
+      ctx.font = "500 13px 'Plus Jakarta Sans', sans-serif";
+      scene.visualPoints.slice(0, 4).forEach((pt, idx) => {
+        const fade = isPlayingVideo
+          ? Math.min(1, Math.max(0.25, elapsed * 1.4 - idx * 0.35))
+          : 1;
+        ctx.fillStyle = `rgba(226, 232, 240, ${fade})`;
+        ctx.fillText("•", 24, nextY);
+        nextY = wrapText(pt, 38, nextY, w - 62, 18) + 4;
+      });
+
+      const pct = (videoSceneIndex + 1) / Math.max(1, studioOutput.scenes.length);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(22, h - 14, w - 44, 4);
+      ctx.fillStyle = "#60A5FA";
+      ctx.fillRect(22, h - 14, (w - 44) * pct, 4);
+
+      if (isPlayingVideo) {
+        rafId = requestAnimationFrame(drawFrame);
+      }
+    };
+
+    rafId = requestAnimationFrame(drawFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [studioOutput, videoSceneIndex, isPlayingVideo, studioExpanded]);
+
+  const selectedSources = sources.filter((s) => s.selected);
+
+  const showToast = (msg: string) => {
+    setNoticeBanner(msg);
+    setTimeout(() => setNoticeBanner(null), 3200);
+  };
+
+  const stopAllSpeech = () => {
+    audioCancelRef.current = true;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeakingAudio(false);
+    setAudioTurnIndex(null);
+    setIsPlayingVideo(false);
+  };
+
+  const saveStudioEntry = (output: StudioOutput, focusLabel?: string) => {
+    const entry: SavedStudioEntry = {
+      id: `studio-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: Date.now(),
+      focusLabel: focusLabel || undefined,
+      output,
+    };
+    setStudioLibrary((prev) => [entry, ...prev].slice(0, 25));
+    setActiveStudioId(entry.id);
+    setQuizAnswers({});
+    setSlideIndex(0);
+    setShowSpeakerNotes(false);
+    setVideoSceneIndex(0);
+    stopAllSpeech();
+  };
+
+  const handleSelectStudioEntry = (entry: SavedStudioEntry) => {
+    setActiveStudioId(entry.id);
+    setQuizAnswers({});
+    setSlideIndex(0);
+    setShowSpeakerNotes(false);
+    setVideoSceneIndex(0);
+    stopAllSpeech();
+  };
+
+  const handleDeleteStudioEntry = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setStudioLibrary((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (activeStudioId === id) {
+        setActiveStudioId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  };
+
+  const handleResizeTextarea = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  };
+
+  const handleSubmit = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const trimmed = input.trim();
+    if ((!trimmed && !attachment) || isStreaming) return;
+    onSendMessage(
+      trimmed || "Explain this uploaded material clearly.",
+      attachment
+    );
+    setInput("");
+    setAttachment(undefined);
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+  };
+
+ const handleChatFilesSelected = async (files: File[]) => {
+    if (files.length === 0) return;
+    setChatFileBusy(true);
+    try {
+      if (files.length === 1) {
+        const file = files[0];
+        if (file.type.startsWith("image/")) {
+          await new Promise<void>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const result = String(reader.result || "");
+              setAttachment({
+                name: file.name,
+                mimeType: file.type,
+                data: result.split(",")[1] || "",
+                previewUrl: result,
+              });
+              resolve();
+            };
+            reader.onerror = () => resolve();
+            reader.readAsDataURL(file);
+          });
+          setShowChatDropbox(false);
+          return;
+        }
+
+        const parsed = await extractAnyFile(file, { maxPdfPages: 50 });
+        const extractedText = (parsed.fullText || parsed.previewText).trim();
+        setAttachment({
+          name: file.name,
+          mimeType: "text/plain",
+          data: extractedText.slice(0, 24000),
+        });
+        if (saveDroppedToSources && extractedText) {
+          onAddSource({
+            title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
+            kind: "lecture_notes",
+            systemTag: "all",
+            content: extractedText.slice(0, 25000),
+            selected: true,
+          });
+          showToast(`Attached "${file.name}" & saved to active Sources`);
+        } else {
+          showToast(`Attached "${file.name}" to chat`);
+        }
+        setShowChatDropbox(false);
+        return;
+      }
+
+      // Multiple files dropped into Chatbox
+      let addedCount = 0;
+      const combinedSummaries: string[] = [];
+      for (const file of files) {
+        if (file.type.startsWith("image/")) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = String(reader.result || "");
+            setAttachment((prev) =>
+              prev ?? {
+                name: file.name,
+                mimeType: file.type,
+                data: result.split(",")[1] || "",
+                previewUrl: result,
+              }
+            );
+          };
+          reader.readAsDataURL(file);
+          continue;
+        }
+        const parsed = await extractAnyFile(file, { maxPdfPages: 50 });
+        const txt = (parsed.fullText || parsed.previewText).trim();
+        if (txt) {
+          combinedSummaries.push(`[${file.name}]\n${txt.slice(0, 6000)}`);
+          if (saveDroppedToSources) {
+            onAddSource({
+              title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
+              kind: "lecture_notes",
+              systemTag: "all",
+              content: txt.slice(0, 25000),
+              selected: true,
+            });
+            addedCount += 1;
+          }
+        }
+      }
+
+      if (combinedSummaries.length > 0) {
+        setAttachment({
+          name: `${combinedSummaries.length} dropped files`,
+          mimeType: "text/plain",
+          data: combinedSummaries.join("\n\n").slice(0, 24000),
+        });
+      }
+      if (addedCount > 0) {
+        showToast(`Attached & saved ${addedCount} files to active Sources`);
+      }
+      setShowChatDropbox(false);
+    } catch {
+      showToast("Could not read dropped file(s).");
+    } finally {
+      setChatFileBusy(false);
+    }
+  };
+
+  const handleChatFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = "";
+    if (files.length > 0) {
+      await handleChatFilesSelected(files);
+    }
+  };
+
+  const handleChatPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedFiles = e.clipboardData?.files
+      ? Array.from(e.clipboardData.files)
+      : [];
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      void handleChatFilesSelected(pastedFiles);
+    }
+  };
+
+  const ingestSourceFile = async (
+    file: File
+  ): Promise<{ title: string; text: string } | null> => {
+    const parsed = await extractAnyFile(file, { maxPdfPages: 60 });
+    const text = (parsed.fullText || parsed.previewText).trim();
+    if (!text) return null;
+    return {
+      title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
+      text: text.slice(0, 25000),
+    };
+  };
+
+  const handleDroppedFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setPdfReading(true);
+    let addedCount = 0;
+    try {
+      for (const file of files) {
+        try {
+          const parsed = await ingestSourceFile(file);
+          if (parsed && parsed.text.trim()) {
+            onAddSource({
+              title: parsed.title,
+              kind: "lecture_notes",
+              systemTag: "all",
+              content: parsed.text.trim(),
+              selected: true,
+            });
+            addedCount += 1;
+          }
+        } catch {
+          // continue
+        }
+      }
+      if (addedCount > 0) {
+        showToast(
+          addedCount === 1
+            ? "Added file to your active Sources."
+            : `Added ${addedCount} files to your active Sources.`
+        );
+      } else {
+        showToast("Could not extract readable content from those files.");
+      }
+    } finally {
+      setPdfReading(false);
+    }
+  };
+
+  const handleSourceModalFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setPdfReading(true);
+    try {
+      const extracted = await Promise.all(
+        files.map((file) => extractAnyFile(file, { maxPdfPages: 60 }))
+      );
+      if (extracted.length === 1) {
+        const item = extracted[0];
+        setSrcTitle((prev) => prev.trim() || item.title);
+        setSrcContent((item.fullText || item.previewText).slice(0, 25000));
+        if (item.numPages && item.numPages > 60) {
+          showToast(
+            `Extracted first 60 of ${item.numPages} PDF pages cleanly. Upload large books to Resources & Past Papers for full 220+ page indexing.`
+          );
+        }
+      } else {
+        setSrcTitle(
+          (prev) =>
+            prev.trim() ||
+            `${extracted[0].title} (+${extracted.length - 1} more)`
+        );
+        const combined = extracted
+          .map((item) => `=== ${item.fileName} ===\n${item.fullText || item.previewText}`)
+          .join("\n\n");
+        setSrcContent(combined.slice(0, 25000));
+      }
+    } catch {
+      showToast("Could not extract text from those files.");
+    } finally {
+      setPdfReading(false);
+    }
+  };
+
+  const handleSaveNewSource = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!srcTitle.trim() || !srcContent.trim()) return;
+    onAddSource({
+      title: srcTitle.trim(),
+      kind: srcKind,
+      systemTag: "all",
+      content: srcContent.trim(),
+      selected: true,
+    });
+    setSrcTitle("");
+    setSrcContent("");
+    setShowAddSource(false);
+  };
+
+  const handleSaveStudioToSources = () => {
+    if (!studioOutput) return;
+    const { title, content } = formatStudioOutputToMarkdown(studioOutput);
+    onAddSource({
+      title,
+      kind: "studio_saved",
+      systemTag: "all",
+      content,
+      selected: true,
+      pinned: true,
+    });
+    showToast(`Saved "${title}" into your pinned Sources!`);
+  };
+
+  const handleGenerateStudio = async (
+    action:
+      | "study_guide"
+      | "slides"
+      | "video_overview"
+      | "briefing"
+      | "audio_overview"
+      | "mind_map"
+      | "quiz"
+      | "faq"
+      | "timeline",
+    overrideSources?: NotebookSource[]
+  ) => {
+    const activeSrcs = overrideSources && overrideSources.length > 0
+      ? overrideSources
+      : selectedSources;
+    if (activeSrcs.length === 0 && !studioFocus.trim()) {
+      setStudioError("Select at least 1 Source on the left or enter a Focus topic above.");
+      return;
+    }
+    const labelMap: Record<typeof action, string> = {
+      study_guide: "Study Guide",
+      slides: "Slide Deck",
+      video_overview: "Video Explainer",
+      briefing: "Briefing Doc",
+      audio_overview: "Audio Overview",
+      mind_map: "Mind Map",
+      quiz: "MCQ Quiz",
+      faq: "Viva FAQ",
+      timeline: "Cascade Timeline",
+    };
+
+    setStudioLoadingLabel(labelMap[action]);
+    setStudioError(null);
+    stopAllSpeech();
+
+    try {
+      const resp = await fetch("/api/ai/notebook-studio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          sources: activeSrcs,
+          topic: studioFocus.trim() || "Medical School Study Notebook",
+          customFocus: studioFocus.trim(),
+          track,
+          profile,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Unable to generate studio output.");
+      }
+      saveStudioEntry(data, studioFocus.trim());
+      setMobileTab("studio");
+    } catch (err) {
+      setStudioError(
+        err instanceof Error ? err.message : "Failed to generate studio output."
+      );
+    } finally {
+      setStudioLoadingLabel(null);
+    }
+  };
+
+  const handleGenerateMatrixFromMessage = async (
+    msgText: string,
+    customTopic?: string
+  ) => {
+    setStudioLoadingLabel("Comparison Matrix");
+    setStudioError(null);
+    try {
+      const resp = await fetch("/api/ai/clinical-matrix", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: customTopic || "Notebook Comparison Matrix",
+          contextText: msgText,
+          track,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Matrix failed.");
+      saveStudioEntry({ kind: "matrix", ...data }, customTopic);
+      setMobileTab("studio");
+    } catch (err) {
+      setStudioError(err instanceof Error ? err.message : "Matrix failed.");
+    } finally {
+      setStudioLoadingLabel(null);
+    }
+  };
+
+  const handleGenerateStudioMatrix = async () => {
+    if (selectedSources.length === 0 && !studioFocus.trim()) {
+      setStudioError("Select at least 1 Source on the left or enter a Focus topic above.");
+      return;
+    }
+    const contextParts = selectedSources.map(
+      (s) => `${s.title}: ${s.content}`
+    );
+    const contextText = [
+      studioFocus.trim() ? `Focus: ${studioFocus.trim()}` : "",
+      contextParts.join("\n\n"),
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 6000);
+    await handleGenerateMatrixFromMessage(
+      contextText || "High-yield comparison matrix",
+      studioFocus.trim() || "Notebook Sources Comparison Matrix"
+    );
+  };
+
+  const handleLoadSourceGuide = async (src: NotebookSource) => {
+    if (activeGuideSourceId === src.id) {
+      setActiveGuideSourceId(null);
+      return;
+    }
+    setActiveGuideSourceId(src.id);
+    if (sourceGuides[src.id]) return;
+    setGuideLoadingId(src.id);
+    try {
+      const resp = await fetch("/api/ai/source-guide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: src, track, profile }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Failed to summarize source.");
+      setSourceGuides((prev) => ({ ...prev, [src.id]: data }));
+    } catch {
+      setActiveGuideSourceId(null);
+    } finally {
+      setGuideLoadingId(null);
+    }
+  };
+
+  const handleCopyStudioText = (key: string, text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(key);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleExtractCardsFromMessage = async (msgText: string) => {
+    setStudioLoadingLabel("Recall Flashcards");
+    setStudioError(null);
+    try {
+      const resp = await fetch("/api/ai/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topicOrNotes: msgText.slice(0, 4000),
+          track,
+          count: 5,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Card extraction failed.");
+      onSaveCardsToRecall(
+        data.deckTitle || "Notebook Recall Deck",
+        data.specialty || "Medicine",
+        data.cards || []
+      );
+    } finally {
+      setStudioLoadingLabel(null);
+    }
+  };
+
+  // Sequential Audio Overview player with live speaker highlighting & speed support
+  const handleToggleAudioPlayback = (overrideOutput?: StudioOutput) => {
+    const target =
+      overrideOutput?.kind === "audio_overview"
+        ? overrideOutput
+        : studioOutput?.kind === "audio_overview"
+        ? studioOutput
+        : latestAudioEntry?.output.kind === "audio_overview"
+        ? latestAudioEntry.output
+        : null;
+
+    if (
+      !target ||
+      target.kind !== "audio_overview" ||
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window)
+    ) {
+      return;
+    }
+
+    if (isSpeakingAudio) {
+      stopAllSpeech();
+      return;
+    }
+
+    // Ensure the audio note is selected if started from top card
+    if (latestAudioEntry && activeStudioEntry?.output.kind !== "audio_overview") {
+      setActiveStudioId(latestAudioEntry.id);
+    }
+
+    window.speechSynthesis.cancel();
+    audioCancelRef.current = false;
+    setIsSpeakingAudio(true);
+
+    const voices = window.speechSynthesis.getVoices();
+    const turns = target.turns;
+
+    const speakTurn = (idx: number) => {
+      if (audioCancelRef.current || idx >= turns.length) {
+        setIsSpeakingAudio(false);
+        setAudioTurnIndex(null);
+        return;
+      }
+      setAudioTurnIndex(idx);
+      const turn = turns[idx];
+      const utter = new SpeechSynthesisUtterance(turn.line);
+      if (voices.length > 1) {
+        utter.voice = turn.speaker.toLowerCase().includes("maya")
+          ? voices[0]
+          : voices[Math.min(1, voices.length - 1)];
+      }
+      utter.rate = audioRate;
+      utter.onend = () => {
+        if (!audioCancelRef.current) speakTurn(idx + 1);
+      };
+      utter.onerror = () => {
+        setIsSpeakingAudio(false);
+        setAudioTurnIndex(null);
+      };
+      window.speechSynthesis.speak(utter);
+    };
+
+    speakTurn(0);
+  };
+
+  const handleToggleVideoPlayback = () => {
+    if (studioOutput?.kind !== "video_overview") return;
+    if (isPlayingVideo) {
+      stopAllSpeech();
+      return;
+    }
+
+    setIsPlayingVideo(true);
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    audioCancelRef.current = false;
+    const scenes = studioOutput.scenes;
+    const speakFrom = (idx: number) => {
+      if (audioCancelRef.current || idx >= scenes.length) {
+        setIsPlayingVideo(false);
+        return;
+      }
+      setVideoSceneIndex(idx);
+      const utter = new SpeechSynthesisUtterance(scenes[idx].narration);
+      utter.rate = 1.03;
+      utter.onend = () => {
+        if (!audioCancelRef.current) speakFrom(idx + 1);
+      };
+      utter.onerror = () => {
+        setIsPlayingVideo(false);
+      };
+      window.speechSynthesis.speak(utter);
+    };
+    speakFrom(videoSceneIndex);
+  };
+
+  const handleCopySlidesMarkdown = () => {
+    if (studioOutput?.kind !== "slides") return;
+    const md = [
+      `# ${studioOutput.title}`,
+      studioOutput.subtitle,
+      "",
+      ...studioOutput.slides.map(
+        (sl, i) =>
+          `## Slide ${i + 1}: ${sl.title}\n${sl.bullets.map((b) => `- ${b}`).join("\n")}\n\n> Clinical Callout: ${sl.clinicalCallout}\n\n*Speaker Notes:* ${sl.speakerNotes}\n`
+      ),
+    ].join("\n");
+    navigator.clipboard.writeText(md);
+    setCopiedId("slides-deck");
+    setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const addressedStudent = `${profile.salutation ? `${profile.salutation} ` : ""}${profile.preferredName || "Doctor"}`;
+
+  const showDesktopSources =
+    notebookLayout !== "chat_studio" && notebookLayout !== "focus_chat";
+  const showDesktopStudio =
+    notebookLayout !== "sources_chat" && notebookLayout !== "focus_chat";
+  const isSwapped = notebookLayout === "swapped_studio";
+
+  const sourcesOrderCls = isSwapped ? "lg:order-3" : "lg:order-1";
+  const chatOrderCls = "lg:order-2";
+  const studioOrderCls = isSwapped ? "lg:order-1" : "lg:order-3";
+
+  /* Reusable Studio Content Renderer (used in both Side Panel and Expanded Modal) */
+  const renderStudioOutputBody = (out: StudioOutput) => {
+    if (out.kind === "slides") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+                {out.subtitle}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() =>
+                  onSaveCardsToRecall(
+                    out.title || "Slide Deck Recall",
+                    "Notebook Slides",
+                    out.slides.map((sl) => ({
+                      front: sl.title,
+                      back: sl.bullets.join("\n• "),
+                      clinicalPearl: sl.clinicalCallout,
+                      highYieldTag: "Slide Deck",
+                    }))
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+              >
+                <Layers className="w-3 h-3" />
+                To Recall
+              </button>
+              <button
+                onClick={handleCopySlidesMarkdown}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+              >
+                {copiedId === "slides-deck" ? (
+                  <Check className="w-3 h-3 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                {copiedId === "slides-deck" ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>
+
+          {out.slides[slideIndex] && (
+            <div className="p-4 rounded-2xl bg-[#F8FAFD] dark:bg-white/5 border border-[#DDE3EA] dark:border-white/10 space-y-3">
+              <div className="flex items-center justify-between text-[11px] text-[#5F6368] dark:text-slate-400">
+                <span className="font-mono">
+                  Slide {slideIndex + 1} / {out.slides.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setSlideIndex((i) => Math.max(0, i - 1))}
+                    disabled={slideIndex === 0}
+                    className="p-1 rounded-lg hover:bg-[#E4EBF5] dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() =>
+                      setSlideIndex((i) =>
+                        Math.min(out.slides.length - 1, i + 1)
+                      )
+                    }
+                    disabled={slideIndex === out.slides.length - 1}
+                    className="p-1 rounded-lg hover:bg-[#E4EBF5] dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <h4 className="font-display text-sm font-semibold text-[#0B57D0] dark:text-cyan-400">
+                {out.slides[slideIndex].title}
+              </h4>
+
+              <ul className="list-disc pl-4 space-y-1.5 text-xs text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+                {out.slides[slideIndex].bullets.map((b, i) => (
+                  <li key={i}>{b}</li>
+                ))}
+              </ul>
+
+              <div className="p-2.5 rounded-xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-900 dark:text-amber-200">
+                <span className="font-semibold">Clinical Callout: </span>
+                {out.slides[slideIndex].clinicalCallout}
+              </div>
+
+              <div>
+                <button
+                  onClick={() => setShowSpeakerNotes((s) => !s)}
+                  className="text-[11px] font-medium text-[#0B57D0] dark:text-cyan-400 hover:underline cursor-pointer"
+                >
+                  {showSpeakerNotes ? "Hide Speaker Notes" : "Show Speaker Notes"}
+                </button>
+                {showSpeakerNotes && (
+                  <p className="mt-1.5 text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed">
+                    {out.slides[slideIndex].speakerNotes}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (out.kind === "video_overview") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+                {out.durationLabel} · Narrated Canvas Explainer
+              </p>
+            </div>
+            <button
+              onClick={handleToggleVideoPlayback}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-medium shrink-0 cursor-pointer"
+            >
+              {isPlayingVideo ? (
+                <>
+                  <Pause className="w-3.5 h-3.5" />
+                  Pause
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5" />
+                  Play
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="rounded-2xl overflow-hidden border border-white/10 bg-[#0F172A]">
+            <canvas
+              ref={videoCanvasRef}
+              width={460}
+              height={250}
+              className="w-full h-auto block"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {out.scenes.map((sc, idx) => (
+              <button
+                key={idx}
+                onClick={() => {
+                  stopAllSpeech();
+                  setVideoSceneIndex(idx);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                  videoSceneIndex === idx
+                    ? "bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300"
+                    : "bg-[#F0F4F9] dark:bg-white/5 text-[#444746] dark:text-slate-300"
+                }`}
+              >
+                {idx + 1}. {sc.highlightTag}
+              </button>
+            ))}
+          </div>
+
+          {out.scenes[videoSceneIndex] && (
+            <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 text-xs leading-relaxed">
+              <p className="font-semibold text-[#0B57D0] dark:text-cyan-400 mb-1">
+                Narration Script — {out.scenes[videoSceneIndex].title}
+              </p>
+              <p className="text-[#444746] dark:text-slate-300">
+                {out.scenes[videoSceneIndex].narration}
+              </p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (out.kind === "briefing") {
+      return (
+        <div className="space-y-3.5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+                {out.summary}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={() =>
+                  onSaveCardsToRecall(
+                    out.title || "Clinical Briefing",
+                    "SA Clinical",
+                    [
+                      {
+                        front: `${out.title}: Core Diagnostics`,
+                        back: out.diagnostics.join("\n• "),
+                        clinicalPearl: out.redFlags[0] || "Escalate early",
+                        highYieldTag: "Workup",
+                      },
+                      {
+                        front: `${out.title}: SA STG Management`,
+                        back: out.managementSA.join("\n• "),
+                        clinicalPearl: out.redFlags.join("; "),
+                        highYieldTag: "SA STG",
+                      },
+                    ]
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+              >
+                <Layers className="w-3 h-3" />
+                Recall
+              </button>
+              <button
+                onClick={() =>
+                  handleCopyStudioText(
+                    "briefing",
+                    formatStudioOutputToMarkdown(out).content
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+              >
+                {copiedId === "briefing" ? (
+                  <Check className="w-3 h-3 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5">
+            <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+              Diagnostics & Workup
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+              {out.diagnostics.map((d, i) => (
+                <li key={i}>{d}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 space-y-1.5">
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              South African STG / First-Line Management
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+              {out.managementSA.map((m, i) => (
+                <li key={i}>{m}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="p-3 rounded-xl bg-rose-50/70 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 space-y-1.5">
+            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+              Critical Red Flags & Traps
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+              {out.redFlags.map((rf, i) => (
+                <li key={i}>{rf}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      );
+    }
+
+    if (out.kind === "study_guide") {
+      return (
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+                {out.overview}
+              </p>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                onClick={() =>
+                  onSaveCardsToRecall(
+                    out.title || "Study Guide Recall",
+                    "Study Guide",
+                    out.keyConcepts.map((kc) => ({
+                      front: kc.term,
+                      back: kc.explanation,
+                      clinicalPearl: out.examTraps[0] || "Check active sources",
+                      highYieldTag: "Mechanism",
+                    }))
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+              >
+                <Layers className="w-3 h-3" />
+                Recall
+              </button>
+              <button
+                onClick={() =>
+                  handleCopyStudioText(
+                    "study_guide",
+                    formatStudioOutputToMarkdown(out).content
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+              >
+                {copiedId === "study_guide" ? (
+                  <Check className="w-3 h-3 text-emerald-500" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+              Core Mechanisms & Concepts
+            </p>
+            {out.keyConcepts.map((kc, i) => (
+              <div
+                key={i}
+                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10"
+              >
+                <p className="text-xs font-semibold dark:text-white">{kc.term}</p>
+                <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+                  {kc.explanation}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+              Exam Traps to Watch
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[#444746] dark:text-slate-300">
+              {out.examTraps.map((trap, i) => (
+                <li key={i}>{trap}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      );
+    }
+
+    if (out.kind === "audio_overview") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+                ~{out.estimatedMinutes} min study conversation
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  setAudioRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : 1))
+                }
+                className="px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-mono font-semibold dark:text-slate-200 cursor-pointer"
+                title="Playback Speed"
+              >
+                {audioRate}x
+              </button>
+              <button
+                onClick={() => handleToggleAudioPlayback(out)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-medium cursor-pointer"
+              >
+                {isSpeakingAudio ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    Stop
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    Listen
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {out.turns.map((t, i) => {
+              const isSpeakingNow = isSpeakingAudio && audioTurnIndex === i;
+              return (
+                <div
+                  key={i}
+                  className={`p-3 rounded-xl border text-xs leading-relaxed transition-all ${
+                    isSpeakingNow
+                      ? "bg-cyan-500/15 border-cyan-500/50 shadow-sm"
+                      : "bg-[#F8FAFD] dark:bg-white/5 border-[#E9EEF6] dark:border-white/10"
+                  }`}
+                >
+                  <span className="font-semibold text-[#0B57D0] dark:text-cyan-400 flex items-center gap-1.5 mb-1">
+                    <Volume2 className={`w-3 h-3 ${isSpeakingNow ? "animate-pulse" : ""}`} />
+                    {t.speaker}
+                    {isSpeakingNow && (
+                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400">
+                        Speaking
+                      </span>
+                    )}
+                  </span>
+                  <p className="text-[#1F1F1F] dark:text-slate-200">{t.line}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    if (out.kind === "mind_map") {
+      return (
+        <div className="space-y-3">
+          <div className="p-3 rounded-xl bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border border-cyan-500/30 text-center">
+            <p className="font-display text-sm font-semibold text-[#041E49] dark:text-cyan-300">
+              {out.centralTopic}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 pl-2 border-l-2 border-cyan-500/30">
+            {out.branches.map((br, i) => (
+              <div
+                key={i}
+                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5"
+              >
+                <p className="font-display text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+                  {br.title}
+                </p>
+                <ul className="list-disc pl-4 text-xs text-[#1F1F1F] dark:text-slate-200 space-y-0.5">
+                  {br.nodes.map((n, j) => (
+                    <li key={j}>{n}</li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-[#5F6368] dark:text-slate-400 pt-1">
+                  Clinical link: {br.clinicalLink}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (out.kind === "quiz") {
+      const answeredCount = Object.keys(quizAnswers).length;
+      const missedQuestions = out.questions.filter(
+        (q, i) =>
+          quizAnswers[i] !== undefined && quizAnswers[i] !== q.correctIndex
+      );
+      const correctCount = out.questions.reduce(
+        (acc, q, i) => (quizAnswers[i] === q.correctIndex ? acc + 1 : acc),
+        0
+      );
+      const pct = Math.round(
+        (answeredCount / Math.max(1, out.questions.length)) * 100
+      );
+
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-semibold dark:text-white">
+                {out.title}
+              </h3>
+              <p className="text-[11px] font-mono text-[#0B57D0] dark:text-cyan-400">
+                {answeredCount > 0
+                  ? `Score: ${correctCount}/${answeredCount} (${Math.round(
+                      (correctCount / out.questions.length) * 100
+                    )}%)`
+                  : `${out.questions.length} clinical questions`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {missedQuestions.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuizAnswers((prev) => {
+                        const kept: Record<number, number> = {};
+                        out.questions.forEach((q, i) => {
+                          if (prev[i] === q.correctIndex) kept[i] = prev[i];
+                        });
+                        return kept;
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[11px] font-medium cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Retry Missed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSaveCardsToRecall(
+                        `Weak Spots: ${out.title}`,
+                        "Missed Quiz",
+                        missedQuestions.map((q) => ({
+                          front: q.stem,
+                          back: q.options[q.correctIndex] || "",
+                          clinicalPearl: q.explanation,
+                          highYieldTag: "Missed MCQ",
+                        })),
+                        true
+                      );
+                      showToast(
+                        `Sent ${missedQuestions.length} missed question(s) to Active Recall!`
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 text-[11px] font-medium cursor-pointer"
+                  >
+                    <Layers className="w-3 h-3" />
+                    Missed → Recall ({missedQuestions.length})
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onSaveCardsToRecall(
+                    out.title || "MCQ Recall Deck",
+                    "Quiz Review",
+                    out.questions.map((q) => ({
+                      front: q.stem,
+                      back: q.options[q.correctIndex] || "",
+                      clinicalPearl: q.explanation,
+                      highYieldTag: "MCQ Concept",
+                    }))
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+              >
+                <Layers className="w-3 h-3" />
+                All → Recall
+              </button>
+            </div>
+          </div>
+
+          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+            <div
+              className="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 transition-all duration-300"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+
+          {out.questions.map((q, qIdx) => {
+            const chosen = quizAnswers[qIdx];
+            return (
+              <div
+                key={qIdx}
+                className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-2.5"
+              >
+                <p className="text-xs font-medium leading-relaxed dark:text-slate-100">
+                  {qIdx + 1}. {q.stem}
+                </p>
+                <div className="space-y-1.5">
+                  {q.options.map((opt, oIdx) => {
+                    const isPicked = chosen === oIdx;
+                    const isCorrect = q.correctIndex === oIdx;
+                    let cls =
+                      "bg-white dark:bg-white/5 border-[#DDE3EA] dark:border-white/10 dark:text-slate-200 hover:border-cyan-500/40";
+                    if (chosen !== undefined) {
+                      if (isCorrect) {
+                        cls =
+                          "bg-emerald-50 dark:bg-emerald-500/20 border-emerald-500 text-emerald-800 dark:text-emerald-200";
+                      } else if (isPicked) {
+                        cls =
+                          "bg-red-50 dark:bg-rose-500/20 border-rose-500 text-red-700 dark:text-rose-200";
+                      }
+                    }
+                    return (
+                      <button
+                        key={oIdx}
+                        onClick={() => {
+                          if (chosen === undefined && oIdx !== q.correctIndex) {
+                            onLogWeakSpot?.(
+                              out.title || "Studio Quiz Topic",
+                              "quiz",
+                              q.stem
+                            );
+                          }
+                          setQuizAnswers((p) => ({ ...p, [qIdx]: oIdx }));
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-lg border text-xs transition-colors cursor-pointer ${cls}`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+                {chosen !== undefined && (
+                  <p className="text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed pt-1">
+                    {q.explanation}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (out.kind === "matrix") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-semibold dark:text-white">
+              {out.title}
+            </h3>
+            <button
+              onClick={() =>
+                handleCopyStudioText(
+                  "matrix",
+                  formatStudioOutputToMarkdown(out).content
+                )
+              }
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+            >
+              {copiedId === "matrix" ? (
+                <Check className="w-3 h-3 text-emerald-500" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-[#DDE3EA] dark:border-white/10">
+            <table className="w-full text-left text-[11px] border-collapse">
+              <thead className="bg-[#F0F4F9] dark:bg-white/5 dark:text-white">
+                <tr>
+                  {out.columns.map((c, i) => (
+                    <th key={i} className="p-2 font-semibold">
+                      {c}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="dark:text-slate-300">
+                {out.rows.map((r, ri) => (
+                  <tr
+                    key={ri}
+                    className="border-t border-[#E9EEF6] dark:border-white/10"
+                  >
+                    {r.map((cell, ci) => (
+                      <td key={ci} className="p-2 align-top">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-[#0B57D0] dark:text-cyan-400">
+            Takeaway: {out.keyTakeaway}
+          </p>
+        </div>
+      );
+    }
+
+    if (out.kind === "faq") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-semibold dark:text-white">
+              {out.title}
+            </h3>
+            <button
+              onClick={() =>
+                onSaveCardsToRecall(
+                  out.title || "Viva FAQ Deck",
+                  "Viva Prep",
+                  out.items.map((it) => ({
+                    front: it.question,
+                    back: it.answer,
+                    clinicalPearl: it.examinerTip,
+                    highYieldTag: "Viva FAQ",
+                  }))
+                )
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 shrink-0 cursor-pointer"
+            >
+              <Layers className="w-3 h-3" />
+              To Cards
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            {out.items.map((it, idx) => (
+              <div
+                key={idx}
+                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5"
+              >
+                <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+                  Q{idx + 1}. {it.question}
+                </p>
+                <p className="text-xs text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+                  {it.answer}
+                </p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Examiner Trap / Tip: {it.examinerTip}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="font-display text-sm font-semibold dark:text-white">
+              {out.title}
+            </h3>
+            <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+              {out.subtitle}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              onClick={() =>
+                onSaveCardsToRecall(
+                  out.title || "Pathogenesis Cascade",
+                  "Pathophysiology",
+                  out.steps.map((st) => ({
+                    front: `${out.title}: ${st.stage}`,
+                    back: st.mechanism,
+                    clinicalPearl: st.clinicalCorrelate,
+                    highYieldTag: "Cascade",
+                  }))
+                )
+              }
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+            >
+              <Layers className="w-3 h-3" />
+              Recall
+            </button>
+            <button
+              onClick={() =>
+                handleCopyStudioText(
+                  "timeline",
+                  formatStudioOutputToMarkdown(out).content
+                )
+              }
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+            >
+              {copiedId === "timeline" ? (
+                <Check className="w-3 h-3 text-emerald-500" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        </div>
+        <div className="space-y-2.5 pl-3 border-l-2 border-[#0B57D0]/30 dark:border-cyan-500/40">
+          {out.steps.map((st, idx) => (
+            <div
+              key={idx}
+              className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1"
+            >
+              <span className="text-[11px] font-mono font-semibold text-[#0B57D0] dark:text-cyan-400 block">
+                {st.stage}
+              </span>
+              <p className="text-xs font-medium text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+                {st.mechanism}
+              </p>
+              <p className="text-[11px] text-[#444746] dark:text-slate-400">
+                Clinical Correlate: {st.clinicalCorrelate}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 bg-[#F4F7FC] dark:bg-[#0B0E14] transition-colors">
+      {/* Sleek Mobile Segmented Pill Control */}
+      <div className="lg:hidden flex items-center justify-center p-2 border-b border-[#E3E9F2] dark:border-white/10 bg-[#FAFBFD] dark:bg-[#0F131B]">
+        <div className="flex items-center p-1 rounded-full bg-slate-200/70 dark:bg-white/5 border border-slate-300 dark:border-white/10 w-full max-w-sm">
+          {(
+            [
+              { id: "sources", label: `Sources (${selectedSources.length})` },
+              { id: "chat", label: "Study Buddy" },
+              { id: "studio", label: `Studio (${studioLibrary.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setMobileTab(tab.id)}
+              className={`flex-1 py-1 px-3 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                mobileTab === tab.id
+                  ? "bg-white dark:bg-[#1A2233] text-[#0B57D0] dark:text-cyan-400 shadow-xs"
+                  : "text-[#4D5768] dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 3-Pane Rearrangeable NotebookLM Grid */}
+      <div className="flex-1 flex min-h-0 overflow-hidden gap-0 lg:gap-3.5 lg:p-3.5">
+        {/* ===================== SOURCES PANE ===================== */}
+        <section
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (e.dataTransfer.files?.length) {
+              void handleDroppedFiles(e.dataTransfer.files);
+            }
+          }}
+          className={`${
+            mobileTab === "sources" ? "flex" : "hidden"
+          } ${showDesktopSources ? "lg:flex" : "lg:hidden"} ${sourcesOrderCls} flex-col w-full lg:w-[290px] xl:w-[310px] shrink-0 bg-[#FAFBFD] dark:bg-[#11151F] lg:rounded-3xl border-r lg:border border-[#E3E9F2] dark:border-white/10 overflow-hidden transition-colors shadow-xs`}
+        >
+          <div className="px-4 py-3.5 border-b border-[#E9EEF6] dark:border-white/10 flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-white">
+                Sources
+              </h2>
+              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+                {selectedSources.length} of {sources.length} active · Pin/reorder
+              </p>
+            </div>
+            <button
+              onClick={() => setShowAddSource(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-cyan-500/15 hover:bg-[#D3E3FD] dark:hover:bg-cyan-500/25 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-4">
+            <div className="space-y-2">
+              <FileDropzone
+                compact
+                multiple
+                isBusy={pdfReading}
+                busyLabel="Reading dropped files..."
+                title="Drop any file here or browse"
+                onFilesSelected={handleDroppedFiles}
+              />
+
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAddSource(true)}
+                  className="py-1.5 px-2.5 rounded-xl border border-[#E9EEF6] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 hover:border-[#0B57D0] dark:hover:border-cyan-500/40 text-[11px] font-medium text-[#444746] dark:text-slate-300 transition-colors cursor-pointer"
+                >
+                  Paste Text
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCloudPicker(true)}
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl border border-[#E9EEF6] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 hover:border-[#0B57D0] dark:hover:border-cyan-500/40 text-[11px] font-medium text-[#0B57D0] dark:text-cyan-400 transition-colors cursor-pointer"
+                >
+                  <Cloud className="w-3 h-3" />
+                  Cloud Drive
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="px-1 text-xs font-medium text-[#5F6368] dark:text-slate-400 block">
+                Notes, PDFs & Saved Guides
+              </span>
+
+              {orderedSources.map((src) => {
+                const guide = sourceGuides[src.id];
+                const isGuideOpen = activeGuideSourceId === src.id;
+                const isGuideLoading = guideLoadingId === src.id;
+
+                return (
+                  <div key={src.id} className="space-y-1.5">
+                    <div
+                      onClick={() => onToggleSource(src.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onToggleSource(src.id);
+                        }
+                      }}
+                      className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-start gap-2 ${
+                        src.selected
+                          ? "bg-[#F0F4F9] dark:bg-cyan-500/10 border-[#D2DBE8] dark:border-cyan-500/30"
+                          : "bg-white dark:bg-white/3 border-[#E9EEF6] dark:border-white/5 opacity-65 hover:opacity-100"
+                      }`}
+                    >
+                      <span className="mt-0.5 text-[#0B57D0] dark:text-cyan-400 shrink-0">
+                        {src.selected ? (
+                          <CheckSquare className="w-4 h-4" />
+                        ) : (
+                          <Square className="w-4 h-4 text-[#80868B] dark:text-slate-500" />
+                        )}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-1">
+                          <p className="text-xs font-semibold text-[#1F1F1F] dark:text-slate-100 leading-snug line-clamp-2">
+                            {src.title}
+                          </p>
+                          {src.pinned && (
+                            <Pin className="w-3 h-3 text-[#0B57D0] dark:text-cyan-400 shrink-0 mt-0.5" fill="currentColor" />
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5 mt-1">
+                          <p className="text-[10.5px] text-[#5F6368] dark:text-slate-400 truncate">
+                            {src.kind === "studio_saved"
+                              ? "Saved Studio"
+                              : src.kind.replace("_", " ")}{" "}
+                            ·{" "}
+                            <span className="font-mono tabular-nums">
+                              {Math.max(1, Math.round(src.content.length / 100))}00c
+                            </span>
+                          </p>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleLoadSourceGuide(src);
+                              }}
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                                isGuideOpen
+                                  ? "bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300"
+                                  : "text-[#0B57D0] dark:text-cyan-400 hover:bg-[#E4EBF5] dark:hover:bg-white/10"
+                              }`}
+                            >
+                              {isGuideLoading ? (
+                                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="w-2.5 h-2.5" />
+                              )}
+                              Guide
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {onTogglePinSource && (
+                          <button
+                            type="button"
+                            onClick={() => onTogglePinSource(src.id)}
+                            title={src.pinned ? "Unpin source" : "Pin to top"}
+                            className={`p-0.5 rounded cursor-pointer ${
+                              src.pinned
+                                ? "text-[#0B57D0] dark:text-cyan-400"
+                                : "text-[#5F6368] hover:text-[#0B57D0] dark:hover:text-cyan-400"
+                            }`}
+                          >
+                            <Pin className="w-3 h-3" />
+                          </button>
+                        )}
+                        {onMoveSource && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onMoveSource(src.id, "up")}
+                              title="Move up"
+                              className="p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onMoveSource(src.id, "down")}
+                              title="Move down"
+                              className="p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSource(src.id)}
+                          aria-label="Remove source"
+                          className="p-0.5 text-[#5F6368] hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isGuideOpen && (
+                      <div className="ml-3 p-3 rounded-2xl bg-[#F8FAFD] dark:bg-[#141923] border border-[#D2DBE8] dark:border-white/10 space-y-2.5">
+                        {isGuideLoading ? (
+                          <div className="flex items-center gap-2 text-[11px] text-[#5F6368] dark:text-slate-400">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-500" />
+                            <span>Summarizing source guide...</span>
+                          </div>
+                        ) : guide ? (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400">
+                                Source Guide
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveGuideSourceId(null)}
+                                className="text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed">
+                              {guide.summary}
+                            </p>
+                            {guide.keyTopics.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {guide.keyTopics.map((topic, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="px-2 py-0.5 rounded-md bg-white dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 text-[10px] font-medium text-[#444746] dark:text-slate-300"
+                                  >
+                                    {topic}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {guide.suggestedQuestions.length > 0 && (
+                              <div className="space-y-1 pt-1 border-t border-[#E9EEF6] dark:border-white/10">
+                                <span className="text-[10px] font-medium text-[#5F6368] dark:text-slate-400 block">
+                                  Ask from this source:
+                                </span>
+                                {guide.suggestedQuestions.map((q, qi) => (
+                                  <button
+                                    key={qi}
+                                    type="button"
+                                    onClick={() => {
+                                      onSendMessage(q, undefined, "synthesis");
+                                      setMobileTab("chat");
+                                    }}
+                                    className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[11px] text-[#0B57D0] dark:text-cyan-400 leading-snug transition-colors cursor-pointer"
+                                  >
+                                    {q}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* ===================== CENTER PANE: Study Buddy Chat ===================== */}
+        <section
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isChatDragOver) setIsChatDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+            setIsChatDragOver(false);
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer?.files?.length) {
+              e.preventDefault();
+              setIsChatDragOver(false);
+              void handleChatFilesSelected(Array.from(e.dataTransfer.files));
+            }
+          }}
+          className={`${
+            mobileTab === "chat" ? "flex" : "hidden"
+          } lg:flex ${chatOrderCls} relative flex-1 flex-col min-w-0 bg-[#FAFBFD] dark:bg-[#0E121B] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
+            isChatDragOver
+              ? "border-cyan-500 ring-2 ring-cyan-500/40"
+              : "border-[#E3E9F2] dark:border-white/10"
+          }`}
+        >
+          {isChatDragOver && (
+            <div className="absolute inset-0 z-30 bg-cyan-500/10 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
+              <div className="px-6 py-5 rounded-3xl bg-white dark:bg-[#141923] border-2 border-dashed border-cyan-500 shadow-2xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
+                <Upload className="w-8 h-8 text-cyan-500 mx-auto" />
+                <p className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white">
+                  Drop Files Straight Into Chat
+                </p>
+                <p className="text-xs text-[#5F6368] dark:text-slate-400">
+                  PDFs, lecture slides, DOCX, notes, or clinical images (ECG/CXR) will attach to prompt
+                </p>
+              </div>
+            </div>
+          )}
+          {onNotebookLayoutChange && (
+            <div className="hidden lg:flex items-center justify-between px-4 py-2.5 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F]/80 text-[11px]">
+              <span className="text-[#5F6368] dark:text-slate-400 font-medium">
+                {selectedSources.length} active sources grounded
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNotebookLayoutChange(
+                      showDesktopSources
+                        ? showDesktopStudio
+                          ? "chat_studio"
+                          : "focus_chat"
+                        : showDesktopStudio
+                        ? "three_pane"
+                        : "sources_chat"
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    showDesktopSources
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <PanelLeft className="w-3 h-3" />
+                  Sources
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNotebookLayoutChange(
+                      notebookLayout === "focus_chat" ? "three_pane" : "focus_chat"
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    notebookLayout === "focus_chat"
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  Focus
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNotebookLayoutChange(
+                      showDesktopStudio
+                        ? showDesktopSources
+                          ? "sources_chat"
+                          : "focus_chat"
+                        : showDesktopSources
+                        ? "three_pane"
+                        : "chat_studio"
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    showDesktopStudio
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <PanelRight className="w-3 h-3" />
+                  Studio
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNotebookLayoutChange(
+                      isSwapped ? "three_pane" : "swapped_studio"
+                    )
+                  }
+                  title="Swap Sources & Studio sides"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl transition-colors cursor-pointer ${
+                    isSwapped
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <ArrowLeftRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {noticeBanner && (
+            <div className="mx-4 mt-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+              {noticeBanner}
+            </div>
+          )}
+
+          {/* Chat Stream */}
+          <div className="flex-1 overflow-y-auto px-4 sm:px-7 pt-6 pb-6">
+            <div className="max-w-2xl mx-auto">
+              {messages.length === 0 ? (
+                <div className="pt-8 sm:pt-12 space-y-8">
+                  <div className="space-y-2">
+                    <div className="inline-flex items-center gap-2 text-xs text-[#5F6368] dark:text-slate-400">
+                      <GeminiSpark size={18} />
+                      <span>
+                        {getTrackLabel(track).short} · {selectedSources.length} active sources
+                      </span>
+                    </div>
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#1F1F1F] dark:text-white text-balance">
+                      Hello, {addressedStudent}
+                    </h1>
+                    <p className="text-sm text-[#5F6368] dark:text-slate-400 leading-relaxed max-w-xl">
+                      Ask questions grounded in your active sources, or turn your notes into study guides, slides, audio overviews, and quizzes in Studio.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {STARTER_PROMPTS.map((item) => (
+                      <button
+                        key={item.id}
+                        onClick={() =>
+                          onSendMessage(item.prompt, undefined, item.mode)
+                        }
+                        className="text-left p-4 rounded-2xl border border-[#E2E8F0] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 hover:bg-[#F0F4F9] dark:hover:bg-cyan-500/10 hover:border-cyan-500/30 transition-all flex flex-col justify-between gap-2 cursor-pointer"
+                      >
+                        <div>
+                          <p className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-white">
+                            {item.title}
+                          </p>
+                          <p className="text-xs text-[#5F6368] dark:text-slate-400 mt-1">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400">
+                          {MODE_META[item.mode].label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {messages.map((msg) => {
+                    if (msg.role === "user") {
+                      return (
+                        <div key={msg.id} className="flex justify-end">
+                          <div className="max-w-[85%] space-y-2">
+                            {msg.attachment && (
+                              <div className="flex justify-end">
+                                {msg.attachment.previewUrl ? (
+                                  <img
+                                    src={msg.attachment.previewUrl}
+                                    alt={msg.attachment.name}
+                                    referrerPolicy="no-referrer"
+                                    className="max-h-48 rounded-2xl border border-[#DDE3EA] dark:border-white/10 object-contain"
+                                  />
+                                ) : (
+                                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/10 text-xs text-slate-200">
+                                    <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                                    {msg.attachment.name}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            <div className="px-4 py-2.5 rounded-2xl rounded-tr-xs bg-gradient-to-r from-cyan-600 to-indigo-600 text-white text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap shadow-md">
+                              {msg.content}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={msg.id} className="flex items-start gap-3">
+                        <div className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 bg-[#EDF2FA] dark:bg-cyan-500/15 border border-transparent dark:border-cyan-500/25">
+                          <GeminiSpark size={15} />
+                        </div>
+
+                        <div className="flex-1 min-w-0 space-y-2.5">
+                          <ThinkingProcessDrawer
+                            msg={msg}
+                            sourceCount={selectedSources.length}
+                            expanded={expandedReasoning[msg.id]}
+                            onToggle={() =>
+                              setExpandedReasoning((p) => {
+                                const current =
+                                  p[msg.id] ??
+                                  Boolean(msg.isStreaming && !msg.isReasoningComplete);
+                                return { ...p, [msg.id]: !current };
+                              })
+                            }
+                          />
+
+                          {msg.error ? (
+                            <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3.5 text-sm text-red-700 dark:text-red-300">
+                              {msg.error}
+                            </div>
+                        ) : msg.content ? (
+                            <div className="prose-medical text-[#20252D] dark:text-slate-200">
+                              <ReactMarkdown
+                                remarkPlugins={[remarkGfm]}
+                                components={MEDICAL_MARKDOWN_COMPONENTS}
+                              >
+                                {cleanMedicalMarkdown(msg.content)}
+                              </ReactMarkdown>
+                            </div>
+                          ) : null}
+
+                          {!msg.isStreaming && msg.content && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard.writeText(msg.content);
+                                  setCopiedId(msg.id);
+                                  setTimeout(() => setCopiedId(null), 1500);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                              >
+                                {copiedId === msg.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                {copiedId === msg.id ? "Copied" : "Copy"}
+                              </button>
+
+                              <button
+                                onClick={() =>
+                                  handleGenerateMatrixFromMessage(msg.content)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                Comparison Table
+                              </button>
+
+                              <button
+                                onClick={() =>
+                                  handleExtractCardsFromMessage(msg.content)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                              >
+                                <Layers className="w-3.5 h-3.5" />
+                                Save as Flashcards
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={scrollEndRef} />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ===================== GEMINI FLOATING ISLAND COMPOSER ===================== */}
+          <div className="shrink-0 px-4 sm:px-6 pb-4 pt-2 border-t border-[#E9EEF6] dark:border-white/5 bg-gradient-to-t from-[#FAFBFD] dark:from-[#0E121B] via-[#FAFBFD] dark:via-[#0E121B] to-transparent">
+            <div className="max-w-2xl mx-auto space-y-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {QUICK_CLINICAL_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => onSendMessage(chip, undefined, "synthesis")}
+                    className="shrink-0 px-3 py-1 rounded-full bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-cyan-500/15 border border-slate-200 dark:border-white/10 hover:border-cyan-500/40 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#0B57D0] dark:hover:text-cyan-300 transition cursor-pointer"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+            <form
+                onSubmit={handleSubmit}
+                className="rounded-3xl bg-white dark:bg-[#141923]/95 backdrop-blur-2xl border border-[#DDE3EA] dark:border-white/15 shadow-lg focus-within:ring-2 focus-within:ring-cyan-500/50 px-4 py-3 transition-all"
+              >
+                {showChatDropbox && (
+                  <div className="mb-3 space-y-2">
+                    <FileDropzone
+                      compact
+                      multiple
+                      isBusy={chatFileBusy}
+                      busyLabel="Reading files for chat..."
+                      title="Drop PDFs, ECG/CXR images, DOCX, PPTX, or notes here"
+                      subtitle="Or click to browse · You can also paste screenshots (Ctrl+V)"
+                      onFilesSelected={handleChatFilesSelected}
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-[#5F6368] dark:text-slate-400 px-1">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={saveDroppedToSources}
+                          onChange={(e) => setSaveDroppedToSources(e.target.checked)}
+                          className="accent-cyan-500 rounded"
+                        />
+                        Also save dropped documents to Sources pane
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowChatDropbox(false)}
+                        className="text-slate-400 hover:text-slate-200 cursor-pointer"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {attachment && (
+                  <div className="mb-2 flex items-center gap-2 bg-slate-100 dark:bg-white/10 px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-white/10 w-fit">
+                    <FileText className="w-3.5 h-3.5 text-cyan-500" />
+                    <span className="text-xs truncate max-w-[180px] dark:text-slate-200">
+                      {attachment.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachment(undefined)}
+                      className="text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+               <textarea
+                  ref={textareaRef}
+                  rows={1}
+                  value={input}
+                  onPaste={handleChatPaste}
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    handleResizeTextarea();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSubmit();
+                    }
+                  }}
+                  placeholder={`Ask about your ${selectedSources.length} active sources, or drop/paste a file...`}
+                  className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none leading-relaxed max-h-[140px]"
+                />
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/5 mt-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <input
+                      ref={chatFileInputRef}
+                      type="file"
+                      multiple
+                      onChange={handleChatFilePick}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => chatFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-transparent dark:border-white/10 transition whitespace-nowrap cursor-pointer"
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      Attach
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowChatDropbox((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs border transition whitespace-nowrap cursor-pointer ${
+                        showChatDropbox
+                          ? "bg-cyan-500/15 border-cyan-500/40 text-[#0B57D0] dark:text-cyan-300 font-semibold"
+                          : "bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-cyan-500/15 text-[#444746] dark:text-slate-300 border-transparent dark:border-white/10"
+                      }`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      Dropbox
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudPicker(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-cyan-500/15 text-[#0B57D0] dark:text-cyan-400 border border-transparent dark:border-white/10 transition whitespace-nowrap cursor-pointer"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      Cloud Drive
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={(!input.trim() && !attachment) || isStreaming}
+                    aria-label="Send message"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                      (!input.trim() && !attachment) || isStreaming
+                        ? "bg-[#DDE3EA] dark:bg-white/10 text-[#80868B] dark:text-slate-500"
+                        : "bg-gradient-to-r from-cyan-500 to-indigo-500 text-white shadow-md shadow-cyan-500/25 hover:brightness-110 active:scale-95"
+                    }`}
+                  >
+                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                </div>
+              </form>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#5F6368] dark:text-slate-400">
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Tutor Mode"
+                    value={mode}
+                    onChange={(e) => onModeChange(e.target.value as TutorMode)}
+                    className="bg-transparent font-medium text-[#444746] dark:text-slate-300 outline-none cursor-pointer"
+                  >
+                    {(Object.keys(MODE_META) as TutorMode[]).map((m) => (
+                      <option key={m} value={m} className="dark:bg-[#11151F]">
+                        {MODE_META[m].label}
+                      </option>
+                    ))}
+                  </select>
+                  <span aria-hidden="true">·</span>
+                  <select
+                    aria-label="Exam Track"
+                    value={track}
+                    onChange={(e) => onTrackChange(e.target.value as ExamTrack)}
+                    className="bg-transparent font-medium text-[#444746] dark:text-slate-300 outline-none cursor-pointer"
+                  >
+                    {Object.entries(TRACK_LABELS).map(([k, v]) => (
+                      <option key={k} value={k} className="dark:bg-[#11151F]">
+                        {v.short}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onThinkingDepthChange(
+                      thinkingDepth === "balanced" ? "deep" : "balanced"
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                    thinkingDepth === "deep"
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "hover:bg-[#F0F4F9] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <Brain className="w-3 h-3" />
+                  {thinkingDepth === "deep" ? "Deep reasoning" : "Balanced"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+       {/* ===================== CENTER PANE: Study Buddy Chat ===================== */}
+        <section
+          onDragOver={(e) => {
+            if (e.dataTransfer?.types?.includes("Files")) {
+              e.preventDefault();
+              setIsStudioDragOver(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+            setIsStudioDragOver(false);
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer?.files?.length) {
+              e.preventDefault();
+              setIsStudioDragOver(false);
+              void handleDroppedFiles(Array.from(e.dataTransfer.files));
+            }
+          }}
+          className={`${
+            mobileTab === "studio" ? "flex" : "hidden"
+          } lg:flex ${studioOrderCls} relative flex-1 flex-col min-w-0 bg-[#FAFBFD] dark:bg-[#0E121B] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
+            isStudioDragOver
+              ? "border-cyan-500 ring-2 ring-cyan-500/40"
+              : "border-[#E3E9F2] dark:border-white/10"
+          }`}
+        >
+          {isStudioDragOver && (
+            <div className="absolute inset-0 z-30 bg-cyan-500/10 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
+              <div className="px-6 py-5 rounded-3xl bg-white dark:bg-[#141923] border-2 border-dashed border-cyan-500 shadow-2xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
+                <Upload className="w-8 h-8 text-cyan-500 mx-auto" />
+                <p className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white">
+                  Drop Documents Into Studio
+                </p>
+                <p className="text-xs text-[#5F6368] dark:text-slate-400">
+                  Instant Study Guide, Flashcard extraction & Audio Overview
+                </p>
+              </div>
+            </div>
+          )}
+          <div className="px-4 py-3.5 border-b border-[#E9EEF6] dark:border-white/10 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-white">
+                Notebook Studio
+              </h2>
+              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+                {studioLibrary.length} saved artifacts · Audio & study tools
+              </p>
+            </div>
+            {studioOutput && !studioLoading && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setStudioExpanded(true)}
+                  title="Expand Studio Reader"
+                  className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 transition cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveStudioToSources}
+                  title="Pin this Studio note into Sources"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  To Sources
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* Featured NotebookLM Audio Overview Card */}
+            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-500/10 via-cyan-500/10 to-transparent border border-indigo-500/20 dark:border-cyan-500/25 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-xl bg-indigo-500/20 text-indigo-500 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                    <Headphones className="w-3.5 h-3.5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#1F1F1F] dark:text-white">
+                      Audio Overview
+                    </p>
+                    <p className="text-[10px] text-[#5F6368] dark:text-slate-400">
+                      Deep-dive study conversation
+                    </p>
+                  </div>
+                </div>
+
+                {latestAudioEntry ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleAudioPlayback(latestAudioEntry.output)
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-[11px] font-semibold shadow-sm cursor-pointer"
+                  >
+                    {isSpeakingAudio ? (
+                      <>
+                        <Pause className="w-3 h-3" />
+                        Stop
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3 h-3" />
+                        Play
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={studioLoading}
+                    onClick={() => handleGenerateStudio("audio_overview")}
+                    className="px-3 py-1 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400 hover:border-cyan-500/40 transition cursor-pointer disabled:opacity-50"
+                  >
+                    Generate
+                  </button>
+                )}
+              </div>
+
+              {latestAudioEntry && (
+                <div className="flex items-center justify-between pt-1 border-t border-black/5 dark:border-white/10 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectStudioEntry(latestAudioEntry)}
+                    className="truncate max-w-[180px] text-[#0B57D0] dark:text-cyan-400 hover:underline cursor-pointer text-left"
+                  >
+                    {getStudioTitle(latestAudioEntry.output)}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={studioLoading}
+                    onClick={() => handleGenerateStudio("audio_overview")}
+                    className="text-[#5F6368] dark:text-slate-400 hover:text-cyan-400 transition cursor-pointer"
+                  >
+                    Regenerate
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Focus Steering Input + Preset Chips */}
+            <div className="space-y-2">
+              <input
+                type="text"
+                value={studioFocus}
+                onChange={(e) => setStudioFocus(e.target.value)}
+                placeholder="Focus steering (e.g., exam traps, SA STG doses)..."
+                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              />
+              <div className="flex flex-wrap gap-1">
+                {STUDIO_FOCUS_CHIPS.map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setStudioFocus(chip)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition cursor-pointer ${
+                      studioFocus === chip
+                        ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-400"
+                        : "bg-[#F0F4F9] dark:bg-white/5 border-transparent dark:border-white/10 text-[#5F6368] dark:text-slate-400 hover:text-cyan-400"
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 10 Studio Generators */}
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: "study_guide", label: "Study Guide", icon: BookOpen, color: "text-[#0B57D0] dark:text-cyan-400" },
+                { id: "slides", label: "Slide Deck", icon: Presentation, color: "text-sky-600 dark:text-sky-400" },
+                { id: "video_overview", label: "Video Explainer", icon: Film, color: "text-rose-600 dark:text-rose-400" },
+                { id: "briefing", label: "Briefing Doc", icon: FileCheck2, color: "text-teal-600 dark:text-teal-400" },
+                { id: "mind_map", label: "Mind Map", icon: Network, color: "text-emerald-600 dark:text-emerald-400" },
+                { id: "faq", label: "Viva FAQ", icon: HelpCircle, color: "text-indigo-600 dark:text-indigo-400" },
+                { id: "timeline", label: "Cascade Timeline", icon: Clock, color: "text-cyan-600 dark:text-cyan-400" },
+                { id: "quiz", label: "MCQ Quiz", icon: Layers, color: "text-amber-600 dark:text-amber-400" },
+              ].map((tool) => {
+                const Icon = tool.icon;
+                return (
+                  <button
+                    key={tool.id}
+                    onClick={() => handleGenerateStudio(tool.id as any)}
+                    disabled={studioLoading}
+                    className="p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-cyan-500/10 border border-transparent dark:border-white/10 hover:border-cyan-500/30 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                  >
+                    <Icon className={`w-4 h-4 ${tool.color}`} />
+                    <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
+                      {tool.label}
+                    </p>
+                  </button>
+                );
+              })}
+
+              <button
+                onClick={handleGenerateStudioMatrix}
+                disabled={studioLoading}
+                className="col-span-2 p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-violet-500/10 border border-transparent dark:border-white/10 hover:border-violet-500/30 flex items-center gap-2.5 transition-all disabled:opacity-50 cursor-pointer"
+              >
+                <Table2 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                <div className="text-left">
+                  <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
+                    Comparison Matrix Table
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {studioError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500 dark:text-rose-300">
+                {studioError}
+              </div>
+            )}
+
+            {/* Shimmer Loading Card */}
+            {studioLoading && (
+              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 border border-cyan-500/30 space-y-2.5 animate-pulse">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Building {studioLoadingLabel}...</span>
+                </div>
+                <div className="h-2.5 w-3/4 rounded bg-slate-300 dark:bg-white/10" />
+                <div className="h-2.5 w-1/2 rounded bg-slate-300 dark:bg-white/10" />
+              </div>
+            )}
+
+            {/* Persistent Studio Notes Library */}
+            {studioLibrary.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-[#E9EEF6] dark:border-white/10">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5F6368] dark:text-slate-400">
+                    Generated Studio Notes ({studioLibrary.length})
+                  </span>
+                </div>
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                  {studioLibrary.map((entry) => {
+                    const meta = STUDIO_KIND_META[entry.output.kind];
+                    const isSelected = entry.id === activeStudioId;
+                    return (
+                      <div
+                        key={entry.id}
+                        onClick={() => handleSelectStudioEntry(entry)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectStudioEntry(entry);
+                          }
+                        }}
+                        className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-cyan-500/10 border-cyan-500/40"
+                            : "bg-white dark:bg-white/3 border-[#E9EEF6] dark:border-white/5 hover:border-cyan-500/25"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded ${meta.badgeCls}`}
+                            >
+                              {meta.label}
+                            </span>
+                            {entry.focusLabel && (
+                              <span className="text-[10px] text-slate-400 truncate">
+                                · {entry.focusLabel}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-medium text-[#1F1F1F] dark:text-slate-200 truncate mt-1">
+                            {getStudioTitle(entry.output)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteStudioEntry(entry.id, e)}
+                          aria-label="Delete note"
+                          className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Active Studio Output Preview */}
+            {studioOutput && !studioLoading ? (
+              <div className="pt-3 border-t border-[#E9EEF6] dark:border-white/10">
+                {renderStudioOutputBody(studioOutput)}
+              </div>
+            ) : !studioLoading && studioLibrary.length === 0 ? (
+              <div className="rounded-2xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 p-4 text-xs text-[#5F6368] dark:text-slate-400 leading-relaxed">
+                Pick any Studio tool above to turn your active sources into a Study Guide, Slide Deck, Audio Overview, Mind Map, or Practice Quiz. Everything you generate stays saved here automatically.
+              </div>
+            ) : null}
+          </div>
+        </section>
+      </div>
+
+      {/* Expanded Fullscreen Studio Reader Modal (NotebookLM Style) */}
+      {studioExpanded && studioOutput && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-[#DDE3EA] dark:border-white/15 bg-white dark:bg-[#11151F] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#E9EEF6] dark:border-white/10 flex items-center justify-between gap-3 bg-[#F4F7FC] dark:bg-[#0E121B]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                    STUDIO_KIND_META[studioOutput.kind].badgeCls
+                  }`}
+                >
+                  {STUDIO_KIND_META[studioOutput.kind].label}
+                </span>
+                <h3 className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white truncate">
+                  {getStudioTitle(studioOutput)}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleSaveStudioToSources}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-xs font-semibold cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  Save to Sources
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStudioExpanded(false)}
+                  className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 dark:text-slate-300 cursor-pointer"
+                  title="Minimize"
+                >
+                  <Minimize2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {renderStudioOutputBody(studioOutput)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Source Modal */}
+      {showAddSource && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <form
+            onSubmit={handleSaveNewSource}
+            className="w-full max-w-lg rounded-3xl border border-[#DDE3EA] dark:border-white/10 bg-white dark:bg-[#121622] p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-semibold dark:text-white">
+                Add Lecture PDF, Notes, or Timetable
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddSource(false)}
+                className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-white/10 dark:text-slate-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <FileDropzone
+              compact
+              multiple
+              isBusy={pdfReading}
+              busyLabel="Extracting file contents..."
+              title="Drop any file here or click to upload (PDF, DOCX, PPTX, TXT, Images...)"
+              onFilesSelected={handleSourceModalFiles}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1 dark:text-slate-300">Title</label>
+                <input
+                  type="text"
+                  required
+                  value={srcTitle}
+                  onChange={(e) => setSrcTitle(e.target.value)}
+                  placeholder="e.g., Neuroanatomy Week 3"
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1 dark:text-slate-300">
+                  Source Type
+                </label>
+                <select
+                  value={srcKind}
+                  onChange={(e) =>
+                    setSrcKind(e.target.value as NotebookSource["kind"])
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+                >
+                  <option value="lecture_notes" className="dark:bg-[#121622]">Lecture</option>
+                  <option value="timetable" className="dark:bg-[#121622]">Timetable</option>
+                  <option value="syllabus" className="dark:bg-[#121622]">Syllabus</option>
+                  <option value="case_excerpt" className="dark:bg-[#121622]">Case</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1 dark:text-slate-300">
+                Paste Notes or Syllabus Content
+              </label>
+              <textarea
+                rows={6}
+                required
+                value={srcContent}
+                onChange={(e) => setSrcContent(e.target.value)}
+                placeholder="Paste your lecture slides text, learning objectives, or upload a PDF above..."
+                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddSource(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium dark:text-slate-400 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-semibold cursor-pointer"
+              >
+                Add to Notebook
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Cloud Drive & OneDrive Modal */}
+      <CloudDrivePicker
+        isOpen={showCloudPicker}
+        onClose={() => setShowCloudPicker(false)}
+        contextLabel="Study Notebook"
+        supportedAiActions={[
+          "none",
+          "study_guide",
+          "flashcards",
+          "quiz",
+          "clinical_synthesis",
+        ]}
+        defaultAiAction="study_guide"
+        onSelectFile={(file) => {
+          onAddSource({
+            title: file.title,
+            kind: file.kind as any,
+            systemTag: "all",
+            content: file.content,
+            selected: true,
+          });
+        }}
+        onSelectFiles={async (
+          pickedFiles: CloudPickedFile[],
+          aiAction: CloudAiAction
+        ) => {
+          const addedNow: NotebookSource[] = pickedFiles.map((file, idx) => {
+            onAddSource({
+              title: file.title,
+              kind: file.kind as any,
+              systemTag: "all",
+              content: file.content,
+              selected: true,
+            });
+            return {
+              id: `cloud-${Date.now()}-${idx}`,
+              title: file.title,
+              kind: (file.kind as any) || "lecture_notes",
+              systemTag: "all",
+              content: file.content,
+              selected: true,
+              addedAt: Date.now(),
+            };
+          });
+
+          const combinedForAi = [...addedNow, ...selectedSources];
+          if (aiAction === "study_guide" || aiAction === "quiz") {
+            await handleGenerateStudio(aiAction, combinedForAi);
+          } else if (aiAction === "flashcards") {
+            const text = addedNow
+              .map((s) => `${s.title}\n${s.content}`)
+              .join("\n\n")
+              .slice(0, 5000);
+            await handleExtractCardsFromMessage(text);
+          } else if (aiAction === "clinical_synthesis") {
+            const titles = addedNow.map((s) => s.title).join(", ");
+            onSendMessage(
+              `Synthesize the high-yield pathophysiology, diagnostics, and SA STG management from: ${titles}`,
+              undefined,
+              "synthesis"
+            );
+          }
+        }}
+      />
+    </div>
+  );
+};

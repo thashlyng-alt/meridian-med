@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B192E" />
+      <stop offset="60%" stop-color="#081426" />
+      <stop offset="100%" stop-color="#061020" />
+    </linearGradient>
+    <linearGradient id="frontGrad" x1="15%" y1="8%" x2="85%" y2="92%">
+      <stop offset="0%" stop-color="#F2FEFA" />
+      <stop offset="28%" stop-color="#CCFBF1" />
+      <stop offset="58%" stop-color="#6EE7B7" />
+      <stop offset="85%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+    <linearGradient id="depthGrad" x1="15%" y1="8%" x2="85%" y2="92%">
+      <stop offset="0%" stop-color="#5EEAD4" />
+      <stop offset="48%" stop-color="#0EA5E9" />
+      <stop offset="100%" stop-color="#1E40AF" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark navy icon tile -->
+  <rect x="8" y="8" width="496" height="496" rx="108" fill="url(#bgGrad)" stroke="#1E3554" stroke-width="6" />
+
+  <!-- 3D extruded shadow layer -->
+  <g transform="translate(266, 272) scale(1.1) rotate(42) translate(-256, -256)">
+    <circle cx="256" cy="108" r="23" fill="url(#depthGrad)" />
+    <path d="M245 128 L267 128 L261 402 Q256 418 251 402 Z" fill="url(#depthGrad)" />
+    <path d="M238 148 C194 122 126 116 80 132 C98 164 134 196 184 202 C210 205 228 194 238 176 Z" fill="url(#depthGrad)" />
+    <path d="M274 148 C318 122 386 116 432 132 C414 164 378 196 328 202 C302 205 284 194 274 176 Z" fill="url(#depthGrad)" />
+    <path
+      d="M214 192 C176 206 178 238 256 244 C320 249 320 282 256 292 C204 300 206 330 256 338 C294 344 290 368 256 378"
+      fill="none"
+      stroke="url(#depthGrad)"
+      stroke-width="24"
+      stroke-linecap="round"
+    />
+    <path
+      d="M298 192 C336 206 334 238 256 244 C192 249 192 282 256 292 C308 300 306 330 256 338 C218 344 222 368 256 378"
+      fill="none"
+      stroke="url(#depthGrad)"
+      stroke-width="24"
+      stroke-linecap="round"
+    />
+  </g>
+
+  <!-- Crisp front caduceus face -->
+  <g transform="translate(256, 260) scale(1.1) rotate(42) translate(-256, -256)">
+    <circle cx="256" cy="108" r="23" fill="url(#frontGrad)" />
+    <path d="M245 128 L267 128 L261 402 Q256 418 251 402 Z" fill="url(#frontGrad)" />
+    <path d="M238 148 C194 122 126 116 80 132 C98 164 134 196 184 202 C210 205 228 194 238 176 Z" fill="url(#frontGrad)" />
+    <path d="M274 148 C318 122 386 116 432 132 C414 164 378 196 328 202 C302 205 284 194 274 176 Z" fill="url(#frontGrad)" />
+    <path
+      d="M214 192 C176 206 178 238 256 244 C320 249 320 282 256 292 C204 300 206 330 256 338 C294 344 290 368 256 378"
+      fill="none"
+      stroke="url(#frontGrad)"
+      stroke-width="24"
+      stroke-linecap="round"
+    />
+    <path
+      d="M298 192 C336 206 334 238 256 244 C192 249 192 282 256 292 C308 300 306 330 256 338 C218 344 222 368 256 378"
+      fill="none"
+      stroke="url(#frontGrad)"
+      stroke-width="24"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>

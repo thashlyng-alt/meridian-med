@@ -1,0 +1,1258 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Box,
+  Check,
+  CheckSquare,
+  ChevronRight,
+  Cloud,
+  Copy,
+  ExternalLink,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  HardDrive,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  LogOut,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Square,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  downloadGoogleDriveFile,
+  getCachedToken,
+  getCurrentWorkspaceUser,
+  initWorkspaceAuth,
+  isWorkspaceConfigured,
+  listGoogleDriveEntries,
+  signInWithGoogleWorkspace,
+  signOutWorkspace,
+  type DriveFileItem,
+} from "../utils/googleWorkspace";
+import {
+  downloadOneDriveFile,
+  getOneDriveStatus,
+  getOneDriveToken,
+  getOneDriveUser,
+  listOneDriveEntries,
+  signInWithOneDrive,
+  signOutOneDrive,
+  type OneDriveEntryItem,
+  type OneDriveStatus,
+  type OneDriveUser,
+} from "../utils/oneDriveWorkspace";
+import {
+  extractAnyFile,
+  formatBytes,
+  type PageTextChunk,
+} from "../utils/fileVault";
+
+export type CloudProviderId = "google_drive" | "onedrive" | "cloud_link";
+
+export type CloudAiAction =
+  | "none"
+  | "study_guide"
+  | "flashcards"
+  | "quiz"
+  | "clinical_synthesis"
+  | "sort_cases"
+  | "study_pack";
+
+export interface CloudPickedFile {
+  title: string;
+  content: string;
+  kind: string;
+  rawFile?: File;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  numPages?: number;
+  bookmarks?: Array<{ title: string; pageNumber: number }>;
+  pageTexts?: PageTextChunk[];
+  previewText?: string;
+  driveFileId?: string;
+  webViewLink?: string;
+  provider?: CloudProviderId;
+  autoAiAction?: CloudAiAction;
+}
+
+interface CloudDrivePickerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSelectFile: (file: CloudPickedFile) => void | Promise<void>;
+  onSelectFiles?: (
+    files: CloudPickedFile[],
+    aiAction: CloudAiAction
+  ) => void | Promise<void>;
+  supportedAiActions?: CloudAiAction[];
+  defaultAiAction?: CloudAiAction;
+  allowModelFiles?: boolean;
+  defaultProvider?: CloudProviderId;
+  contextLabel?: string;
+}
+
+type DriveFilter = "all" | "pdf" | "docs" | "models" | "other";
+
+interface Crumb {
+  id: string;
+  name: string;
+}
+
+const AI_ACTION_META: Record<CloudAiAction, { label: string; short: string }> = {
+  none: { label: "Import Only", short: "Import" },
+  study_guide: { label: "Study Guide / Summary", short: "Study Guide" },
+  flashcards: { label: "Generate Flashcards", short: "Flashcards" },
+  quiz: { label: "Generate MCQ Quiz", short: "MCQ Quiz" },
+  clinical_synthesis: {
+    label: "Synthesize / Map to 3D",
+    short: "AI Synthesize",
+  },
+  sort_cases: { label: "Sort Into Cases", short: "Sort Cases" },
+  study_pack: { label: "Full Exam Study Pack", short: "Study Pack" },
+};
+
+const MODEL_FILE_REGEX = /\.(glb|gltf|fbx)$/i;
+
+function base64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
+  isOpen,
+  onClose,
+  onSelectFile,
+  onSelectFiles,
+  supportedAiActions = ["none", "study_guide", "flashcards", "quiz"],
+  defaultAiAction = "none",
+  allowModelFiles = false,
+  defaultProvider = "google_drive",
+  contextLabel,
+}) => {
+  const [provider, setProvider] = useState<CloudProviderId>(defaultProvider);
+  const [chosenAiAction, setChosenAiAction] = useState<CloudAiAction>(
+    supportedAiActions.includes(defaultAiAction) ? defaultAiAction : "none"
+  );
+
+  // Google Drive state
+  const [gToken, setGToken] = useState<string | null>(() => getCachedToken());
+  const [gUserEmail, setGUserEmail] = useState<string | null>(
+    () => getCurrentWorkspaceUser()?.email || null
+  );
+  const [gEntries, setGEntries] = useState<DriveFileItem[]>([]);
+  const [gFolderStack, setGFolderStack] = useState<Crumb[]>([
+    { id: "root", name: "My Drive" },
+  ]);
+  const [gSharedWithMe, setGSharedWithMe] = useState(false);
+
+  // OneDrive state
+  const [odStatus, setOdStatus] = useState<OneDriveStatus | null>(null);
+  const [odToken, setOdToken] = useState<string | null>(() => getOneDriveToken());
+  const [odUser, setOdUser] = useState<OneDriveUser | null>(() =>
+    getOneDriveUser()
+  );
+  const [odEntries, setOdEntries] = useState<OneDriveEntryItem[]>([]);
+  const [odFolderStack, setOdFolderStack] = useState<Crumb[]>([
+    { id: "root", name: "OneDrive" },
+  ]);
+  const [odSharedWithMe, setOdSharedWithMe] = useState(false);
+
+  // Shared browser toolbar state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterType, setFilterType] = useState<DriveFilter>(
+    allowModelFiles ? "models" : "all"
+  );
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
+  const [loadingList, setLoadingList] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [progressText, setProgressText] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [copiedUri, setCopiedUri] = useState<string | null>(null);
+
+  // Cloud Link state
+  const [cloudLinkUrl, setCloudLinkUrl] = useState("");
+  const [cloudLinkBusy, setCloudLinkBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setProvider(defaultProvider);
+    setFilterType(allowModelFiles ? "models" : "all");
+    setChosenAiAction(
+      supportedAiActions.includes(defaultAiAction) ? defaultAiAction : "none"
+    );
+    setSelectedIds({});
+    setErrorMsg(null);
+  }, [isOpen, defaultProvider, allowModelFiles, defaultAiAction]);
+
+  const loadGoogleDrive = async (
+    activeToken: string,
+    opts?: { folderId?: string; sharedWithMe?: boolean; queryText?: string }
+  ) => {
+    setLoadingList(true);
+    setErrorMsg(null);
+    try {
+      const list = await listGoogleDriveEntries(activeToken, {
+        folderId: opts?.folderId,
+        sharedWithMe: opts?.sharedWithMe,
+        searchQuery: opts?.queryText,
+      });
+      setGEntries(list);
+      setSelectedIds({});
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Unable to fetch Google Drive files.");
+      if (!getCachedToken()) {
+        setGToken(null);
+      }
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  const loadOneDrive = async (
+    activeToken: string,
+    opts?: { folderId?: string; sharedWithMe?: boolean; queryText?: string }
+  ) => {
+    setLoadingList(true);
+    setErrorMsg(null);
+    try {
+      const list = await listOneDriveEntries(activeToken, {
+        folderId: opts?.folderId === "root" ? undefined : opts?.folderId,
+        sharedWithMe: opts?.sharedWithMe,
+        searchQuery: opts?.queryText,
+      });
+      setOdEntries(list);
+      setSelectedIds({});
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Unable to fetch OneDrive files.");
+      if (!getOneDriveToken()) {
+        setOdToken(null);
+      }
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const unsub = initWorkspaceAuth(
+      (user, tok) => {
+        setGToken(tok);
+        setGUserEmail(user.email || user.displayName || "Signed in");
+      },
+      () => {
+        const cached = getCachedToken();
+        setGToken(cached);
+        if (!cached) {
+          setGUserEmail(null);
+          setGEntries([]);
+        }
+      }
+    );
+
+    const existingG = getCachedToken();
+    if (existingG) {
+      setGToken(existingG);
+      setGUserEmail(getCurrentWorkspaceUser()?.email || "Signed in");
+      const currentFolder = gFolderStack[gFolderStack.length - 1]?.id || "root";
+      void loadGoogleDrive(existingG, {
+        folderId: currentFolder,
+        sharedWithMe: gSharedWithMe,
+      });
+    }
+
+    const existingOd = getOneDriveToken();
+    if (existingOd) {
+      setOdToken(existingOd);
+      setOdUser(getOneDriveUser());
+      const currentOdFolder = odFolderStack[odFolderStack.length - 1]?.id;
+      void loadOneDrive(existingOd, {
+        folderId: currentOdFolder,
+        sharedWithMe: odSharedWithMe,
+      });
+    }
+
+    void getOneDriveStatus()
+      .then((s) => setOdStatus(s))
+      .catch(() => {
+        setOdStatus({
+          configured: false,
+          tenant: "common",
+          defaultRedirectUri: `${window.location.origin}/auth/onedrive/callback`,
+        });
+      });
+
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  const matchesFilter = (entry: {
+    name: string;
+    mimeType: string;
+    isFolder?: boolean;
+    isGoogleNative?: boolean;
+  }) => {
+    if (entry.isFolder) return true;
+    const mime = entry.mimeType.toLowerCase();
+    const name = entry.name.toLowerCase();
+
+    if (filterType === "models") {
+      return MODEL_FILE_REGEX.test(name);
+    }
+    if (filterType === "pdf") {
+      return mime.includes("pdf") || name.endsWith(".pdf");
+    }
+    if (filterType === "docs") {
+      return (
+        Boolean(entry.isGoogleNative) ||
+        mime.includes("word") ||
+        mime.includes("presentation") ||
+        mime.includes("text") ||
+        name.endsWith(".docx") ||
+        name.endsWith(".pptx") ||
+        name.endsWith(".txt") ||
+        name.endsWith(".md")
+      );
+    }
+    if (filterType === "other") {
+      return (
+        !mime.includes("pdf") &&
+        !name.endsWith(".pdf") &&
+        !entry.isGoogleNative &&
+        !mime.includes("word") &&
+        !mime.includes("presentation") &&
+        !MODEL_FILE_REGEX.test(name)
+      );
+    }
+    return true;
+  };
+
+  const activeEntries = useMemo(() => {
+    const raw =
+      provider === "google_drive"
+        ? gEntries.map((f) => ({ ...f, _provider: "google_drive" as const }))
+        : odEntries.map((f) => ({
+            ...f,
+            isGoogleNative: false,
+            _provider: "onedrive" as const,
+          }));
+    return raw.filter(matchesFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, gEntries, odEntries, filterType]);
+
+  const activeSelectableFiles = useMemo(
+    () => activeEntries.filter((e) => !e.isFolder),
+    [activeEntries]
+  );
+
+  const selectedCount = useMemo(
+    () => activeSelectableFiles.filter((e) => selectedIds[e.id]).length,
+    [activeSelectableFiles, selectedIds]
+  );
+
+  if (!isOpen) return null;
+
+  const processRawFilesAndDeliver = async (
+    downloaded: Array<{
+      rawFile: File;
+      id?: string;
+      webViewLink?: string;
+      provider: CloudProviderId;
+    }>
+  ) => {
+    const results: CloudPickedFile[] = [];
+
+    for (let i = 0; i < downloaded.length; i++) {
+      const item = downloaded[i];
+      const rawFile = item.rawFile;
+      const is3D = MODEL_FILE_REGEX.test(rawFile.name);
+
+      if (is3D) {
+        results.push({
+          title: rawFile.name.replace(/\.[^.]+$/, ""),
+          content: `3D Anatomical Model (${rawFile.name}, ${formatBytes(rawFile.size)})`,
+          kind: "3d_model",
+          rawFile,
+          fileName: rawFile.name,
+          mimeType: rawFile.type || "model/gltf-binary",
+          sizeBytes: rawFile.size,
+          driveFileId: item.id,
+          webViewLink: item.webViewLink,
+          provider: item.provider,
+          autoAiAction: chosenAiAction,
+        });
+        continue;
+      }
+
+      setProgressText(
+        `Indexing ${rawFile.name} (${i + 1}/${downloaded.length})...`
+      );
+      const extracted = await extractAnyFile(rawFile, {
+        maxPdfPages: 220,
+        onProgress: (done, total) => {
+          setProgressText(`Indexing ${rawFile.name}: page ${done} of ${total}...`);
+        },
+      });
+
+      results.push({
+        title: extracted.title,
+        content: extracted.fullText,
+        kind:
+          rawFile.name.toLowerCase().includes("paper") ||
+          rawFile.name.toLowerCase().includes("exam")
+            ? "case_excerpt"
+            : "lecture_notes",
+        rawFile,
+        fileName: extracted.fileName,
+        mimeType: extracted.mimeType,
+        sizeBytes: extracted.sizeBytes,
+        numPages: extracted.numPages,
+        bookmarks: extracted.bookmarks,
+        pageTexts: extracted.pageTexts,
+        previewText: extracted.previewText,
+        driveFileId: item.id,
+        webViewLink: item.webViewLink,
+        provider: item.provider,
+        autoAiAction: chosenAiAction,
+      });
+    }
+
+    if (onSelectFiles) {
+      await onSelectFiles(results, chosenAiAction);
+    } else {
+      for (const res of results) {
+        await onSelectFile(res);
+      }
+    }
+    onClose();
+  };
+
+  // Auth handlers
+  const handleGoogleSignIn = async () => {
+    setAuthBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await signInWithGoogleWorkspace();
+      if (res?.accessToken) {
+        setGToken(res.accessToken);
+        setGUserEmail(res.user.email || res.user.displayName || "Signed in");
+        setGFolderStack([{ id: "root", name: "My Drive" }]);
+        setGSharedWithMe(false);
+        await loadGoogleDrive(res.accessToken, {
+          folderId: "root",
+          queryText: searchQuery,
+        });
+      }
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || "Google Drive sign-in was cancelled or could not complete."
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleOneDriveSignIn = async () => {
+    setAuthBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await signInWithOneDrive();
+      setOdToken(res.accessToken);
+      setOdUser(res.user);
+      setOdFolderStack([{ id: "root", name: "OneDrive" }]);
+      setOdSharedWithMe(false);
+      await loadOneDrive(res.accessToken, { queryText: searchQuery });
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || "Microsoft OneDrive sign-in was cancelled or failed."
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (provider === "google_drive") {
+      await signOutWorkspace();
+      setGToken(null);
+      setGUserEmail(null);
+      setGEntries([]);
+    } else if (provider === "onedrive") {
+      signOutOneDrive();
+      setOdToken(null);
+      setOdUser(null);
+      setOdEntries([]);
+    }
+    setSelectedIds({});
+    setErrorMsg(null);
+  };
+
+  const handleRefreshList = (overrideQuery?: string) => {
+    const q = overrideQuery !== undefined ? overrideQuery : searchQuery;
+    if (provider === "google_drive" && gToken) {
+      const folderId = gFolderStack[gFolderStack.length - 1]?.id || "root";
+      void loadGoogleDrive(gToken, {
+        folderId,
+        sharedWithMe: gSharedWithMe,
+        queryText: q,
+      });
+    } else if (provider === "onedrive" && odToken) {
+      const folderId = odFolderStack[odFolderStack.length - 1]?.id || "root";
+      void loadOneDrive(odToken, {
+        folderId,
+        sharedWithMe: odSharedWithMe,
+        queryText: q,
+      });
+    }
+  };
+
+  const handleOpenFolder = (id: string, name: string) => {
+    setSearchQuery("");
+    if (provider === "google_drive" && gToken) {
+      setGSharedWithMe(false);
+      setGFolderStack((prev) => [...prev, { id, name }]);
+      void loadGoogleDrive(gToken, { folderId: id, sharedWithMe: false });
+    } else if (provider === "onedrive" && odToken) {
+      setOdSharedWithMe(false);
+      setOdFolderStack((prev) => [...prev, { id, name }]);
+      void loadOneDrive(odToken, { folderId: id, sharedWithMe: false });
+    }
+  };
+
+  const handleCrumbClick = (idx: number) => {
+    setSearchQuery("");
+    if (provider === "google_drive" && gToken) {
+      const nextStack = gFolderStack.slice(0, idx + 1);
+      setGFolderStack(nextStack);
+      setGSharedWithMe(false);
+      const targetId = nextStack[nextStack.length - 1]?.id || "root";
+      void loadGoogleDrive(gToken, { folderId: targetId, sharedWithMe: false });
+    } else if (provider === "onedrive" && odToken) {
+      const nextStack = odFolderStack.slice(0, idx + 1);
+      setOdFolderStack(nextStack);
+      setOdSharedWithMe(false);
+      const targetId = nextStack[nextStack.length - 1]?.id || "root";
+      void loadOneDrive(odToken, { folderId: targetId, sharedWithMe: false });
+    }
+  };
+
+  const handleToggleShared = () => {
+    if (provider === "google_drive" && gToken) {
+      const next = !gSharedWithMe;
+      setGSharedWithMe(next);
+      const targetId = gFolderStack[gFolderStack.length - 1]?.id || "root";
+      void loadGoogleDrive(gToken, {
+        folderId: targetId,
+        sharedWithMe: next,
+        queryText: searchQuery,
+      });
+    } else if (provider === "onedrive" && odToken) {
+      const next = !odSharedWithMe;
+      setOdSharedWithMe(next);
+      const targetId = odFolderStack[odFolderStack.length - 1]?.id || "root";
+      void loadOneDrive(odToken, {
+        folderId: targetId,
+        sharedWithMe: next,
+        queryText: searchQuery,
+      });
+    }
+  };
+
+  const handleImportItems = async (itemsToImport: any[]) => {
+    if (importing || itemsToImport.length === 0) return;
+    setImporting(true);
+    setErrorMsg(null);
+
+    try {
+      const downloaded: Array<{
+        rawFile: File;
+        id?: string;
+        webViewLink?: string;
+        provider: CloudProviderId;
+      }> = [];
+
+      for (let i = 0; i < itemsToImport.length; i++) {
+        const entry = itemsToImport[i];
+        setProgressText(
+          `Downloading ${entry.name} (${i + 1}/${itemsToImport.length})...`
+        );
+        if (entry._provider === "onedrive") {
+          if (!odToken) throw new Error("OneDrive session missing.");
+          const rawFile = await downloadOneDriveFile(odToken, entry);
+          downloaded.push({
+            rawFile,
+            id: entry.id,
+            webViewLink: entry.webViewLink,
+            provider: "onedrive",
+          });
+        } else {
+          if (!gToken) throw new Error("Google Drive session missing.");
+          const rawFile = await downloadGoogleDriveFile(gToken, entry);
+          downloaded.push({
+            rawFile,
+            id: entry.id,
+            webViewLink: entry.webViewLink,
+            provider: "google_drive",
+          });
+        }
+      }
+
+      await processRawFilesAndDeliver(downloaded);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to import selected cloud file(s).");
+    } finally {
+      setImporting(false);
+      setProgressText("");
+    }
+  };
+
+  const handleFetchCloudLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = cloudLinkUrl.trim();
+    if (!trimmed || cloudLinkBusy || importing) return;
+    setCloudLinkBusy(true);
+    setImporting(true);
+    setErrorMsg(null);
+    setProgressText("Fetching cloud document securely...");
+
+    try {
+      const resp = await fetch("/api/ai/fetch-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: trimmed }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Unable to fetch document from link.");
+      }
+
+      const bytes = base64ToUint8Array(String(data.base64 || ""));
+      const file = new File(
+        [bytes],
+        String(data.fileName || "cloud-resource"),
+        { type: String(data.mimeType || "application/octet-stream") }
+      );
+
+      await processRawFilesAndDeliver([
+        {
+          rawFile: file,
+          webViewLink: trimmed,
+          provider: "cloud_link",
+        },
+      ]);
+      setCloudLinkUrl("");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to fetch file from link.");
+    } finally {
+      setCloudLinkBusy(false);
+      setImporting(false);
+      setProgressText("");
+    }
+  };
+
+  const renderEntryIcon = (entry: any) => {
+    if (entry.isFolder) return <Folder className="w-4 h-4 text-amber-500" />;
+    const m = String(entry.mimeType || "").toLowerCase();
+    const n = String(entry.name || "").toLowerCase();
+    if (MODEL_FILE_REGEX.test(n)) return <Box className="w-4 h-4 text-indigo-500" />;
+    if (m.startsWith("image/")) return <ImageIcon className="w-4 h-4" />;
+    if (m.includes("spreadsheet") || n.endsWith(".xlsx") || n.endsWith(".csv")) {
+      return <FileSpreadsheet className="w-4 h-4" />;
+    }
+    return <FileText className="w-4 h-4" />;
+  };
+
+  const currentOriginCallback =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/auth/onedrive/callback`
+      : odStatus?.defaultRedirectUri || "";
+
+  const isSignedInForTab =
+    provider === "google_drive" ? Boolean(gToken) : Boolean(odToken);
+  const activeCrumbs =
+    provider === "google_drive" ? gFolderStack : odFolderStack;
+  const isSharedMode =
+    provider === "google_drive" ? gSharedWithMe : odSharedWithMe;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:hidden">
+      <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-[#E9EEF6] dark:border-[#282A2C] shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+              <Cloud className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-base font-semibold truncate">
+                Cloud Drive &amp; AI Learning Plug-In
+              </h3>
+              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                {contextLabel
+                  ? `Plug notes, papers, or 3D models into ${contextLabel}`
+                  : "Browse Google Drive, Microsoft OneDrive, or paste any cloud link directly into AI study tools"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {provider !== "cloud_link" && isSignedInForTab && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                title={`Disconnect ${
+                  provider === "google_drive" ? "Google Drive" : "OneDrive"
+                }`}
+                className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:text-red-600 inline-flex items-center gap-1"
+              >
+                <LogOut className="w-3 h-3" />
+                Sign out
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[#5F6368]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Provider Tabs */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#131314] shrink-0">
+          {(
+            [
+              {
+                id: "google_drive",
+                label: "Google Drive",
+                sub: gUserEmail ? "Connected" : "OAuth",
+              },
+              {
+                id: "onedrive",
+                label: "OneDrive",
+                sub: odToken
+                  ? "Connected"
+                  : odStatus?.configured
+                  ? "Microsoft"
+                  : "Setup",
+              },
+              {
+                id: "cloud_link",
+                label: "Cloud Link Plug-In",
+                sub: "URL Import",
+              },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setProvider(tab.id);
+                setErrorMsg(null);
+                setSelectedIds({});
+              }}
+              className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                provider === tab.id
+                  ? "bg-white dark:bg-[#282A2C] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
+                  : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+              }`}
+            >
+              {tab.id === "cloud_link" ? (
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <HardDrive className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="truncate">{tab.label}</span>
+              <span className="hidden sm:inline text-[10px] opacity-70 font-normal">
+                · {tab.sub}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Main Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
+          {provider === "cloud_link" ? (
+            <form onSubmit={handleFetchCloudLink} className="space-y-3 py-2">
+              <div className="p-4 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <h4 className="text-xs font-bold">
+                    Paste a Google Drive, OneDrive, or Public Medical Link
+                  </h4>
+                </div>
+                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                  Supports <span className="font-mono">drive.google.com/file/d/...</span>,{" "}
+                  <span className="font-mono">docs.google.com</span> (Docs, Slides, Sheets),{" "}
+                  <span className="font-mono">1drv.ms / onedrive.live.com</span> share links,
+                  direct PDFs, Word docs, or public <span className="font-mono">.glb/.fbx</span> links.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    required
+                    value={cloudLinkUrl}
+                    onChange={(e) => setCloudLinkUrl(e.target.value)}
+                    placeholder="https://drive.google.com/file/d/... or https://1drv.ms/..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={cloudLinkBusy || importing || !cloudLinkUrl.trim()}
+                    className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                  >
+                    {cloudLinkBusy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    Fetch &amp; Plug In
+                  </button>
+                </div>
+              </div>
+            </form>
+          ) : !isSignedInForTab ? (
+            provider === "google_drive" ? (
+              <div className="py-7 px-4 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] mx-auto flex items-center justify-center text-[#0B57D0] dark:text-[#A8C7FA]">
+                  <HardDrive className="w-6 h-6" />
+                </div>
+                <div className="space-y-1 max-w-md mx-auto">
+                  <h4 className="text-sm font-bold">Connect Your Google Drive</h4>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                    Browse folders, Shared with me files, lecture PDFs, Google Docs,
+                    past year papers, or compressed 3D Z-Anatomy files and plug them
+                    straight into Meridian Med&apos;s AI tools.
+                  </p>
+                </div>
+
+                {!isWorkspaceConfigured && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                    Google Workspace OAuth configuration is missing in this build.
+                  </p>
+                )}
+
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    disabled={authBusy || !isWorkspaceConfigured}
+                    onClick={handleGoogleSignIn}
+                    className="inline-flex items-center gap-3 px-5 py-2.5 rounded-full bg-white dark:bg-[#131314] border border-[#747775] dark:border-[#8E918F] hover:bg-[#F8FAFD] dark:hover:bg-[#282A2C] text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    {authBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
+                    ) : (
+                      <svg
+                        className="w-4 h-4 shrink-0"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.37 24 12 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                        />
+                      </svg>
+                    )}
+                    <span>Sign in with Google Drive</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-5 px-4 space-y-4">
+                <div className="text-center space-y-1 max-w-md mx-auto">
+                  <div className="w-11 h-11 rounded-2xl bg-[#EEF4FF] dark:bg-[#1E2A44] mx-auto flex items-center justify-center text-[#0078D4] dark:text-[#66B2FF]">
+                    <Cloud className="w-5 h-5" />
+                  </div>
+                  <h4 className="text-sm font-bold">
+                    Connect Microsoft OneDrive
+                  </h4>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                    Sign in to Microsoft OneDrive / UCT Office 365 to browse
+                    lecture slides, Word notes, and Z-Anatomy model packs.
+                  </p>
+                </div>
+
+                {odStatus?.configured ? (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={handleOneDriveSignIn}
+                      className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#0078D4] hover:bg-[#106EBE] text-white text-sm font-medium shadow-xs disabled:opacity-50"
+                    >
+                      {authBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Cloud className="w-4 h-4" />
+                      )}
+                      <span>Sign in with Microsoft OneDrive</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/25 p-4 text-xs space-y-2.5">
+                    <div className="font-semibold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+                      <span>OneDrive App Secrets Not Yet Configured</span>
+                      <a
+                        href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                      >
+                        Azure App Portal <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    <p className="text-[11px] text-[#4A4E54] dark:text-[#C4C7C5]">
+                      To enable seamless Microsoft OneDrive sign-in, register a Web
+                      App in Microsoft Entra, add secrets{" "}
+                      <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono">
+                        ONEDRIVE_CLIENT_ID
+                      </code>{" "}
+                      &amp;{" "}
+                      <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono">
+                        ONEDRIVE_CLIENT_SECRET
+                      </code>{" "}
+                      in AI Studio Secrets, and set Redirect URI:
+                    </p>
+                    {currentOriginCallback && (
+                      <div className="flex items-center gap-2 p-2 rounded-xl bg-white dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537]">
+                        <code className="flex-1 text-[11px] font-mono truncate">
+                          {currentOriginCallback}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(currentOriginCallback);
+                            setCopiedUri(currentOriginCallback);
+                            window.setTimeout(() => setCopiedUri(null), 1800);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] text-[10px] font-semibold inline-flex items-center gap-1"
+                        >
+                          {copiedUri === currentOriginCallback ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" /> Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> Copy URI
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      Or paste an OneDrive share link anytime in the{" "}
+                      <button
+                        type="button"
+                        onClick={() => setProvider("cloud_link")}
+                        className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA] underline"
+                      >
+                        Cloud Link Plug-In
+                      </button>{" "}
+                      tab without waiting for OAuth setup.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+            <>
+              {/* Search, Shared & Filter Toolbar */}
+              <div className="space-y-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleRefreshList(searchQuery);
+                  }}
+                  className="flex gap-2"
+                >
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={`Search ${
+                        provider === "google_drive" ? "Google Drive" : "OneDrive"
+                      } (e.g. Anatomy, Past Paper, .glb)...`}
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loadingList}
+                    className="px-3 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold whitespace-nowrap"
+                  >
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loadingList}
+                    onClick={() => handleRefreshList()}
+                    title="Refresh cloud folder"
+                    className="p-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${loadingList ? "animate-spin" : ""}`}
+                    />
+                  </button>
+                </form>
+
+                {/* Folder Breadcrumbs & Shared Toggle */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
+                    {activeCrumbs.map((crumb, idx) => (
+                      <React.Fragment key={crumb.id}>
+                        {idx > 0 && (
+                          <ChevronRight className="w-3 h-3 text-[#5F6368]" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCrumbClick(idx)}
+                          className={`px-2 py-0.5 rounded-lg font-medium truncate max-w-[140px] ${
+                            !isSharedMode && idx === activeCrumbs.length - 1
+                              ? "bg-[#E8F0FE] dark:bg-[#232D42] text-[#0B57D0] dark:text-[#A8C7FA]"
+                              : "text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                          }`}
+                        >
+                          {crumb.name}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleShared}
+                    className={`px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 transition-colors ${
+                      isSharedMode
+                        ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
+                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                    }`}
+                  >
+                    <Users className="w-3 h-3" />
+                    Shared with me
+                  </button>
+                </div>
+
+                {/* Type filter chips */}
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {(
+                    [
+                      { id: "all", label: `All (${activeEntries.length})` },
+                      { id: "pdf", label: "PDFs" },
+                      { id: "docs", label: "Docs & Slides" },
+                      ...(allowModelFiles
+                        ? [{ id: "models", label: "3D Models (.glb/.fbx)" }]
+                        : []),
+                      { id: "other", label: "Images & Other" },
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setFilterType(chip.id as DriveFilter)}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                        filterType === chip.id
+                          ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
+                          : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Directory & File List */}
+              <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-1">
+                {loadingList ? (
+                  <div className="py-10 text-center text-xs text-[#5F6368] flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Loading {provider === "google_drive" ? "Google Drive" : "OneDrive"}...
+                  </div>
+                ) : activeEntries.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[#5F6368]">
+                    No matching files or folders here. Try clearing search or switching filter.
+                  </div>
+                ) : (
+                  activeEntries.map((entry: any) => {
+                    if (entry.isFolder) {
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => handleOpenFolder(entry.id, entry.name)}
+                          className="w-full text-left px-3 py-2.5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] hover:border-amber-400 flex items-center justify-between gap-3 transition-all"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 shrink-0">
+                              {renderEntryIcon(entry)}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold truncate">
+                                {entry.name}
+                              </p>
+                              <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                                Folder · Open
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[#5F6368] shrink-0" />
+                        </button>
+                      );
+                    }
+
+                    const checked = Boolean(selectedIds[entry.id]);
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-2.5 ${
+                          checked
+                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-blue-50/50 dark:bg-blue-950/20"
+                            : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] hover:border-[#0B57D0]/50"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={() =>
+                            setSelectedIds((prev) => ({
+                              ...prev,
+                              [entry.id]: !prev[entry.id],
+                            }))
+                          }
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                        >
+                          {checked ? (
+                            <CheckSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+                          ) : (
+                            <Square className="w-4 h-4 text-[#9AA0A6] shrink-0" />
+                          )}
+                          <div className="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+                            {renderEntryIcon(entry)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">
+                              {entry.name}
+                            </p>
+                            <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate font-mono tabular-nums">
+                              {entry.isGoogleNative
+                                ? "Google Workspace Doc (auto-exports)"
+                                : entry.sizeBytes
+                                ? formatBytes(entry.sizeBytes)
+                                : "Cloud File"}
+                              {entry.modifiedTime
+                                ? ` · Updated ${String(entry.modifiedTime).slice(0, 10)}`
+                                : ""}
+                            </p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={() => void handleImportItems([entry])}
+                          className="px-2.5 py-1.5 rounded-xl bg-[#E8F0FE] dark:bg-[#232D42] text-[#0B57D0] dark:text-[#A8C7FA] text-[11px] font-semibold hover:bg-[#D2E3FC] shrink-0 disabled:opacity-50"
+                        >
+                          {AI_ACTION_META[chosenAiAction].short}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+              {errorMsg}
+            </div>
+          )}
+
+          {importing && progressText && (
+            <div className="p-3 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>{progressText}</span>
+            </div>
+          )}
+        </div>
+
+        {/* AI Plug-In Pipeline Bar & Batch Action */}
+        <div className="pt-3 border-t border-[#E9EEF6] dark:border-[#282A2C] space-y-2.5 shrink-0">
+          {supportedAiActions.length > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-[#4A4E54] dark:text-[#C4C7C5] inline-flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                After import, plug into AI tool:
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {supportedAiActions.map((act) => (
+                  <button
+                    key={act}
+                    type="button"
+                    onClick={() => setChosenAiAction(act)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                      chosenAiAction === act
+                        ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
+                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                    }`}
+                  >
+                    {AI_ACTION_META[act].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+            <span className="truncate">
+              {provider === "google_drive" && gUserEmail
+                ? `Google Drive: ${gUserEmail}`
+                : provider === "onedrive" && odUser
+                ? `OneDrive: ${odUser.email || odUser.displayName}`
+                : "PDFs, Docs, Slides & 3D meshes process cleanly on import"}
+            </span>
+
+            {provider !== "cloud_link" && selectedCount > 0 && (
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => {
+                  const chosen = activeSelectableFiles.filter(
+                    (f) => selectedIds[f.id]
+                  );
+                  void handleImportItems(chosen);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {AI_ACTION_META[chosenAiAction].short} Selected ({selectedCount})
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

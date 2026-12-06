@@ -1,0 +1,64 @@
+{
+  "version": "1.2.0",
+  "attribution": "3D anatomical models derived from Z-Anatomy / BodyParts3D (CC BY-SA 4.0).",
+  "packs": [
+    {
+      "id": "skeletal",
+      "label": "Skeletal System",
+      "url": "/models/skeletal.glb",
+      "systemHint": "skeletal",
+      "sizeBytes": 7790536
+    },
+    {
+      "id": "muscular",
+      "label": "Muscular System",
+      "url": "/models/muscular.glb",
+      "systemHint": "muscular",
+      "sizeBytes": 4113384
+    },
+    {
+      "id": "cardiovascular",
+      "label": "Cardiovascular System",
+      "url": "/models/cardiovascular.glb",
+      "systemHint": "cardiovascular",
+      "sizeBytes": 6041272
+    },
+    {
+      "id": "nervous",
+      "label": "Nervous System",
+      "url": "/models/nervous.glb",
+      "systemHint": "nervous",
+      "sizeBytes": 4358060
+    },
+    {
+      "id": "respiratory",
+      "label": "Respiratory System",
+      "url": "/models/respiratory.glb",
+      "systemHint": "respiratory",
+      "sizeBytes": 490328
+    },
+    {
+      "id": "digestive",
+      "label": "Digestive System",
+      "url": "/models/digestive.glb",
+      "systemHint": "digestive",
+      "sizeBytes": 894632
+    },
+    {
+      "id": "renal",
+      "label": "Male Renal & Pelvic",
+      "url": "/models/renal.glb",
+      "systemHint": "renal",
+      "sizeBytes": 169000,
+      "sex": "male"
+    },
+    {
+      "id": "female_pelvis",
+      "label": "Female Reproductive & Pelvic",
+      "url": "/models/female_pelvis.glb",
+      "systemHint": "renal",
+      "sizeBytes": 105916,
+      "sex": "female"
+    }
+  ]
+}

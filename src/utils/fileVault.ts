@@ -1,0 +1,529 @@
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import JSZip from "jszip";
+
+let workerReady = false;
+export function ensurePdfWorker() {
+  if (!workerReady) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+    workerReady = true;
+  }
+}
+
+export interface PageTextChunk {
+  page: number;
+  text: string;
+}
+
+export interface VaultBookmark {
+  title: string;
+  pageNumber: number;
+  /** 0 = top-level chapter, 1 = section, 2 = sub-section ... */
+  depth?: number;
+}
+
+export interface ExtractedFileResult {
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  previewText: string;
+  fullText: string;
+  numPages?: number;
+  bookmarks?: VaultBookmark[];
+  pageTexts?: PageTextChunk[];
+  imageDataUrl?: string;
+  extractionMethod: "pdf" | "office_xml" | "text" | "image" | "binary_archived";
+}
+
+export interface StoredVaultPayload {
+  id: string;
+  blob: Blob;
+  fullText: string;
+  pageTexts?: PageTextChunk[];
+  savedAt: number;
+}
+
+const DB_NAME = "meridian_file_vault_v1";
+const STORE_NAME = "files";
+
+/** Default page cap for ordinary vault uploads. Textbook ingestion passes a much higher cap. */
+const DEFAULT_MAX_PDF_PAGES = 220;
+const MAX_OUTLINE_ENTRIES = 2000;
+const MAX_OUTLINE_DEPTH = 4;
+
+function openVaultDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB not available"));
+      return;
+    }
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => {
+      const db = req.result;
+      // If another tab upgrades the DB, release our connection instead of blocking it.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error || new Error("Failed to open IndexedDB"));
+    req.onblocked = () => reject(new Error("IndexedDB is blocked by another open tab"));
+  });
+}
+
+/** Opens the DB, runs fn, and ALWAYS closes the connection (even when fn throws). */
+async function withVaultDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await openVaultDb();
+  try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Asks the browser not to evict this origin's storage under pressure.
+ * Large offline PDFs can otherwise be silently deleted. Safe to call repeatedly.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;
+    if (navigator.storage.persisted && (await navigator.storage.persisted())) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+function describeStorageError(err: unknown): string {
+  const e = err as { name?: string; message?: string } | null;
+  if (e?.name === "QuotaExceededError") {
+    return "Your device is out of storage space for offline files. Free some space and try again.";
+  }
+  return e?.message || "Could not save the file to offline storage.";
+}
+
+/** Same as saveVaultFilePayload but throws an Error with a human-readable message. */
+export async function saveVaultFilePayloadOrThrow(
+  id: string,
+  blob: Blob,
+  fullText: string,
+  pageTexts?: PageTextChunk[]
+): Promise<void> {
+  void requestPersistentStorage();
+  try {
+    await withVaultDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          const record: StoredVaultPayload = {
+            id,
+            blob,
+            fullText,
+            pageTexts,
+            savedAt: Date.now(),
+          };
+          tx.objectStore(STORE_NAME).put(record);
+          tx.oncomplete = () => resolve();
+          // Quota failures abort the transaction; without this handler the promise never settles.
+          tx.onabort = () => reject(tx.error || new Error("Offline save was aborted"));
+          tx.onerror = () => reject(tx.error || new Error("Offline save failed"));
+        })
+    );
+  } catch (err) {
+    throw new Error(describeStorageError(err));
+  }
+}
+
+export async function saveVaultFilePayload(
+  id: string,
+  blob: Blob,
+  fullText: string,
+  pageTexts?: PageTextChunk[]
+): Promise<boolean> {
+  try {
+    await saveVaultFilePayloadOrThrow(id, blob, fullText, pageTexts);
+    return true;
+  } catch (err) {
+    console.warn("[fileVault] save failed:", err);
+    return false;
+  }
+}
+
+export async function getVaultFilePayload(
+  id: string
+): Promise<StoredVaultPayload | null> {
+  try {
+    return await withVaultDb(
+      (db) =>
+        new Promise<StoredVaultPayload | null>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).get(id);
+          req.onsuccess = () => resolve((req.result as StoredVaultPayload) || null);
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error("Read aborted"));
+        })
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteVaultFilePayload(id: string): Promise<void> {
+  try {
+    await withVaultDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error || new Error("Delete aborted"));
+          tx.onerror = () => reject(tx.error);
+        })
+    );
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    // &amp; must be decoded LAST, otherwise "&amp;lt;" would wrongly become "<".
+    .replace(/&amp;/g, "&");
+}
+
+function stripXmlTags(xml: string): string {
+  const withoutTags = xml
+    // (?:\s[^>]*)? so we match <w:p> / <w:p w:rsid=..> but NOT <w:pPr>, <w:pStyle>, etc.
+    .replace(/<w:p(?:\s[^>]*)?>/g, "\n")
+    .replace(/<a:p(?:\s[^>]*)?>/g, "\n")
+    .replace(/<w:br[^>]*\/>/g, "\n")
+    .replace(/<w:tab\s*\/>/g, " ")
+    .replace(/<[^>]+>/g, " ");
+  return decodeEntities(withoutTags)
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function stripHtmlOrRtf(raw: string, ext: string): string {
+  if (ext === "html" || ext === "htm") {
+    return decodeEntities(
+      raw
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  if (ext === "rtf") {
+    return raw
+      .replace(/\{\\[^{}]*\}/g, " ")
+      .replace(/\\[a-z]+\d*\s?/gi, " ")
+      .replace(/[{}]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return raw.trim();
+}
+
+type OutlineNode = {
+  title?: string;
+  dest?: string | unknown[] | null;
+  items?: OutlineNode[];
+};
+
+/**
+ * Walks the PDF outline (bookmarks) RECURSIVELY. Textbooks nest chapters > sections > sub-sections,
+ * so reading only the top level (as before) misses almost all useful entries.
+ */
+async function collectOutline(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  nodes: OutlineNode[],
+  depth: number,
+  out: VaultBookmark[]
+): Promise<void> {
+  for (const node of nodes) {
+    if (out.length >= MAX_OUTLINE_ENTRIES) return;
+    const cleanTitle = (node.title || "").trim();
+    if (cleanTitle) {
+      try {
+        const resolved =
+          typeof node.dest === "string" ? await pdf.getDestination(node.dest) : node.dest;
+        if (Array.isArray(resolved) && resolved[0] !== undefined && resolved[0] !== null) {
+          const target = resolved[0];
+          let pageIndex = -1;
+          if (typeof target === "number") {
+            pageIndex = target;
+          } else if (typeof target === "object") {
+            pageIndex = await pdf.getPageIndex(target as Parameters<typeof pdf.getPageIndex>[0]);
+          }
+          if (pageIndex >= 0) {
+            out.push({ title: cleanTitle, pageNumber: pageIndex + 1, depth });
+          }
+        }
+      } catch {
+        // ignore unresolvable outline destination
+      }
+    }
+    if (Array.isArray(node.items) && node.items.length > 0 && depth < MAX_OUTLINE_DEPTH) {
+      await collectOutline(pdf, node.items, depth + 1, out);
+    }
+  }
+}
+
+const yieldToUi = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+async function extractPdfComplete(
+  file: File,
+  maxPages = DEFAULT_MAX_PDF_PAGES,
+  onProgress?: (done: number, total: number) => void
+): Promise<ExtractedFileResult> {
+  ensurePdfWorker();
+  const buffer = await file.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await loadingTask.promise;
+  // Capture before cleanup/destroy so we never read from a destroyed document.
+  const numPages = pdf.numPages;
+
+  const bookmarks: VaultBookmark[] = [];
+  try {
+    const rawOutline = (await pdf.getOutline()) as OutlineNode[] | null;
+    if (Array.isArray(rawOutline)) {
+      await collectOutline(pdf, rawOutline, 0, bookmarks);
+    }
+  } catch {
+    // ignore outline extraction error
+  }
+
+  const totalToRead = Math.min(numPages, maxPages);
+  const pageTexts: PageTextChunk[] = [];
+  const fullChunks: string[] = [];
+
+  for (let p = 1; p <= totalToRead; p++) {
+    try {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = "";
+
+      for (const item of tc.items) {
+        if ("str" in item) {
+          currentLine += item.str;
+          if (item.hasEOL) {
+            if (currentLine.trim()) lines.push(currentLine.trim());
+            currentLine = "";
+          } else if (item.str && !item.str.endsWith(" ")) {
+            currentLine += " ";
+          }
+        }
+      }
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      const pgText = lines.join("\n").trim();
+      if (pgText) {
+        pageTexts.push({ page: p, text: pgText });
+        fullChunks.push(`[Page ${p}]\n${pgText}`);
+      }
+      // Free per-page resources: matters for 1000+ page books.
+      page.cleanup();
+    } catch {
+      // skip unreadable page
+    }
+    if (onProgress && (p % 10 === 0 || p === totalToRead)) {
+      onProgress(p, totalToRead);
+    }
+    // Let the UI repaint (progress bar) every few pages.
+    if (p % 25 === 0) await yieldToUi();
+  }
+
+  let fullText = fullChunks.join("\n\n");
+  if (!fullText.trim()) {
+    fullText = `[Scanned / Image-based PDF: ${file.name} (${numPages} pages). Original PDF saved offline — attach screenshots or type key notes to summarize.]`;
+  }
+
+  try {
+    await pdf.cleanup();
+    await loadingTask.destroy();
+  } catch {
+    // ignore cleanup error
+  }
+
+  return {
+    title: file.name.replace(/\.[^/.]+$/, ""),
+    fileName: file.name,
+    mimeType: file.type || "application/pdf",
+    sizeBytes: file.size,
+    previewText: fullText.slice(0, 14000),
+    // NOTE: fullText is capped for AI prompts. pageTexts below is NOT capped and is
+    // what the Gray's index is built from.
+    fullText: fullText.slice(0, 400000),
+    numPages,
+    bookmarks,
+    pageTexts,
+    extractionMethod: "pdf",
+  };
+}
+
+async function extractOfficeXml(file: File, ext: string): Promise<ExtractedFileResult> {
+  const buffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(buffer);
+  const parts: string[] = [];
+
+  if (ext === "docx") {
+    const docXml = await zip.file("word/document.xml")?.async("string");
+    if (docXml) parts.push(stripXmlTags(docXml));
+  } else if (ext === "pptx") {
+    const slideNames = Object.keys(zip.files)
+      .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+      .sort((a, b) => {
+        const na = Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        const nb = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        return na - nb;
+      });
+    for (const slideName of slideNames) {
+      const xml = await zip.file(slideName)?.async("string");
+      if (xml) {
+        const num = slideName.match(/slide(\d+)\.xml/i)?.[1] || "";
+        const txt = stripXmlTags(xml);
+        if (txt) parts.push(`[Slide ${num}]\n${txt}`);
+      }
+    }
+  } else if (ext === "xlsx") {
+    const shared = await zip.file("xl/sharedStrings.xml")?.async("string");
+    if (shared) parts.push(stripXmlTags(shared));
+  }
+
+  const fullText =
+    parts.join("\n\n").trim() ||
+    `[${ext.toUpperCase()} document "${file.name}" archived offline — no plain text nodes found.]`;
+
+  return {
+    title: file.name.replace(/\.[^/.]+$/, ""),
+    fileName: file.name,
+    mimeType: file.type || `application/octet-stream`,
+    sizeBytes: file.size,
+    previewText: fullText.slice(0, 14000),
+    fullText: fullText.slice(0, 300000),
+    extractionMethod: "office_xml",
+  };
+}
+
+export async function extractAnyFile(
+  file: File,
+  options?: {
+    maxPdfPages?: number;
+    onProgress?: (done: number, total: number) => void;
+  }
+): Promise<ExtractedFileResult> {
+  const ext = (file.name.split(".").pop() || "").toLowerCase();
+  const mime = (file.type || "").toLowerCase();
+  const baseTitle = file.name.replace(/\.[^/.]+$/, "") || file.name;
+
+  if (mime === "application/pdf" || ext === "pdf") {
+    return extractPdfComplete(
+      file,
+      options?.maxPdfPages ?? DEFAULT_MAX_PDF_PAGES,
+      options?.onProgress
+    );
+  }
+
+  if (ext === "docx" || ext === "pptx" || ext === "xlsx") {
+    try {
+      return await extractOfficeXml(file, ext);
+    } catch {
+      return {
+        title: baseTitle,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        previewText: `[Archived ${ext.toUpperCase()} file: ${file.name} (${formatBytes(file.size)})]`,
+        fullText: `[Archived ${ext.toUpperCase()} file: ${file.name} (${formatBytes(file.size)})]`,
+        extractionMethod: "binary_archived",
+      };
+    }
+  }
+
+  if (mime.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"].includes(ext)) {
+    const imageDataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    });
+    const desc = `[Image File: ${file.name} (${formatBytes(file.size)}) — saved offline in Vault]`;
+    return {
+      title: baseTitle,
+      fileName: file.name,
+      mimeType: file.type || `image/${ext || "png"}`,
+      sizeBytes: file.size,
+      previewText: desc,
+      fullText: desc,
+      imageDataUrl,
+      extractionMethod: "image",
+    };
+  }
+
+  const textExts = [
+    "txt",
+    "md",
+    "markdown",
+    "csv",
+    "tsv",
+    "json",
+    "xml",
+    "html",
+    "htm",
+    "rtf",
+    "log",
+    "yaml",
+    "yml",
+    "tex",
+  ];
+  if (mime.startsWith("text/") || mime.includes("json") || textExts.includes(ext)) {
+    const raw = await file.text();
+    const cleaned = stripHtmlOrRtf(raw, ext);
+    const finalTxt = cleaned || `[Empty text file: ${file.name}]`;
+    return {
+      title: baseTitle,
+      fileName: file.name,
+      mimeType: file.type || "text/plain",
+      sizeBytes: file.size,
+      previewText: finalTxt.slice(0, 14000),
+      fullText: finalTxt.slice(0, 300000),
+      extractionMethod: "text",
+    };
+  }
+
+  // Fallback for any other file type (e.g., .doc, .ppt, .apkg, .zip, audio, video, etc.)
+  const metaSummary = `[File Archived: ${file.name} · ${formatBytes(file.size)} · Type: ${
+    file.type || (ext ? `.${ext}` : "Binary file")
+  }. Original file is stored offline and ready to download anytime.]`;
+  return {
+    title: baseTitle,
+    fileName: file.name,
+    mimeType: file.type || "application/octet-stream",
+    sizeBytes: file.size,
+    previewText: metaSummary,
+    fullText: metaSummary,
+    extractionMethod: "binary_archived",
+  };
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

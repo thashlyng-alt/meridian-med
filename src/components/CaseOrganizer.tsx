@@ -1,0 +1,1347 @@
+import React, { useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BookOpen,
+  Box,
+  CalendarPlus,
+  CheckCircle2,
+  Circle,
+  Cloud,
+  Filter,
+  FolderKanban,
+  Layers,
+  Loader2,
+  Pin,
+  Plus,
+  Search,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+  X,
+} from "lucide-react";
+import type {
+  BodySystemId,
+  ClinicalCase,
+  CourseId,
+  ExamTrack,
+  NotebookSource,
+  SpecificTermPeriod,
+  StudyTask,
+  TermPeriod,
+  UserProfile,
+} from "../types";
+import { BODY_SYSTEMS, COURSE_META, TERM_PERIODS } from "../data/seedData";
+import { extractAnyFile } from "../utils/fileVault";
+import { FileDropzone } from "./FileDropzone";
+import { CloudDrivePicker } from "./CloudDrivePicker";
+
+interface CaseOrganizerProps {
+  cases: ClinicalCase[];
+  sources: NotebookSource[];
+  track: ExamTrack;
+  profile: UserProfile;
+  onAddCases: (newCases: ClinicalCase[]) => void;
+  onToggleObjective: (caseId: string, objectiveId: string) => void;
+  onAddObjectiveToCase: (caseId: string, text: string) => void;
+  onTogglePinCase?: (caseId: string) => void;
+  onMoveCase?: (caseId: string, dir: "up" | "down") => void;
+  onDeleteCase: (caseId: string) => void;
+  onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
+  onAddTasksToPlanner: (tasks: Omit<StudyTask, "id">[]) => void;
+  onGenerateCardsFromCase: (clinicalCase: ClinicalCase) => void;
+  onOpenInAtlas: (payload: {
+    id: string;
+    title: string;
+    text: string;
+    systemTag?: BodySystemId;
+  }) => void;
+}
+
+type SortOption = "manual" | "priority" | "mastery_asc" | "system" | "newest";
+type MasteryFilter = "all" | "needs_review" | "in_progress" | "mastered";
+
+export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
+  cases,
+  sources,
+  track,
+  profile,
+  onAddCases,
+  onToggleObjective,
+  onAddObjectiveToCase,
+  onTogglePinCase,
+  onMoveCase,
+  onDeleteCase,
+  onOpenCaseInNotebook,
+  onAddTasksToPlanner,
+  onGenerateCardsFromCase,
+  onOpenInAtlas,
+}) => {
+  const [selectedCaseId, setSelectedCaseId] = useState<string>(
+    cases[0]?.id || ""
+  );
+  const [systemFilter, setSystemFilter] = useState<BodySystemId>("all");
+  const [courseFilter, setCourseFilter] = useState<CourseId | "biomedical" | "all">("all");
+  const [termFilter, setTermFilter] = useState<TermPeriod>("all");
+  const [masteryFilter, setMasteryFilter] = useState<MasteryFilter>("all");
+  const [sortBy, setSortBy] = useState<SortOption>("manual");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Upload & Auto-Sort Modal
+  const [showSorterModal, setShowSorterModal] = useState(false);
+  const [cloudTargetField, setCloudTargetField] = useState<
+    "slides" | "objectives" | null
+  >(null);
+  const [slidesText, setSlidesText] = useState("");
+  const [objectivesText, setObjectivesText] = useState("");
+  const [sorterCourse, setSorterCourse] = useState<CourseId | "biomedical">("biomedical");
+  const [sorterTerm, setSorterTerm] = useState<SpecificTermPeriod>("term1");
+  const [sorting, setSorting] = useState(false);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [sortError, setSortError] = useState<string | null>(null);
+  const [strategyBanner, setStrategyBanner] = useState<string | null>(null);
+
+  const [newObjText, setNewObjText] = useState("");
+
+  // Quick manual new case modal
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualTitle, setManualTitle] = useState("");
+  const [manualBlock, setManualBlock] = useState("UCT Block · Case");
+  const [manualSystem, setManualSystem] =
+    useState<Exclude<BodySystemId, "all">>("cardiovascular");
+  const [manualCourse, setManualCourse] = useState<CourseId | "biomedical">("biomedical");
+  const [manualTerm, setManualTerm] = useState<SpecificTermPeriod>("term1");
+  const [manualVignette, setManualVignette] = useState("");
+  const [manualObjectivesRaw, setManualObjectivesRaw] = useState("");
+
+  const [plannerToast, setPlannerToast] = useState<string | null>(null);
+
+  const getMasteryPct = (c: ClinicalCase) => {
+    if (c.learningObjectives.length === 0) return 0;
+    const done = c.learningObjectives.filter((o) => o.mastered).length;
+    return Math.round((done / c.learningObjectives.length) * 100);
+  };
+
+  const filteredCases = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = cases.filter((c) => {
+      if (systemFilter !== "all" && c.systemTag !== systemFilter) return false;
+      if (
+        courseFilter !== "all" &&
+        (c.courseId || "biomedical") !== courseFilter
+      )
+        return false;
+      if (termFilter !== "all" && (c.termPeriod || "term1") !== termFilter)
+        return false;
+      const pct = getMasteryPct(c);
+      if (masteryFilter === "needs_review" && pct > 0) return false;
+      if (masteryFilter === "in_progress" && (pct === 0 || pct === 100))
+        return false;
+      if (masteryFilter === "mastered" && pct < 100) return false;
+
+      if (q) {
+        const hay = [
+          c.title,
+          c.blockWeek,
+          c.patientVignette,
+          c.uctContext,
+          ...c.learningObjectives.map((o) => o.text),
+          ...c.slideSummaries,
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const prioScore = (p: ClinicalCase["priority"]) =>
+      p === "high" ? 0 : p === "medium" ? 1 : 2;
+
+    return [...list].sort((a, b) => {
+      // Pinned cases always float to top
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) {
+        return a.pinned ? -1 : 1;
+      }
+      if (sortBy === "manual") return 0;
+      if (sortBy === "priority") {
+        const diff = prioScore(a.priority) - prioScore(b.priority);
+        return diff !== 0 ? diff : getMasteryPct(a) - getMasteryPct(b);
+      }
+      if (sortBy === "mastery_asc") {
+        return getMasteryPct(a) - getMasteryPct(b);
+      }
+      if (sortBy === "system") {
+        return a.systemTag.localeCompare(b.systemTag);
+      }
+      return b.createdAt - a.createdAt;
+    });
+  }, [
+    cases,
+    systemFilter,
+    courseFilter,
+    termFilter,
+    masteryFilter,
+    sortBy,
+    searchQuery,
+  ]);
+
+  const activeCase = useMemo(
+    () =>
+      filteredCases.find((c) => c.id === selectedCaseId) ||
+      filteredCases[0] ||
+      cases[0] ||
+      null,
+    [filteredCases, cases, selectedCaseId]
+  );
+
+  const handleDropCaseFiles = async (
+    files: File[],
+    setter: React.Dispatch<React.SetStateAction<string>>
+  ) => {
+    if (files.length === 0) return;
+    setReadingFiles(true);
+    try {
+      const texts = await Promise.all(
+        files.map(async (file) => {
+          const parsed = await extractAnyFile(file, { maxPdfPages: 45 });
+          return `=== ${file.name} ===\n${(parsed.fullText || parsed.previewText).slice(0, 10000)}`;
+        })
+      );
+      setter((prev) =>
+        [prev.trim(), ...texts].filter(Boolean).join("\n\n").slice(0, 22000)
+      );
+    } finally {
+      setReadingFiles(false);
+    }
+  };
+
+  const handleImportNotebookSources = () => {
+    const selected = sources.filter((s) => s.selected);
+    const combined = selected
+      .map((s) => `=== ${s.title} (${s.kind}) ===\n${s.content}`)
+      .join("\n\n");
+    if (combined) {
+      setSlidesText(combined.slice(0, 14000));
+    }
+  };
+
+  const handleAutoSortIntoCases = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slidesText.trim() && !objectivesText.trim()) return;
+    setSorting(true);
+    setSortError(null);
+    try {
+      const resp = await fetch("/api/ai/sort-cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slidesText,
+          objectivesText,
+          track,
+          courseId: sorterCourse,
+          termPeriod: sorterTerm,
+          profile,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Could not sort materials into cases.");
+      }
+
+      const now = Date.now();
+      const validSystems = new Set([
+        "cardiovascular",
+        "respiratory",
+        "nervous",
+        "digestive",
+        "renal",
+        "skeletal",
+        "muscular",
+        "lymphatic",
+        "integumentary",
+      ]);
+
+      const formatted: ClinicalCase[] = (data.cases || []).map(
+        (
+          raw: {
+            title: string;
+            blockWeek: string;
+            systemTag: string;
+            priority: string;
+            patientVignette: string;
+            learningObjectives: string[];
+            slideSummaries: string[];
+            teachingPlan: string;
+            examPrepStrategy: string;
+            ambossPearls: string[];
+            uctContext: string;
+          },
+          idx: number
+        ) => ({
+          id: `case-${now}-${idx}`,
+          title: raw.title,
+          blockWeek: raw.blockWeek || "UCT PBL Block",
+          systemTag: validSystems.has(raw.systemTag)
+            ? (raw.systemTag as Exclude<BodySystemId, "all">)
+            : "cardiovascular",
+          courseId: sorterCourse,
+          termPeriod: sorterTerm,
+          priority:
+            raw.priority === "high" ||
+            raw.priority === "medium" ||
+            raw.priority === "standard"
+              ? raw.priority
+              : "high",
+          patientVignette: raw.patientVignette,
+          learningObjectives: (raw.learningObjectives || []).map((t, oi) => ({
+            id: `obj-${now}-${idx}-${oi}`,
+            text: t,
+            mastered: false,
+          })),
+          slideSummaries: raw.slideSummaries || [],
+          teachingPlan: raw.teachingPlan || "",
+          examPrepStrategy: raw.examPrepStrategy || "",
+          ambossPearls: raw.ambossPearls || [],
+          uctContext: raw.uctContext || "",
+          createdAt: now + idx,
+        })
+      );
+
+      if (formatted.length > 0) {
+        onAddCases(formatted);
+        setSelectedCaseId(formatted[0].id);
+      }
+      if (data.strategySummary) {
+        setStrategyBanner(data.strategySummary);
+      }
+      setSlidesText("");
+      setObjectivesText("");
+      setShowSorterModal(false);
+    } catch (err) {
+      setSortError(
+        err instanceof Error ? err.message : "Failed to sort slides into cases."
+      );
+    } finally {
+      setSorting(false);
+    }
+  };
+
+  const handleCreateManualCase = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualTitle.trim()) return;
+    const now = Date.now();
+    const lines = manualObjectivesRaw
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const created: ClinicalCase = {
+      id: `case-manual-${now}`,
+      title: manualTitle.trim(),
+      blockWeek: manualBlock.trim() || "Custom Case",
+      systemTag: manualSystem,
+      courseId: manualCourse,
+      termPeriod: manualTerm,
+      priority: "high",
+      pinned: true,
+      patientVignette:
+        manualVignette.trim() ||
+        "Custom UCT PBL study case added by student.",
+      learningObjectives:
+        lines.length > 0
+          ? lines.map((text, idx) => ({
+              id: `obj-m-${now}-${idx}`,
+              text,
+              mastered: false,
+            }))
+          : [
+              {
+                id: `obj-m-${now}-0`,
+                text: "Synthesize pathophysiology, diagnostics, and SA STG/EML management.",
+                mastered: false,
+              },
+            ],
+      slideSummaries: [],
+      teachingPlan:
+        "1. Review core mechanism in Study Notebook.\n2. Map structures in 3D Atlas / Virtual Microscope.\n3. Test recall with case flashcards.",
+      examPrepStrategy:
+        "Focus on differentiating top 3 mimics and memorizing first-line investigations + SA management.",
+      ambossPearls: [],
+      uctContext: "Customized for UCT MBChB revision.",
+      createdAt: now,
+    };
+    onAddCases([created]);
+    setSelectedCaseId(created.id);
+    setManualTitle("");
+    setManualVignette("");
+    setManualObjectivesRaw("");
+    setShowManualModal(false);
+  };
+
+  const handleScheduleCasePlan = (c: ClinicalCase) => {
+    const tasksToAdd: Omit<StudyTask, "id">[] = [
+      {
+        title: `Case Study & Teaching Plan: ${c.title}`,
+        category: "lecture_review",
+        dayLabel: "Today",
+        suggestedTime: "16:30",
+        durationMinutes: 35,
+        completed: false,
+        gentleTip: c.teachingPlan.split("\n")[0] || c.examPrepStrategy,
+      },
+      {
+        title: `Active Recall & Objective Check: ${c.title}`,
+        category: "recall",
+        dayLabel: "Tomorrow",
+        suggestedTime: "18:00",
+        durationMinutes: 25,
+        completed: false,
+        gentleTip: `Check off all ${c.learningObjectives.length} learning objectives without notes.`,
+      },
+    ];
+    onAddTasksToPlanner(tasksToAdd);
+    setPlannerToast(`Added 2 focused study sessions for "${c.title}" to your Planner!`);
+    setTimeout(() => setPlannerToast(null), 3500);
+  };
+
+  const sysMeta = activeCase
+    ? BODY_SYSTEMS.find((b) => b.id === activeCase.systemTag)
+    : null;
+
+  const displayName = profile.salutation
+    ? `${profile.salutation} ${profile.preferredName}`
+    : profile.preferredName;
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFD] dark:bg-[#131314]">
+      {/* Top Action & Filter Strip */}
+      <div className="px-4 sm:px-7 py-4 border-b border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]">
+              <FolderKanban className="w-4 h-4" />
+              UCT PBL Case Bank & Slide Sorter · Pin & Reorder Cases
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              Cases & Teaching Plans for {displayName}
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={() => setShowManualModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs font-medium hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Custom Case
+            </button>
+            <button
+              onClick={() => setShowSorterModal(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs sm:text-sm font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4" />
+              Upload PDF / Slides & LOs
+            </button>
+          </div>
+        </div>
+
+        {strategyBanner && (
+          <div className="rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#D3E3FD] dark:border-[#3C4043] px-4 py-2.5 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] flex items-center justify-between gap-3">
+            <span>
+              <strong className="text-[#0B57D0] dark:text-[#A8C7FA]">
+                Curriculum Strategy:{" "}
+              </strong>
+              {strategyBanner}
+            </span>
+            <button
+              onClick={() => setStrategyBanner(null)}
+              className="p-1 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {plannerToast && (
+          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 px-4 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+            {plannerToast}
+          </div>
+        )}
+
+        {/* Search, Sort & System Filter Controls */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-[#5F6368] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search cases, learning objectives, drugs, or symptoms..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Filter className="w-3.5 h-3.5 text-[#5F6368]" />
+            <select
+              aria-label="Filter by course"
+              value={courseFilter}
+              onChange={(e) =>
+                setCourseFilter(e.target.value as CourseId | "biomedical" | "all")
+              }
+              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+            >
+              <option value="all">All Courses</option>
+              <option value="biomedical">Biomedical Blocks</option>
+              {Object.entries(COURSE_META).map(([cid, meta]) => (
+                <option key={cid} value={cid}>
+                  {meta.shortTitle}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by term or exam"
+              value={termFilter}
+              onChange={(e) => setTermFilter(e.target.value as TermPeriod)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+            >
+              <option value="all">All Terms</option>
+              {TERM_PERIODS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.short}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by body system"
+              value={systemFilter}
+              onChange={(e) => setSystemFilter(e.target.value as BodySystemId)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+            >
+              <option value="all">All Systems</option>
+              {BODY_SYSTEMS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.shortName}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by mastery"
+              value={masteryFilter}
+              onChange={(e) =>
+                setMasteryFilter(e.target.value as MasteryFilter)
+              }
+              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+            >
+              <option value="all">All Status</option>
+              <option value="needs_review">Needs Review (0%)</option>
+              <option value="in_progress">In Progress</option>
+              <option value="mastered">Mastered (100%)</option>
+            </select>
+
+            <span className="inline-flex items-center gap-1 text-xs text-[#5F6368] pl-1">
+              <ArrowUpDown className="w-3.5 h-3.5" />
+            </span>
+            <select
+              aria-label="Sort cases"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+            >
+              <option value="manual">Sort: Custom / Pinned Order</option>
+              <option value="priority">Sort: High-Yield Priority</option>
+              <option value="mastery_asc">Sort: Least Mastered First</option>
+              <option value="system">Sort: Body System</option>
+              <option value="newest">Sort: Newest Added</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Left List: Sorted & Rearrangeable Cases */}
+        <aside className="w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] overflow-y-auto p-3 space-y-2 max-h-[38vh] lg:max-h-none">
+          {filteredCases.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+              No cases match your filters. Try clearing filters or upload slides to auto-sort!
+            </div>
+          ) : (
+            filteredCases.map((c) => {
+              const isSelected = activeCase?.id === c.id;
+              const pct = getMasteryPct(c);
+              const meta = BODY_SYSTEMS.find((b) => b.id === c.systemTag);
+              return (
+                <div
+                  key={c.id}
+                  onClick={() => setSelectedCaseId(c.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedCaseId(c.id);
+                    }
+                  }}
+                  className={`group p-3.5 rounded-2xl border cursor-pointer transition-colors space-y-2 ${
+                    isSelected
+                      ? "bg-[#F0F4F9] dark:bg-[#282A2C] border-[#0B57D0] dark:border-[#A8C7FA]"
+                      : "bg-[#F8FAFD] dark:bg-[#18191B] border-[#E9EEF6] dark:border-[#282A2C] hover:border-[#CBD5E1] dark:hover:border-[#3C4043]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: meta?.swatchHex || "#0B57D0" }}
+                      />
+                      <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                        {c.blockWeek}
+                      </span>
+                    </div>
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onTogglePinCase && (
+                        <button
+                          onClick={() => onTogglePinCase(c.id)}
+                          title={c.pinned ? "Unpin case" : "Pin case to top"}
+                          className={`p-0.5 rounded ${
+                            c.pinned
+                              ? "text-[#0B57D0] dark:text-[#A8C7FA]"
+                              : "opacity-0 group-hover:opacity-100 text-[#5F6368] hover:text-[#0B57D0]"
+                          }`}
+                        >
+                          <Pin
+                            className="w-3.5 h-3.5"
+                            fill={c.pinned ? "currentColor" : "none"}
+                          />
+                        </button>
+                      )}
+                      {onMoveCase && sortBy === "manual" && (
+                        <>
+                          <button
+                            onClick={() => onMoveCase(c.id, "up")}
+                            title="Move up"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => onMoveCase(c.id, "down")}
+                            title="Move down"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </>
+                      )}
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
+                          c.priority === "high"
+                            ? "bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                            : c.priority === "medium"
+                            ? "bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
+                            : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                        }`}
+                      >
+                        {c.priority}
+                      </span>
+                      <button
+                        onClick={() => onDeleteCase(c.id)}
+                        aria-label="Delete case"
+                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <h3 className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
+                    {c.title}
+                  </h3>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <span>
+                        {c.learningObjectives.filter((o) => o.mastered).length}/
+                        {c.learningObjectives.length} LOs mastered
+                      </span>
+                      <span className="font-mono tabular-nums">{pct}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#DDE3EA] dark:bg-[#333537] overflow-hidden">
+                      <div
+                        className="h-full bg-[#0B57D0] dark:bg-[#A8C7FA] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </aside>
+
+        {/* Right Detail */}
+        <section className="flex-1 overflow-y-auto p-4 sm:p-7">
+          {activeCase ? (
+            <div className="max-w-4xl mx-auto space-y-6">
+              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-medium">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full"
+                      style={{
+                        backgroundColor: sysMeta?.swatchHex || "#0B57D0",
+                      }}
+                    />
+                    <span className="text-[#0B57D0] dark:text-[#A8C7FA]">
+                      {sysMeta?.name || activeCase.systemTag}
+                    </span>
+                    <span className="text-[#5F6368]">·</span>
+                    <span className="text-[#5F6368] dark:text-[#9AA0A6]">
+                      {activeCase.blockWeek}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => onOpenCaseInNotebook(activeCase)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Study with Buddy
+                    </button>
+                    <button
+                      onClick={() =>
+                        onOpenInAtlas({
+                          id: activeCase.id,
+                          title: activeCase.title,
+                          systemTag: activeCase.systemTag,
+                          text: `${activeCase.title}\n${activeCase.patientVignette}\nLearning Objectives:\n${activeCase.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${activeCase.slideSummaries.join("\n")}`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      Tailor 3D Atlas
+                    </button>
+                    <button
+                      onClick={() => handleScheduleCasePlan(activeCase)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5" />
+                      Planner
+                    </button>
+                    <button
+                      onClick={() => onGenerateCardsFromCase(activeCase)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Recall
+                    </button>
+                  </div>
+                </div>
+
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  {activeCase.title}
+                </h2>
+
+                <div className="rounded-2xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] p-4 space-y-1">
+                  <p className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] flex items-center gap-1.5">
+                    <Stethoscope className="w-3.5 h-3.5" />
+                    Clinical Case Presentation
+                  </p>
+                  <p className="text-sm text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                    {activeCase.patientVignette}
+                  </p>
+                </div>
+
+                {activeCase.uctContext && (
+                  <div className="rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] px-4 py-3 text-xs leading-relaxed">
+                    <strong className="text-[#0B57D0] dark:text-[#A8C7FA]">
+                      UCT / South African Clinical Context:{" "}
+                    </strong>
+                    {activeCase.uctContext}
+                  </div>
+                )}
+              </div>
+
+              {/* Learning Objectives Checklist */}
+              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">
+                    Mapped Learning Objectives
+                  </h3>
+                  <span className="text-xs font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                    {getMasteryPct(activeCase)}% mastered
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {activeCase.learningObjectives.map((obj) => (
+                    <button
+                      key={obj.id}
+                      onClick={() => onToggleObjective(activeCase.id, obj.id)}
+                      className="w-full text-left flex items-start gap-3 p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] hover:border-[#0B57D0]/50 transition-colors"
+                    >
+                      {obj.mastered ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Circle className="w-4 h-4 text-[#80868B] shrink-0 mt-0.5" />
+                      )}
+                      <span
+                        className={`text-sm leading-relaxed ${
+                          obj.mastered
+                            ? "line-through opacity-70"
+                            : "text-[#1F1F1F] dark:text-[#E3E3E3]"
+                        }`}
+                      >
+                        {obj.text}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newObjText.trim()) return;
+                    onAddObjectiveToCase(activeCase.id, newObjText.trim());
+                    setNewObjText("");
+                  }}
+                  className="flex gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={newObjText}
+                    onChange={(e) => setNewObjText(e.target.value)}
+                    placeholder="Add custom learning objective to this case..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                  >
+                    + Add LO
+                  </button>
+                </form>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                  <h3 className="font-display text-sm font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                    Efficient Teaching & Learning Plan
+                  </h3>
+                  <div className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed whitespace-pre-line">
+                    {activeCase.teachingPlan}
+                  </div>
+                </div>
+
+                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                  <h3 className="font-display text-sm font-semibold text-amber-700 dark:text-amber-300">
+                    Exam Prep Strategy (UCT & AMBOSS)
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                    {activeCase.examPrepStrategy}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                  <h3 className="font-display text-sm font-semibold">
+                    Sorted Slide Takeaways
+                  </h3>
+                  {activeCase.slideSummaries.length === 0 ? (
+                    <p className="text-xs text-[#5F6368]">
+                      No slide summaries mapped yet.
+                    </p>
+                  ) : (
+                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+                      {activeCase.slideSummaries.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                  <h3 className="font-display text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                    AMBOSS High-Yield Pearls
+                  </h3>
+                  {activeCase.ambossPearls.length === 0 ? (
+                    <p className="text-xs text-[#5F6368]">
+                      Ask Study Buddy to extract pearls for this case.
+                    </p>
+                  ) : (
+                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+                      {activeCase.ambossPearls.map((p, i) => (
+                        <li key={i}>{p}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="h-full flex items-center justify-center text-sm text-[#5F6368]">
+              Select or upload slides to create your first UCT Case!
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Auto-Sort Slides & Objectives Modal (Now accepts PDFs!) */}
+      {showSorterModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <form
+            onSubmit={handleAutoSortIntoCases}
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-lg font-semibold">
+                  Upload Lecture PDFs, Slides & Learning Objectives
+                </h3>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  We&apos;ll sort them into coherent UCT PBL cases, map every objective, and tag them by Course &amp; Term.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSorterModal(false)}
+                className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-medium mb-1">
+                  Assign to Course
+                </label>
+                <select
+                  value={sorterCourse}
+                  onChange={(e) =>
+                    setSorterCourse(e.target.value as CourseId | "biomedical")
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                >
+                  <option value="biomedical">Biomedical Organ Blocks</option>
+                  {Object.entries(COURSE_META).map(([cid, meta]) => (
+                    <option key={cid} value={cid}>
+                      {meta.shortTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium mb-1">
+                  Term / Exam Period
+                </label>
+                <select
+                  value={sorterTerm}
+                  onChange={(e) =>
+                    setSorterTerm(e.target.value as SpecificTermPeriod)
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                >
+                  {TERM_PERIODS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold">
+                    1. Lecture Slides / Notes (All Files)
+                  </label>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setCloudTargetField("slides")}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                    >
+                      <Cloud className="w-3 h-3" /> Cloud Drive
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleImportNotebookSources}
+                      className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                    >
+                      Use Notebook
+                    </button>
+                  </div>
+                </div>
+                <FileDropzone
+                  compact
+                  multiple
+                  isBusy={readingFiles}
+                  busyLabel="Extracting lecture files..."
+                  title="Drop or browse any file (PDF, DOCX, PPTX, TXT...)"
+                  onFilesSelected={(files) =>
+                    void handleDropCaseFiles(files, setSlidesText)
+                  }
+                />
+                <textarea
+                  rows={5}
+                  value={slidesText}
+                  onChange={(e) => setSlidesText(e.target.value)}
+                  placeholder="Paste slide deck text, lecture handouts, or drop files above..."
+                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold">
+                    2. Learning Objectives (LOs · All Files)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCloudTargetField("objectives")}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                  >
+                    <Cloud className="w-3 h-3" /> Cloud Drive
+                  </button>
+                </div>
+                <FileDropzone
+                  compact
+                  multiple
+                  isBusy={readingFiles}
+                  busyLabel="Extracting objective files..."
+                  title="Drop or browse LO files (PDF, DOCX, TXT, Images...)"
+                  onFilesSelected={(files) =>
+                    void handleDropCaseFiles(files, setObjectivesText)
+                  }
+                />
+                <textarea
+                  rows={5}
+                  value={objectivesText}
+                  onChange={(e) => setObjectivesText(e.target.value)}
+                  placeholder="Paste your UCT block learning objectives or drop LO files above..."
+                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                />
+              </div>
+            </div>
+
+            {sortError && (
+              <p className="text-xs text-red-600 dark:text-red-400">
+                {sortError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowSorterModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  sorting ||
+                  readingFiles ||
+                  (!slidesText.trim() && !objectivesText.trim())
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium disabled:opacity-60"
+              >
+                {sorting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                {sorting
+                  ? "Sorting Slides & Formulating Plans..."
+                  : "Sort Into Cases & Build Plans"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Manual Custom Case Modal */}
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+          <form
+            onSubmit={handleCreateManualCase}
+            className="w-full max-w-lg rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-semibold">
+                Add Custom Case
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="p-1.5 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Case Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={manualTitle}
+                  onChange={(e) => setManualTitle(e.target.value)}
+                  placeholder="e.g., Community-Acquired Pneumonia"
+                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Block & System
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={manualBlock}
+                    onChange={(e) => setManualBlock(e.target.value)}
+                    className="flex-1 px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <select
+                    value={manualSystem}
+                    onChange={(e) =>
+                      setManualSystem(
+                        e.target.value as Exclude<BodySystemId, "all">
+                      )
+                    }
+                    className="px-2 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  >
+                    {BODY_SYSTEMS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Course
+                </label>
+                <select
+                  value={manualCourse}
+                  onChange={(e) =>
+                    setManualCourse(e.target.value as CourseId | "biomedical")
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                >
+                  <option value="biomedical">Biomedical Organ Blocks</option>
+                  {Object.entries(COURSE_META).map(([cid, meta]) => (
+                    <option key={cid} value={cid}>
+                      {meta.shortTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">
+                  Term / Exam Period
+                </label>
+                <select
+                  value={manualTerm}
+                  onChange={(e) =>
+                    setManualTerm(e.target.value as SpecificTermPeriod)
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                >
+                  {TERM_PERIODS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Vignette / Summary
+              </label>
+              <textarea
+                rows={3}
+                value={manualVignette}
+                onChange={(e) => setManualVignette(e.target.value)}
+                placeholder="Patient presentation or case stem..."
+                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Learning Objectives (one per line)
+              </label>
+              <textarea
+                rows={3}
+                value={manualObjectivesRaw}
+                onChange={(e) => setManualObjectivesRaw(e.target.value)}
+                placeholder="Objective 1&#10;Objective 2"
+                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+              >
+                Create Case
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <CloudDrivePicker
+        isOpen={cloudTargetField !== null}
+        onClose={() => setCloudTargetField(null)}
+        contextLabel="Clinical Case Sorter"
+        supportedAiActions={["none", "sort_cases"]}
+        defaultAiAction="none"
+        onSelectFile={(file) => {
+          const formatted = `=== ${file.fileName || file.title} ===\n${file.content.slice(
+            0,
+            12000
+          )}`;
+          if (cloudTargetField === "objectives") {
+            setObjectivesText((prev) =>
+              [prev.trim(), formatted].filter(Boolean).join("\n\n").slice(0, 22000)
+            );
+          } else {
+            setSlidesText((prev) =>
+              [prev.trim(), formatted].filter(Boolean).join("\n\n").slice(0, 22000)
+            );
+          }
+        }}
+        onSelectFiles={async (pickedFiles, aiAction) => {
+          const texts = pickedFiles.map(
+            (f) => `=== ${f.fileName || f.title} ===\n${f.content.slice(0, 10000)}`
+          );
+          const merged = texts.join("\n\n");
+          let nextSlides = slidesText;
+          let nextObjectives = objectivesText;
+          if (cloudTargetField === "objectives") {
+            nextObjectives = [objectivesText.trim(), merged]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 22000);
+            setObjectivesText(nextObjectives);
+          } else {
+            nextSlides = [slidesText.trim(), merged]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 22000);
+            setSlidesText(nextSlides);
+          }
+          if (aiAction === "sort_cases" && (nextSlides.trim() || nextObjectives.trim())) {
+            setSorting(true);
+            setSortError(null);
+            try {
+              const resp = await fetch("/api/ai/sort-cases", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  slidesText: nextSlides,
+                  objectivesText: nextObjectives,
+                  track,
+                  courseId: sorterCourse,
+                  termPeriod: sorterTerm,
+                  profile,
+                }),
+              });
+              const data = await resp.json();
+              if (resp.ok && Array.isArray(data.cases)) {
+                const now = Date.now();
+                const validSystems = new Set([
+                  "cardiovascular",
+                  "respiratory",
+                  "nervous",
+                  "digestive",
+                  "renal",
+                  "skeletal",
+                  "muscular",
+                  "lymphatic",
+                  "integumentary",
+                ]);
+                const formatted: ClinicalCase[] = data.cases.map(
+                  (raw: any, idx: number) => ({
+                    id: `case-${now}-${idx}`,
+                    title: raw.title,
+                    blockWeek: raw.blockWeek || "UCT PBL Block",
+                    systemTag: validSystems.has(raw.systemTag)
+                      ? (raw.systemTag as Exclude<BodySystemId, "all">)
+                      : "cardiovascular",
+                    courseId: sorterCourse,
+                    termPeriod: sorterTerm,
+                    priority:
+                      raw.priority === "high" ||
+                      raw.priority === "medium" ||
+                      raw.priority === "standard"
+                        ? raw.priority
+                        : "high",
+                    patientVignette: raw.patientVignette,
+                    learningObjectives: (raw.learningObjectives || []).map(
+                      (t: string, oi: number) => ({
+                        id: `obj-${now}-${idx}-${oi}`,
+                        text: t,
+                        mastered: false,
+                      })
+                    ),
+                    slideSummaries: raw.slideSummaries || [],
+                    teachingPlan: raw.teachingPlan || "",
+                    examPrepStrategy: raw.examPrepStrategy || "",
+                    ambossPearls: raw.ambossPearls || [],
+                    uctContext: raw.uctContext || "",
+                    createdAt: now + idx,
+                  })
+                );
+                if (formatted.length > 0) {
+                  onAddCases(formatted);
+                  setSelectedCaseId(formatted[0].id);
+                }
+                if (data.strategySummary) setStrategyBanner(data.strategySummary);
+                setSlidesText("");
+                setObjectivesText("");
+                setShowSorterModal(false);
+              }
+            } finally {
+              setSorting(false);
+            }
+          }
+        }}
+      />
+    </div>
+  );
+};
+
