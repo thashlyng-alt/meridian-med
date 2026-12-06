@@ -242,6 +242,10 @@ export function cleanAnatomicalMeshName(rawName: string): string {
     .replace(/\.\d{3}$/, "")
     .replace(/_primitive\d+$/i, "")
     .replace(/[_\-]+/g, " ")
+    .replace(
+      /\b(artery|arteria|vein|vena|nerve|muscle|bone|ligament|tendon|cartilage|gland|plexus|sinus|duct|valve|node|branch|tract|fascia|joint|fossa|foramen|process|tubercle|condyle|epicondyle|head|neck|shaft|body|lobe|capsule|sheath)([lr])$/i,
+      "$1.$2"
+    )
     .trim();
 
   if (/\.(o\d*l)$/i.test(clean)) {
@@ -377,11 +381,14 @@ export function inferSystemAndCatalogId(
   if (/\b(valve|leaflet|cusp|mitral|tricuspid|aortic valve|pulmonary valve|sa node|av node|purkinje|bundle of his)\b/.test(hay)) {
     return { system: "cardiovascular", structureId: "cardiac_valves", isVesselOrNerve: false, isHeart: true };
   }
+ const cleanHay = hay.replace(/[_\-.]+/g, " ");
   const hayIsVein =
-    /\b(veins?|venae|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital)\b/.test(
-      hay
-    ) && !/\b(arter(y|ies)?|aort|arteriol|carotid sinus|aortic sinus)\b/.test(hay);
-
+    /(vein|vena|venae|venous|venule|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|portal)/i.test(
+      cleanHay
+    ) &&
+    !/(arter(y|ies|ia|iae)|aort|arteriol|carotid sinus|aortic sinus)/i.test(
+      cleanHay
+    );
   if (hayIsVein) {
     return { system: "cardiovascular", structureId: "vena_cava", isVesselOrNerve: true, isHeart: false };
   }
@@ -642,52 +649,57 @@ function createRichZAnatomyMaterial(
         metalness: 0.04,
       });
  const rawOnly = rawName.toLowerCase();
-    const isExplicitArtery = /\b(arter(y|ies|ia|iae)?|a\.|aa\.|aort(a|ic)?|arteriol|carotid sinus|aortic sinus|trunk|truncus)\b/.test(
-      rawOnly
-    );
+    const normRaw = rawName
+      .toLowerCase()
+      .replace(/[_\-.]+/g, " ")
+      .replace(
+        /\b(artery|arteria|vein|vena|venae|sinus|trunk|branch|plexus)([lr])\b/gi,
+        "$1 $2"
+      )
+      .trim();
+    const normAll = `${normRaw} ${ancestors
+      .join(" ")
+      .toLowerCase()
+      .replace(/[_\-.]+/g, " ")}`;
+
+    const isExplicitArtery =
+      /(arter(y|ies|ia|iae)|aort(a|ic)?|arteriol|carotid sinus|aortic sinus|truncus|trunk)/i.test(
+        normRaw
+      ) || /^(a|aa)\s|\s(a|aa)\s/i.test(normRaw);
+
     const isExplicitVein =
-      /\b(veins?|vena|venae|v\.|vv\.|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|great cardiac|middle cardiac|small cardiac|portal)\b/.test(
-        rawOnly
-      );
+      /(vein|vena|venae|venous|venule|cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|great cardiac|middle cardiac|small cardiac|anterior cardiac|portal)/i.test(
+        normRaw
+      ) || /^(v|vv)\s|\s(v|vv)\s/i.test(normRaw);
 
     const isVein =
       isExplicitVein ||
       (!isExplicitArtery &&
-        (/\b(veins?|vena|venae|venous|vena cava|saphenous|jugular|azygos|portal)\b/.test(lower) &&
-          !/\b(arter(y|ies|ia|iae)?|aort(a|ic)?)\b/.test(lower)));
+        /(vein|vena|venae|venous|cava|saphenous|jugular|azygos|portal)/i.test(
+          normAll
+        ) &&
+        !/(arter(y|ies|ia|iae)|aort)/i.test(normAll));
 
     if (isVein) {
       return new THREE.MeshStandardMaterial({
-        color: 0x104cc9, // Deep saturated Royal Blue for Veins
-        roughness: 0.38,
+        color: 0x1456db, // Rich Royal Blue for all Veins
+        roughness: 0.36,
         metalness: 0.02,
       });
     }
-    const isCoronaryArtery = /\b(coronary artery|interventricular branch|circumflex branch|marginal branch)\b/.test(
-      rawOnly
-    );
+    const isCoronaryArtery =
+      /(coronary artery|interventricular branch|circumflex branch|marginal branch)/i.test(
+        normRaw
+      );
     const isHeartChamber =
       !isCoronaryArtery &&
       !isExplicitArtery &&
-      /\b(heart|myocard|atrium|ventricle|auricle)\b/.test(rawOnly);
+      /(heart|myocard|atrium|ventricle|auricle)/i.test(normRaw);
     return new THREE.MeshStandardMaterial({
-      color: isHeartChamber ? 0x9e1826 : 0xc91220, // Deep Arterial Red & Cardiac Crimson
+      color: isHeartChamber ? 0x9e1826 : 0xd41724, // Deep Crimson for Heart & Red for Arteries
       roughness: isHeartChamber ? 0.36 : 0.34,
       metalness: 0.02,
     });
-    }
-    const isCoronaryArtery = /\b(coronary artery|interventricular branch|circumflex branch|marginal branch)\b/.test(
-      lower
-    );
-    const isHeartChamber =
-      !isCoronaryArtery &&
-      /\b(heart|myocard|atrium|ventricle|auricle)\b/.test(lower);
-    return new THREE.MeshStandardMaterial({
-      color: isHeartChamber ? 0xa91c28 : 0xdc1e2e,
-      roughness: isHeartChamber ? 0.32 : 0.24,
-      metalness: 0.08,
-    });
-  }
 
   if (system === "nervous") {
     const isMeninges = /\b(dura|mening|falx|tentorium|arachnoid|pia|sinus)\b/.test(lower);
