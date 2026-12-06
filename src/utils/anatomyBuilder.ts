@@ -2603,19 +2603,18 @@ export function buildSyntheticIntegumentaryGroup(
   const waistY = pelvMaxY * 0.55 + thorMinY * 0.45;
   const neckBaseY = thorMaxY + 0.07;
   const neckTopY = hdBox && !hdBox.isEmpty() ? hdBox.min.y + 0.05 : Math.min(topY - 0.41, thorMaxY + 0.36);
-
-  const pelvHalfW = hasLandmarks && pelvBox
-    ? Math.max(0.24, pelvBox.getSize(new THREE.Vector3()).x * 0.54)
-    : 0.285;
+const pelvHalfW = hasLandmarks && pelvBox
+    ? Math.max(0.34, pelvBox.getSize(new THREE.Vector3()).x * 0.72)
+    : 0.38;
   const pelvHalfD = hasLandmarks && pelvBox
-    ? Math.max(0.16, pelvBox.getSize(new THREE.Vector3()).z * 0.62)
-    : 0.185;
+    ? Math.max(0.23, pelvBox.getSize(new THREE.Vector3()).z * 0.82)
+    : 0.25;
   const thorHalfW = hasLandmarks && thorBox
-    ? Math.max(0.29, thorBox.getSize(new THREE.Vector3()).x * 0.56)
-    : 0.345;
+    ? Math.max(0.41, thorBox.getSize(new THREE.Vector3()).x * 0.75)
+    : 0.46;
   const thorHalfD = hasLandmarks && thorBox
-    ? Math.max(0.17, thorBox.getSize(new THREE.Vector3()).z * 0.58)
-    : 0.205;
+    ? Math.max(0.24, thorBox.getSize(new THREE.Vector3()).z * 0.78)
+    : 0.27;
   const torCZ = hasLandmarks && thorBox ? thorBox.getCenter(new THREE.Vector3()).z : centerZ;
   const pelvCZ = hasLandmarks && pelvBox ? pelvBox.getCenter(new THREE.Vector3()).z : centerZ;
 
@@ -2803,12 +2802,12 @@ export function buildSyntheticIntegumentaryGroup(
       [shoulderPos.x, shoulderPos.y, shoulderPos.z]
     );
 
-    const upperArm = createLoftedLimbSegment(shoulderPos, elbowPos, [
-      { t: 0.0, rx: 0.092, rz: 0.088 },
-      { t: 0.25, rx: 0.088, rz: 0.084 },
-      { t: 0.55, rx: 0.084, rz: 0.082 },
-      { t: 0.85, rx: 0.072, rz: 0.068 },
-      { t: 1.0, rx: 0.068, rz: 0.065 },
+   const upperArm = createLoftedLimbSegment(shoulderPos, elbowPos, [
+      { t: 0.0, rx: 0.14, rz: 0.136 },
+      { t: 0.25, rx: 0.132, rz: 0.128 },
+      { t: 0.55, rx: 0.122, rz: 0.118 },
+      { t: 0.85, rx: 0.104, rz: 0.1 },
+      { t: 1.0, rx: 0.098, rz: 0.094 },
     ]);
     registerSkin(
       upperArm.geometry,
@@ -2817,12 +2816,12 @@ export function buildSyntheticIntegumentaryGroup(
       upperArm.quaternion
     );
 
-    const forearm = createLoftedLimbSegment(elbowPos, wristPos, [
-      { t: 0.0, rx: 0.068, rz: 0.064 },
-      { t: 0.28, rx: 0.072, rz: 0.066 },
-      { t: 0.65, rx: 0.056, rz: 0.05 },
-      { t: 0.92, rx: 0.044, rz: 0.036 },
-      { t: 1.0, rx: 0.042, rz: 0.032 },
+  const thigh = createLoftedLimbSegment(hipPos, kneePos, [
+      { t: 0.0, rx: 0.195, rz: 0.195 },
+      { t: 0.28, rx: 0.184, rz: 0.186, cz: 0.008 },
+      { t: 0.62, rx: 0.156, rz: 0.158 },
+      { t: 0.9, rx: 0.128, rz: 0.13 },
+      { t: 1.0, rx: 0.12, rz: 0.122 },
     ]);
     registerSkin(
       forearm.geometry,
@@ -2892,12 +2891,12 @@ export function buildSyntheticIntegumentaryGroup(
       thigh.quaternion
     );
 
-    const calf = createLoftedLimbSegment(kneePos, anklePos, [
-      { t: 0.0, rx: 0.086, rz: 0.09 },
-      { t: 0.28, rx: 0.096, rz: 0.104, cz: -0.014 },
-      { t: 0.65, rx: 0.072, rz: 0.078, cz: -0.006 },
-      { t: 0.92, rx: 0.054, rz: 0.062 },
-      { t: 1.0, rx: 0.052, rz: 0.064 },
+   const calf = createLoftedLimbSegment(kneePos, anklePos, [
+      { t: 0.0, rx: 0.118, rz: 0.122 },
+      { t: 0.28, rx: 0.132, rz: 0.142, cz: -0.014 },
+      { t: 0.65, rx: 0.098, rz: 0.106, cz: -0.006 },
+      { t: 0.92, rx: 0.076, rz: 0.086 },
+      { t: 1.0, rx: 0.072, rz: 0.084 },
     ]);
     registerSkin(
       calf.geometry,
