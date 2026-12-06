@@ -1,7 +1,98 @@
-import React, { useState, useEffect } from "react";
-import { CheckCircle2, AlertTriangle, Sparkles, Clock, Flag, XCircle, RotateCcw, Stethoscope, ChevronRight, BookOpen } from "lucide-react";
+export const UWorldExamBuilderView: React.FC = () => {
+  const [examStarted, setExamStarted] = useState(false);
+  const [examMode, setExamMode] = useState<"tutor" | "timed">("tutor");
+  const [selectedSystem, setSelectedSystem] = useState("All");
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
+  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
+  const [struckOut, setStruckOut] = useState<Record<string, boolean>>({});
+  const [examSubmitted, setExamSubmitted] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(300);
+  const [savedToast, setSavedToast] = useState(false);
 
-interface ExamQuestion {
+  // Persistent Custom Q-Banks from Claude
+  const [customBanks, setCustomBanks] = useState<Array<{ title: string; system: string; questions: ExamQuestion[] }>>(() => {
+    try {
+      const raw = localStorage.getItem("meridian_custom_uworld_bank_v1");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const saveCustomBanks = (next: Array<{ title: string; system: string; questions: ExamQuestion[] }>) => {
+    setCustomBanks(next);
+    try {
+      localStorage.setItem("meridian_custom_uworld_bank_v1", JSON.stringify(next));
+    } catch {
+      // ignore storage quota
+    }
+  };
+
+  const handleFileUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setImportStatus("Parsing questions from file...");
+    try {
+      let totalImported = 0;
+      const updated = [...customBanks];
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const text = await file.text();
+        const parsed = parseClaudeMcqBank(text, file.name);
+
+        if (parsed.questions.length > 0) {
+          const bankQuestions: ExamQuestion[] = parsed.questions.map((q) => ({
+            id: q.id,
+            system: q.system,
+            vignette: q.vignette,
+            question: q.question,
+            options: q.options,
+            explanation: q.explanation,
+            educationalObjective: q.educationalObjective,
+          }));
+
+          updated.unshift({
+            title: parsed.title,
+            system: parsed.system,
+            questions: bankQuestions,
+          });
+          totalImported += bankQuestions.length;
+        }
+      }
+
+      if (totalImported > 0) {
+        saveCustomBanks(updated);
+        setSelectedSystem(updated[0].title);
+        setImportStatus(`Successfully imported ${totalImported} questions! Ready to test.`);
+      } else {
+        setImportStatus("No structured multiple-choice questions found in that file.");
+      }
+    } catch (err: any) {
+      setImportStatus(`Import failed: ${err.message}`);
+    }
+  };
+
+  // Combine standard bank with custom banks
+  const allPoolQuestions = [
+    ...EXAM_BANK,
+    ...customBanks.flatMap((b) => b.questions),
+  ];
+
+  const filteredQuestions = allPoolQuestions.filter((q) => {
+    if (selectedSystem === "All") return true;
+    if (selectedSystem.startsWith("Bank: ")) {
+      const bankTitle = selectedSystem.replace("Bank: ", "");
+      const bank = customBanks.find((b) => b.title === bankTitle);
+      return bank ? bank.questions.some((bq) => bq.id === q.id) : false;
+    }
+    return q.system === selectedSystem;
+  });
+
+interface ExamQuestion {de-react";
   id: string;
   system: string;
   vignette: string;
