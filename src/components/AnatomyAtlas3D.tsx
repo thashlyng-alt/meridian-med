@@ -602,10 +602,9 @@ function makeInitialOpacities(): Record<ConcreteSystemId, number> {
     digestive: 100,
     renal: 100,
     lymphatic: 100,
-    integumentary: 40,
+    integumentary: 100,
   };
 }
-
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -688,15 +687,15 @@ function makeFallbackMedicalMaterial(
       metalness: 0.04,
     });
   }
-  if (system === "cardiovascular") {
+if (system === "cardiovascular") {
     const isVein =
-      /\b(veins?|venae|venous|venule(s)?|vena cava|saphenous|jugular|azygos|sinus|portal)\b/.test(
+      /\b(veins?|vena|venae|v\.|vv\.|venous|venule(s)?|vena cava|saphenous|jugular|azygos|sinus|portal|pampiniform|basilic|cephalic)\b/.test(
         lower
-      ) && !/\b(arter(y|ies)?|aort)\b/.test(lower);
+      ) && !/\b(arter(y|ies|ia|iae)?|aort(a|ic)?)\b/.test(lower);
     return new THREE.MeshStandardMaterial({
-      color: isVein ? 0x1659d8 : 0xdc1e2e, // Vibrant arterial red / venous blue
-      roughness: 0.24,
-      metalness: 0.1,
+      color: isVein ? 0x104cc9 : 0xc91220, // Royal Blue for Veins, Deep Red for Arteries
+      roughness: 0.36,
+      metalness: 0.02,
     });
   }
   if (system === "nervous") {
@@ -1671,14 +1670,21 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setSpeakingStructure(true);
     window.speechSynthesis.speak(utter);
   };
-
-  const toggleSystemLayer = (id: ConcreteSystemId) => {
-    setVisibleSystems((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+const toggleSystemLayer = (id: ConcreteSystemId) => {
+    setVisibleSystems((prev) => {
+      const nextOn = !prev[id];
+      if (id === "integumentary" && nextOn) {
+        setSystemOpacities((op) => ({
+          ...op,
+          integumentary: (op.integumentary ?? 0) < 50 ? 100 : op.integumentary,
+        }));
+      }
+      return {
+        ...prev,
+        [id]: nextOn,
+      };
+    });
   };
-
   const isolateSystem = (id: ConcreteSystemId) => {
     setFilterMode("systems");
     setActiveRegion("all");
@@ -3342,11 +3348,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 mat.opacity = baseOpacity * targetSystemOpacity;
               }
             }
-
-            if (key === "integumentary") {
+if (key === "integumentary") {
+              if (!isoKey && !isHidden) {
+                child.visible = groupVisible;
+              }
               const isTranslucentSkin = targetSystemOpacity < 0.96;
               mat.side = isTranslucentSkin ? THREE.FrontSide : THREE.DoubleSide;
               mat.depthWrite = targetSystemOpacity >= 0.85;
+              mat.opacity = targetSystemOpacity;
               if (mat.transparent !== isTranslucentSkin) {
                 mat.transparent = isTranslucentSkin;
                 mat.needsUpdate = true;
@@ -5652,19 +5661,19 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           style={{ backgroundColor: tone.hex }}
                         />
                       ))}
-                      {showSkinShell && (
+      {showSkinShell && (
                         <button
                           type="button"
                           onClick={() =>
                             setSystemOpacity(
                               "integumentary",
-                              (systemOpacities.integumentary ?? 40) >= 90 ? 40 : 100
+                              (systemOpacities.integumentary ?? 100) >= 90 ? 40 : 100
                             )
                           }
                           title="Toggle between realistic solid skin (100%) and translucent dissection peel (40%)"
                           className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white dark:bg-[#171920] text-[#2563EB] dark:text-[#7BA8FA] border border-[#DCE4F0] dark:border-[#303542]"
                         >
-                          {(systemOpacities.integumentary ?? 40) >= 90 ? "Full Skin" : "Peel"}
+                          {(systemOpacities.integumentary ?? 100) >= 90 ? "Full Skin" : "Peel"}
                         </button>
                       )}
                     </div>
