@@ -307,6 +307,27 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "20mb" }));
+    app.set("trust proxy", 1);
+  const aiHits = new Map<string, { count: number; reset: number }>();
+  const AI_LIMIT_PER_MIN = Number(process.env.AI_RATE_LIMIT_PER_MIN) || 40;
+  app.use("/api/ai", (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || "unknown";
+    const hit = aiHits.get(key);
+    if (!hit || hit.reset < now) {
+      aiHits.set(key, { count: 1, reset: now + 60_000 });
+      if (aiHits.size > 5000) {
+        for (const [k, v] of aiHits) if (v.reset < now) aiHits.delete(k);
+      }
+      return next();
+    }
+    hit.count += 1;
+    if (hit.count > AI_LIMIT_PER_MIN) {
+      res.status(429).json({ error: "Too many AI requests. Please wait a minute and try again." });
+      return;
+    }
+    next();
+  });
   app.use("/api/ai", makeAiAuthMiddleware(ALLOWED_EMAILS, FIREBASE_PROJECT_ID));
 
   app.all("/api/health", (req, res) => {
