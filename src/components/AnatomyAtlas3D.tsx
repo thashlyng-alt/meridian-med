@@ -4249,36 +4249,116 @@ if (key === "integumentary") {
                     autoFocus
                     className="w-full px-3 py-1.5 rounded-xl border border-[#D8DFEB] dark:border-[#2F333E] bg-white dark:bg-[#1C1F26] text-xs text-[#1D222B] dark:text-[#E5E9F0] outline-none focus:border-[#2563EB]"
                   />
-                  <div className="max-h-48 overflow-y-auto space-y-1">
+                 <div className="max-h-48 overflow-y-auto space-y-1">
                     {glbSearchResults.length > 0 && (
                       <>
                         <div className="px-2 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
                           3D GLB Meshes ({glbMeshEntries.length})
                         </div>
-                        {glbSearchResults.map((entry) => (
-                          <button
-                            key={entry.displayName}
-                            type="button"
-                            onClick={() => {
-                              const meta =
-                                STRUCTURE_CATALOG[entry.structureId] ||
-                                STRUCTURE_CATALOG.skeleton;
-                              handleSelectStructure(meta, entry.displayName);
-                            }}
-                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
-                              selectedMeshName === entry.displayName
-                                ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
-                                : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
-                            }`}
-                          >
-                            <span className="truncate font-medium">
-                              {entry.displayName}
-                            </span>
-                            <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
-                              {entry.systemLabel.split(" ")[0]}
-                            </span>
-                          </button>
-                        ))}
+                        {glbSearchResults.map((entry) => {
+                          const meta =
+                            STRUCTURE_CATALOG[entry.structureId] ||
+                            STRUCTURE_CATALOG.skeleton;
+                          return (
+                            <div
+                              key={entry.displayName}
+                              className={`flex items-center gap-1 px-1.5 py-1 rounded-lg transition-colors ${
+                                selectedMeshName === entry.displayName
+                                  ? "bg-[#E8F0FE] dark:bg-[#222B3C]"
+                                  : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E]"
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSelectStructure(meta, entry.displayName)
+                                }
+                                className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-1.5 text-[#2B303A] dark:text-[#D5DAE3]"
+                              >
+                                <span className="truncate font-medium">
+                                  {entry.displayName}
+                                </span>
+                                <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                                  {entry.systemLabel.split(" ")[0]}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSearchAndIsolate(
+                                    meta,
+                                    entry.displayName,
+                                    "isolate"
+                                  )
+                                }
+                                title="Isolate this mesh"
+                                className="shrink-0 px-1.5 py-0.5 rounded bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                              >
+                                Isolate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSearchAndIsolate(
+                                    meta,
+                                    entry.displayName,
+                                    "popout"
+                                  )
+                                }
+                                title="Pop out & ghost surrounding tissue"
+                                className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
+                              >
+                                Pop Out
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </>
+                    )}
+                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4]">
+                      Gray's Atlas Regions & Structures
+                    </div>
+                    {searchResults.map((s) => (
+                      <div
+                        key={s.id}
+                        className={`flex items-center gap-1 px-1.5 py-1 rounded-lg transition-colors ${
+                          selectedStructure?.id === s.id && !selectedMeshName
+                            ? "bg-[#E8F0FE] dark:bg-[#222B3C]"
+                            : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSelectStructure(s)}
+                          className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-1.5 text-[#2B303A] dark:text-[#D5DAE3]"
+                        >
+                          <span className="truncate font-medium">{s.name}</span>
+                          <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                            {s.systemLabel.split(" ")[0]}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSearchAndIsolate(s, null, "isolate")
+                          }
+                          title="Isolate this structure"
+                          className="shrink-0 px-1.5 py-0.5 rounded bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                        >
+                          Isolate
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSearchAndIsolate(s, null, "popout")
+                          }
+                          title="Pop out & ghost surrounding tissue"
+                          className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
+                        >
+                          Pop Out
+                        </button>
+                      </div>
+                    ))}
                       </>
                     )}
                     <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4]">
@@ -4623,103 +4703,222 @@ if (key === "integumentary") {
           )}
         </div>
 
-        {/* Top-Center Always-Visible Z-Anatomy Search Bar (desktop) */}
+     {/* Top-Center Always-Visible Z-Anatomy Search Bar & Floating Selected-Part Pill */}
         {!osceMode && (
-          <div className="pointer-events-auto hidden lg:block flex-1 max-w-md mx-2 relative">
-            <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#969EAE] absolute left-3 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-                placeholder={`Search ${glbMeshEntries.length > 0 ? glbMeshEntries.length.toLocaleString() : "anatomical"} bones, muscles, vessels, nerves...`}
-                className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[#DDE3EE] dark:border-[#2D313B] bg-white/95 dark:bg-[#191B20]/95 text-xs text-[#1D222B] dark:text-[#E5E9F0] shadow-sm outline-none focus:border-[#2563EB] backdrop-blur-md"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setSearchOpen(false);
+          <div className="pointer-events-auto hidden md:flex flex-col items-center flex-1 max-w-lg mx-2 relative gap-1.5">
+            <div className="hidden lg:block w-full relative">
+              <div className="relative flex items-center">
+                <Search className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#969EAE] absolute left-3 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
                   }}
-                  className="absolute right-2.5 text-[#6B7280] hover:text-[#1D222B]"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </div>
-
-            {searchOpen && (
-              <div className="mt-1.5 rounded-2xl bg-white/98 dark:bg-[#191B20]/98 border border-[#DDE3EE] dark:border-[#2D313B] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
-                <div className="flex items-center justify-between px-2 pb-1 border-b border-[#EDF1F7] dark:border-[#252831]">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    Quick Jump & Focus
-                  </span>
+                  placeholder={`Search ${glbMeshEntries.length > 0 ? glbMeshEntries.length.toLocaleString() : "anatomical"} bones, muscles, vessels, nerves...`}
+                  className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[#DDE3EE] dark:border-[#2D313B] bg-white/95 dark:bg-[#191B20]/95 text-xs text-[#1D222B] dark:text-[#E5E9F0] shadow-sm outline-none focus:border-[#2563EB] backdrop-blur-md"
+                />
+                {searchQuery ? (
                   <button
                     type="button"
-                    onClick={() => setSearchOpen(false)}
-                    className="text-[10px] text-[#6B7280] hover:text-[#2563EB]"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSearchOpen(false);
+                    }}
+                    className="absolute right-2.5 text-[#6B7280] hover:text-[#1D222B]"
                   >
-                    Close
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                </div>
-                {glbSearchResults.length > 0 && (
-                  <>
-                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#2563EB] dark:text-[#7BA8FA]">
-                      3D Z-Anatomy Meshes ({glbMeshEntries.length})
-                    </div>
-                    {glbSearchResults.map((entry) => (
+                ) : null}
+              </div>
+
+              {searchOpen && (
+                <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-2xl bg-white/98 dark:bg-[#191B20]/98 border border-[#DDE3EE] dark:border-[#2D313B] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
+                  <div className="flex items-center justify-between px-2 pb-1 border-b border-[#EDF1F7] dark:border-[#252831]">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                      Quick Jump, Isolate & Pop Out
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(false)}
+                      className="text-[10px] text-[#6B7280] hover:text-[#2563EB]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {glbSearchResults.length > 0 && (
+                    <>
+                      <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#2563EB] dark:text-[#7BA8FA]">
+                        3D Z-Anatomy Meshes ({glbMeshEntries.length})
+                      </div>
+                      {glbSearchResults.map((entry) => {
+                        const meta =
+                          STRUCTURE_CATALOG[entry.structureId] ||
+                          STRUCTURE_CATALOG.skeleton;
+                        return (
+                          <div
+                            key={entry.displayName}
+                            className="flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSelectStructure(meta, entry.displayName)
+                              }
+                              className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[#1D222B] dark:text-[#E5E9F0]"
+                            >
+                              <span className="truncate font-medium">
+                                {entry.displayName}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-[#6B7280]">
+                                {entry.systemLabel.split(" ")[0]}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSearchAndIsolate(
+                                  meta,
+                                  entry.displayName,
+                                  "isolate"
+                                )
+                              }
+                              className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                            >
+                              Isolate
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSearchAndIsolate(
+                                  meta,
+                                  entry.displayName,
+                                  "popout"
+                                )
+                              }
+                              className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
+                            >
+                              Pop Out
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </>
+                  )}
+                  <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    Gray&apos;s Regional Topics
+                  </div>
+                  {searchResults.slice(0, 10).map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                    >
                       <button
-                        key={entry.displayName}
                         type="button"
-                        onClick={() => {
-                          const meta =
-                            STRUCTURE_CATALOG[entry.structureId] ||
-                            STRUCTURE_CATALOG.skeleton;
-                          handleSelectStructure(meta, entry.displayName);
-                        }}
-                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] text-[#1D222B] dark:text-[#E5E9F0]"
+                        onClick={() => handleSelectStructure(s)}
+                        className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[#1D222B] dark:text-[#E5E9F0]"
                       >
-                        <span className="truncate font-medium">
-                          {entry.displayName}
-                        </span>
+                        <span className="truncate font-medium">{s.name}</span>
                         <span className="shrink-0 text-[10px] text-[#6B7280]">
-                          {entry.systemLabel.split(" ")[0]}
+                          {s.systemLabel.split(" ")[0]}
                         </span>
                       </button>
-                    ))}
-                  </>
-                )}
-                <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                  Gray&apos;s Regional Topics
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSearchAndIsolate(s, null, "isolate")
+                        }
+                        className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                      >
+                        Isolate
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSearchAndIsolate(s, null, "popout")
+                        }
+                        className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
+                      >
+                        Pop Out
+                      </button>
+                    </div>
+                  ))}
+                  {searchResults.length === 0 && glbSearchResults.length === 0 && (
+                    <p className="text-[11px] text-[#6B7280] px-2 py-2">
+                      No matching structure found.
+                    </p>
+                  )}
                 </div>
-                {searchResults.slice(0, 10).map((s) => (
+              )}
+            </div>
+
+            {/* Edit 3E: Floating Selected-Part Study Bar */}
+            {activeSelectionKey && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md max-w-full">
+                <span className="text-[11px] font-semibold text-[#1D222B] dark:text-[#E5E9F0] truncate max-w-[150px] pl-1">
+                  {activeDisplayTitle}
+                </span>
+                <span className="h-3.5 w-px bg-[#DDE3EE] dark:bg-[#2D313B]" />
+                <button
+                  type="button"
+                  onClick={handleTogglePopOut}
+                  title="Pull this selected part out of the body to inspect its 3D shape"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                    popOutSelected
+                      ? "bg-emerald-600 text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
+                  }`}
+                >
+                  <Maximize2 className="w-2.5 h-2.5" />
+                  {popOutSelected ? "Put Back" : "Pop Out"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleIsolateSelected}
+                  title="Isolate only this structure or restore all"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                    isolatedKey === activeSelectionKey
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-[#E8F0FE] dark:hover:bg-[#232D42]"
+                  }`}
+                >
+                  <Box className="w-2.5 h-2.5" />
+                  {isolatedKey === activeSelectionKey ? "Show All" : "Isolate"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoSpotlight((v) => !v)}
+                  title="Auto-focus and ghost surrounding tissues on click"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                    autoSpotlight
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                  }`}
+                >
+                  <Sparkles className="w-2.5 h-2.5" />
+                  Spotlight
+                </button>
+                {(popOutSelected ||
+                  isolatedKey ||
+                  ghostOthers ||
+                  autoSpotlight ||
+                  hiddenKeys.length > 0) && (
                   <button
-                    key={s.id}
                     type="button"
-                    onClick={() => handleSelectStructure(s)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] text-[#1D222B] dark:text-[#E5E9F0]"
+                    onClick={handleRestoreAllHidden}
+                    title="Reset Pop Out, Isolate, Ghost, Spotlight & Hidden parts"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100"
                   >
-                    <span className="truncate font-medium">{s.name}</span>
-                    <span className="shrink-0 text-[10px] text-[#6B7280]">
-                      {s.systemLabel.split(" ")[0]}
-                    </span>
+                    <RotateCcw className="w-2.5 h-2.5" />
+                    Reset
                   </button>
-                ))}
-                {searchResults.length === 0 && glbSearchResults.length === 0 && (
-                  <p className="text-[11px] text-[#6B7280] px-2 py-2">
-                    No matching structure found.
-                  </p>
                 )}
               </div>
             )}
           </div>
         )}
-
         {/* Top-Right Controls: Tree, Origins/Insertions, Snapshot, OSCE Exam, Zen, Lab */}
         <div className="pointer-events-auto flex items-start gap-1.5 shrink-0 flex-wrap justify-end">
           <button
