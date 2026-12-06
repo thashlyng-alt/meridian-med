@@ -1,3 +1,92 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  Sparkles,
+  Clock,
+  Flag,
+  XCircle,
+  RotateCcw,
+  Stethoscope,
+  ChevronRight,
+  BookOpen,
+  Upload,
+  Trash2,
+  FolderOpen,
+} from "lucide-react";
+import { parseClaudeMcqBank, type ParsedExamQuestion } from "../utils/mcqBankParser";
+
+interface ExamQuestion {
+  id: string;
+  system: string;
+  vignette: string;
+  question: string;
+  options: { id: string; text: string; isCorrect: boolean }[];
+  explanation: string;
+  educationalObjective: string;
+}
+
+const EXAM_BANK: ExamQuestion[] = [
+  {
+    id: "uw-1",
+    system: "Cardiovascular",
+    vignette:
+      "A 45-year-old man comes to the office for a routine health maintenance examination. He has no complaints. Blood pressure is 150/95 mmHg on two separate occasions. BMI is 31 kg/m². Physical examination is otherwise unremarkable. Laboratory studies show normal fasting glucose and lipid panel.",
+    question:
+      "Which of the following is the most appropriate initial pharmacotherapy for this patient's newly diagnosed hypertension?",
+    options: [
+      { id: "A", text: "Amlodipine (Calcium channel blocker)", isCorrect: true },
+      { id: "B", text: "Atenolol (Beta blocker)", isCorrect: false },
+      { id: "C", text: "Hydralazine (Direct vasodilator)", isCorrect: false },
+      { id: "D", text: "Methyldopa (Central alpha-2 agonist)", isCorrect: false },
+    ],
+    explanation:
+      "First-line antihypertensive agents include thiazide diuretics, calcium channel blockers (e.g., amlodipine), and ACE inhibitors / ARBs. Beta-blockers are no longer first-line for uncomplicated essential hypertension due to lower efficacy in preventing stroke.",
+    educationalObjective:
+      "First-line antihypertensive therapy includes thiazide diuretics, CCBs, and ACE inhibitors/ARBs.",
+  },
+  {
+    id: "uw-2",
+    system: "Pulmonology",
+    vignette:
+      "A 22-year-old college student is evaluated in the student health center for a 3-week history of persistent dry cough and low-grade fever. Chest X-ray reveals bilateral interstitial infiltrates out of proportion to mild physical exam findings ('walking pneumonia').",
+    question:
+      "Which of the following diagnostic tests is most specific for confirming the suspected pathogen?",
+    options: [
+      { id: "A", text: "Cold agglutinin titer", isCorrect: false },
+      {
+        id: "B",
+        text: "Polymerase chain reaction (PCR) of respiratory secretions for Mycoplasma pneumoniae",
+        isCorrect: true,
+      },
+      { id: "C", text: "Gram stain of sputum", isCorrect: false },
+      { id: "D", text: "Blood cultures on chocolate agar", isCorrect: false },
+    ],
+    explanation:
+      "Mycoplasma pneumoniae causes atypical pneumonia. PCR assays of respiratory secretions are highly sensitive and specific. Cold agglutinins are non-specific.",
+    educationalObjective:
+      "Mycoplasma pneumoniae ('walking pneumonia') is best confirmed via PCR testing of respiratory secretions.",
+  },
+  {
+    id: "uw-3",
+    system: "Infectious Disease",
+    vignette:
+      "A 35-year-old man presents with painful vesicles on an erythematous base grouped in the perioral region. He reports similar recurrent outbreaks every few months, typically triggered by sunlight or stress.",
+    question:
+      "Latent persistence of the causative agent in which of the following anatomical structures is responsible for these recurrences?",
+    options: [
+      { id: "A", text: "Trigeminal ganglion", isCorrect: true },
+      { id: "B", text: "Sacral root ganglia", isCorrect: false },
+      { id: "C", text: "Anterior horn cells of spinal cord", isCorrect: false },
+      { id: "D", text: "Dorsal root ganglia (T3-L2)", isCorrect: false },
+    ],
+    explanation:
+      "Herpes simplex virus type 1 (HSV-1) establishes latency primarily in the trigeminal ganglion, causing recurrent orolabial herpes.",
+    educationalObjective:
+      "HSV-1 establishes latency in the trigeminal sensory ganglia.",
+  },
+];
+
 export const UWorldExamBuilderView: React.FC = () => {
   const [examStarted, setExamStarted] = useState(false);
   const [examMode, setExamMode] = useState<"tutor" | "timed">("tutor");
@@ -11,7 +100,9 @@ export const UWorldExamBuilderView: React.FC = () => {
   const [savedToast, setSavedToast] = useState(false);
 
   // Persistent Custom Q-Banks from Claude
-  const [customBanks, setCustomBanks] = useState<Array<{ title: string; system: string; questions: ExamQuestion[] }>>(() => {
+  const [customBanks, setCustomBanks] = useState<
+    Array<{ title: string; system: string; questions: ExamQuestion[] }>
+  >(() => {
     try {
       const raw = localStorage.getItem("meridian_custom_uworld_bank_v1");
       return raw ? JSON.parse(raw) : [];
@@ -23,10 +114,15 @@ export const UWorldExamBuilderView: React.FC = () => {
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const saveCustomBanks = (next: Array<{ title: string; system: string; questions: ExamQuestion[] }>) => {
+  const saveCustomBanks = (
+    next: Array<{ title: string; system: string; questions: ExamQuestion[] }>
+  ) => {
     setCustomBanks(next);
     try {
-      localStorage.setItem("meridian_custom_uworld_bank_v1", JSON.stringify(next));
+      localStorage.setItem(
+        "meridian_custom_uworld_bank_v1",
+        JSON.stringify(next)
+      );
     } catch {
       // ignore storage quota
     }
@@ -66,10 +162,14 @@ export const UWorldExamBuilderView: React.FC = () => {
 
       if (totalImported > 0) {
         saveCustomBanks(updated);
-        setSelectedSystem(updated[0].title);
-        setImportStatus(`Successfully imported ${totalImported} questions! Ready to test.`);
+        setSelectedSystem(`Bank: ${updated[0].title}`);
+        setImportStatus(
+          `Successfully imported ${totalImported} questions! Ready to test.`
+        );
       } else {
-        setImportStatus("No structured multiple-choice questions found in that file.");
+        setImportStatus(
+          "No structured multiple-choice questions found in that file."
+        );
       }
     } catch (err: any) {
       setImportStatus(`Import failed: ${err.message}`);
@@ -92,80 +192,12 @@ export const UWorldExamBuilderView: React.FC = () => {
     return q.system === selectedSystem;
   });
 
-interface ExamQuestion {de-react";
-  id: string;
-  system: string;
-  vignette: string;
-  question: string;
-  options: { id: string; text: string; isCorrect: boolean }[];
-  explanation: string;
-  educationalObjective: string;
-}
-
-const EXAM_BANK: ExamQuestion[] = [
-  {
-    id: "uw-1",
-    system: "Cardiovascular",
-    vignette: "A 45-year-old man comes to the office for a routine health maintenance examination. He has no complaints. Blood pressure is 150/95 mmHg on two separate occasions. BMI is 31 kg/m². Physical examination is otherwise unremarkable. Laboratory studies show normal fasting glucose and lipid panel.",
-    question: "Which of the following is the most appropriate initial pharmacotherapy for this patient's newly diagnosed hypertension?",
-    options: [
-      { id: "A", text: "Amlodipine (Calcium channel blocker)", isCorrect: true },
-      { id: "B", text: "Atenolol (Beta blocker)", isCorrect: false },
-      { id: "C", text: "Hydralazine (Direct vasodilator)", isCorrect: false },
-      { id: "D", text: "Methyldopa (Central alpha-2 agonist)", isCorrect: false },
-    ],
-    explanation: "First-line antihypertensive agents include thiazide diuretics, calcium channel blockers (e.g., amlodipine), and ACE inhibitors / ARBs. Beta-blockers are no longer first-line for uncomplicated essential hypertension due to lower efficacy in preventing stroke.",
-    educationalObjective: "First-line antihypertensive therapy includes thiazide diuretics, CCBs, and ACE inhibitors/ARBs."
-  },
-  {
-    id: "uw-2",
-    system: "Pulmonology",
-    vignette: "A 22-year-old college student is evaluated in the student health center for a 3-week history of persistent dry cough and low-grade fever. Chest X-ray reveals bilateral interstitial infiltrates out of proportion to mild physical exam findings ('walking pneumonia').",
-    question: "Which of the following diagnostic tests is most specific for confirming the suspected pathogen?",
-    options: [
-      { id: "A", text: "Cold agglutinin titer", isCorrect: false },
-      { id: "B", text: "Polymerase chain reaction (PCR) of respiratory secretions for Mycoplasma pneumoniae", isCorrect: true },
-      { id: "C", text: "Gram stain of sputum", isCorrect: false },
-      { id: "D", text: "Blood cultures on chocolate agar", isCorrect: false },
-    ],
-    explanation: "Mycoplasma pneumoniae causes atypical pneumonia. PCR assays of respiratory secretions are highly sensitive and specific. Cold agglutinins are non-specific.",
-    educationalObjective: "Mycoplasma pneumoniae ('walking pneumonia') is best confirmed via PCR testing of respiratory secretions."
-  },
-  {
-    id: "uw-3",
-    system: "Infectious Disease",
-    vignette: "A 35-year-old man presents with painful vesicles on an erythematous base grouped in the perioral region. He reports similar recurrent outbreaks every few months, typically triggered by sunlight or stress.",
-    question: "Latent persistence of the causative agent in which of the following anatomical structures is responsible for these recurrences?",
-    options: [
-      { id: "A", text: "Trigeminal ganglion", isCorrect: true },
-      { id: "B", text: "Sacral root ganglia", isCorrect: false },
-      { id: "C", text: "Anterior horn cells of spinal cord", isCorrect: false },
-      { id: "D", text: "Dorsal root ganglia (T3-L2)", isCorrect: false },
-    ],
-    explanation: "Herpes simplex virus type 1 (HSV-1) establishes latency primarily in the trigeminal ganglion, causing recurrent orolabial herpes.",
-    educationalObjective: "HSV-1 establishes latency in the trigeminal sensory ganglia."
-  }
-];
-
-export const UWorldExamBuilderView: React.FC = () => {
-  const [examStarted, setExamStarted] = useState(false);
-  const [examMode, setExamMode] = useState<"tutor" | "timed">("tutor");
-  const [selectedSystem, setSelectedSystem] = useState("All");
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
-  const [flagged, setFlagged] = useState<Record<string, boolean>>({});
-  const [struckOut, setStruckOut] = useState<Record<string, boolean>>({});
-  const [examSubmitted, setExamSubmitted] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(300); // 5 min timed exam simulation
-  const [savedToast, setSavedToast] = useState(false);
-
-  const filteredQuestions = EXAM_BANK.filter(q => selectedSystem === "All" || q.system === selectedSystem);
   const currentQ = filteredQuestions[currentIndex] || filteredQuestions[0];
 
   useEffect(() => {
     let timer: any;
     if (examStarted && examMode === "timed" && !examSubmitted && timeLeft > 0) {
-      timer = setInterval(() => setTimeLeft(t => t - 1), 1000);
+      timer = setInterval(() => setTimeLeft((t) => t - 1), 1000);
     } else if (timeLeft === 0 && examStarted && !examSubmitted) {
       setExamSubmitted(true);
     }
@@ -174,24 +206,26 @@ export const UWorldExamBuilderView: React.FC = () => {
 
   const handleSelectOption = (optId: string) => {
     if (examSubmitted && examMode === "timed") return;
-    setUserAnswers(prev => ({ ...prev, [currentQ.id]: optId }));
+    setUserAnswers((prev) => ({ ...prev, [currentQ.id]: optId }));
   };
 
   const toggleStrikeOut = (optId: string) => {
     const key = `${currentQ.id}-${optId}`;
-    setStruckOut(prev => ({ ...prev, [key]: !prev[key] }));
+    setStruckOut((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const toggleFlag = () => {
-    setFlagged(prev => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }));
+    setFlagged((prev) => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }));
   };
 
   const handleSaveToRecall = () => {
     try {
       const raw = localStorage.getItem("meridian_med_decks_v2");
       let decks = raw ? JSON.parse(raw) : [];
-      let targetDeck = decks.find((d: any) => d.title === "UWorld Qbank High-Yield Exam Review");
-      const correctOpt = currentQ.options.find(o => o.isCorrect);
+      let targetDeck = decks.find(
+        (d: any) => d.title === "UWorld Qbank High-Yield Exam Review"
+      );
+      const correctOpt = currentQ.options.find((o) => o.isCorrect);
       const front = `UWorld Qbank (${currentQ.system}): ${currentQ.question}`;
       const back = `Correct Answer: ${correctOpt?.text}\n\nExplanation: ${currentQ.explanation}`;
       const pearl = currentQ.educationalObjective;
@@ -225,7 +259,9 @@ export const UWorldExamBuilderView: React.FC = () => {
     }
   };
 
-  const correctCount = filteredQuestions.filter(q => userAnswers[q.id] === q.options.find(o => o.isCorrect)?.id).length;
+  const correctCount = filteredQuestions.filter(
+    (q) => userAnswers[q.id] === q.options.find((o) => o.isCorrect)?.id
+  ).length;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 space-y-8">
@@ -239,11 +275,13 @@ export const UWorldExamBuilderView: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold tracking-wider uppercase">
-              <Stethoscope className="w-4 h-4" /> UWorld Custom Qbank & Timed Exam Builder
+              <Stethoscope className="w-4 h-4" /> UWorld Custom Qbank &amp; Timed Exam Builder
             </div>
-            <h1 className="text-3xl font-bold tracking-tight">UWorld Board Simulator & Practice Exams</h1>
+            <h1 className="text-3xl font-bold tracking-tight">
+              UWorld Board Simulator &amp; Practice Exams
+            </h1>
             <p className="text-slate-300 max-w-2xl text-sm leading-relaxed">
-              Build customized practice blocks by system, test in Tutor or Timed Exam mode, use answer strikeout tools, flag challenging items, and track board readiness.
+              Build customized practice blocks by system, import your Claude MCQ banks, test in Tutor or Timed Exam mode, use answer strikeout tools, flag challenging items, and track board readiness.
             </p>
           </div>
         </div>
@@ -251,29 +289,80 @@ export const UWorldExamBuilderView: React.FC = () => {
 
       {!examStarted ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 shadow-sm space-y-6 max-w-xl mx-auto">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Create Custom Qbank Test Session</h2>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+            Create Custom Qbank Test Session
+          </h2>
           <div className="space-y-4">
+            {/* Claude MCQ Bank Dropzone / File Picker */}
+            <div className="p-4 rounded-xl border border-dashed border-cyan-500/40 bg-cyan-50/20 dark:bg-cyan-950/20 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Import Claude / External Q-Bank (.html, .txt, .json)
+                </span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".html,.htm,.txt,.json,.md"
+                  onChange={(e) => handleFileUpload(e.target.files)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Upload File
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Drop your Claude-generated HTML banks (e.g. <code>Case_14_17_MCQ_Bank</code>, <code>Neuro_Cases18-22</code>). Instant client-side parsing without consuming AI tokens!
+              </p>
+              {importStatus && (
+                <p className="text-xs font-medium text-cyan-700 dark:text-cyan-300">
+                  {importStatus}
+                </p>
+              )}
+            </div>
+
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Select Specialty / System</label>
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Select Specialty or Custom Bank
+              </label>
               <select
                 value={selectedSystem}
                 onChange={(e) => setSelectedSystem(e.target.value)}
                 className="w-full mt-1.5 p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white"
               >
-                <option value="All">All Systems ({EXAM_BANK.length} Questions)</option>
-                <option value="Cardiovascular">Cardiovascular</option>
-                <option value="Pulmonology">Pulmonology</option>
-                <option value="Infectious Disease">Infectious Disease</option>
+                <option value="All">All Questions ({allPoolQuestions.length} Total)</option>
+                <optgroup label="Standard Systems">
+                  <option value="Cardiovascular">Cardiovascular</option>
+                  <option value="Pulmonology">Pulmonology</option>
+                  <option value="Infectious Disease">Infectious Disease</option>
+                </optgroup>
+                {customBanks.length > 0 && (
+                  <optgroup label="Your Imported Claude Banks">
+                    {customBanks.map((b) => (
+                      <option key={b.title} value={`Bank: ${b.title}`}>
+                        {b.title} ({b.questions.length} Qs · {b.system})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Test Mode</label>
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Test Mode
+              </label>
               <div className="grid grid-cols-2 gap-3 mt-1.5">
                 <button
                   onClick={() => setExamMode("tutor")}
                   className={`p-3 rounded-xl border text-sm font-medium transition-all ${
-                    examMode === "tutor" ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200" : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                    examMode === "tutor"
+                      ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200"
+                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                   }`}
                 >
                   Tutor Mode (Instant Feedback)
@@ -281,7 +370,9 @@ export const UWorldExamBuilderView: React.FC = () => {
                 <button
                   onClick={() => setExamMode("timed")}
                   className={`p-3 rounded-xl border text-sm font-medium transition-all ${
-                    examMode === "timed" ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200" : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                    examMode === "timed"
+                      ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200"
+                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
                   }`}
                 >
                   Timed Exam Mode
@@ -290,10 +381,19 @@ export const UWorldExamBuilderView: React.FC = () => {
             </div>
 
             <button
-              onClick={() => setExamStarted(true)}
-              className="w-full py-3.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity shadow-sm"
+              onClick={() => {
+                setExamStarted(true);
+                setCurrentIndex(0);
+                setUserAnswers({});
+                setFlagged({});
+                setStruckOut({});
+                setExamSubmitted(false);
+                setTimeLeft(Math.max(60, filteredQuestions.length * 90));
+              }}
+              disabled={filteredQuestions.length === 0}
+              className="w-full py-3.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity shadow-sm disabled:opacity-50"
             >
-              Start Practice Block
+              Start Practice Block ({filteredQuestions.length} Questions)
             </button>
           </div>
         </div>
@@ -302,12 +402,15 @@ export const UWorldExamBuilderView: React.FC = () => {
           <div className="w-16 h-16 rounded-2xl bg-cyan-100 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8" />
           </div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Exam Session Completed</h2>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+            Exam Session Completed
+          </h2>
           <div className="text-3xl font-extrabold text-cyan-600 dark:text-cyan-400">
-            {correctCount} / {filteredQuestions.length} Correct ({Math.round((correctCount / filteredQuestions.length) * 100)}%)
+            {correctCount} / {filteredQuestions.length} Correct (
+            {Math.round((correctCount / filteredQuestions.length) * 100)}%)
           </div>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-            Great performance! Review your incorrect answers and save high-yield vignettes to your Active Recall deck for long-term retention.
+            Review your incorrect answers and save high-yield vignettes to your Active Recall deck for long-term retention.
           </p>
           <button
             onClick={() => {
@@ -328,18 +431,23 @@ export const UWorldExamBuilderView: React.FC = () => {
               <span className="text-xs font-semibold px-3 py-1 rounded-lg bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
                 Question {currentIndex + 1} of {filteredQuestions.length}
               </span>
-              <span className="text-xs text-slate-500 uppercase font-semibold">{currentQ.system}</span>
+              <span className="text-xs text-slate-500 uppercase font-semibold">
+                {currentQ.system}
+              </span>
             </div>
             <div className="flex items-center gap-4">
               {examMode === "timed" && (
                 <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
-                  <Clock className="w-4 h-4" /> {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, "0")}
+                  <Clock className="w-4 h-4" /> {Math.floor(timeLeft / 60)}:
+                  {(timeLeft % 60).toString().padStart(2, "0")}
                 </div>
               )}
               <button
                 onClick={toggleFlag}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  flagged[currentQ.id] ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                  flagged[currentQ.id]
+                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                 }`}
               >
                 <Flag className="w-3.5 h-3.5" /> {flagged[currentQ.id] ? "Flagged" : "Flag"}
@@ -354,22 +462,32 @@ export const UWorldExamBuilderView: React.FC = () => {
           </div>
 
           <div className="p-6 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">{currentQ.vignette}</p>
+            <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+              {currentQ.vignette}
+            </p>
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">{currentQ.question}</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {currentQ.question}
+            </h2>
 
             <div className="space-y-3">
               {currentQ.options.map((opt) => {
                 const isSelected = userAnswers[currentQ.id] === opt.id;
                 const isStruck = struckOut[`${currentQ.id}-${opt.id}`];
-                let optStyle = "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900";
+                let optStyle =
+                  "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900";
                 if (examMode === "tutor" && userAnswers[currentQ.id]) {
-                  if (opt.isCorrect) optStyle = "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold";
-                  else if (isSelected && !opt.isCorrect) optStyle = "border-rose-600 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200";
+                  if (opt.isCorrect)
+                    optStyle =
+                      "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold";
+                  else if (isSelected && !opt.isCorrect)
+                    optStyle =
+                      "border-rose-600 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200";
                 } else if (isSelected) {
-                  optStyle = "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-900 dark:text-cyan-200";
+                  optStyle =
+                    "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-900 dark:text-cyan-200";
                 }
                 if (isStruck) optStyle += " opacity-40 line-through";
 
@@ -398,8 +516,12 @@ export const UWorldExamBuilderView: React.FC = () => {
 
             {examMode === "tutor" && userAnswers[currentQ.id] && (
               <div className="p-6 bg-cyan-50/50 dark:bg-cyan-950/20 border border-cyan-100 dark:border-cyan-900/40 rounded-2xl space-y-3 animate-in fade-in">
-                <h3 className="text-xs font-semibold uppercase text-cyan-700 dark:text-cyan-300 tracking-wider">Explanation</h3>
-                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{currentQ.explanation}</p>
+                <h3 className="text-xs font-semibold uppercase text-cyan-700 dark:text-cyan-300 tracking-wider">
+                  Explanation
+                </h3>
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                  {currentQ.explanation}
+                </p>
                 <div className="text-xs font-semibold text-slate-900 dark:text-white pt-2 border-t border-cyan-200 dark:border-cyan-900">
                   Educational Objective: {currentQ.educationalObjective}
                 </div>
@@ -408,7 +530,7 @@ export const UWorldExamBuilderView: React.FC = () => {
 
             <div className="flex items-center justify-between pt-4 border-t border-slate-200 dark:border-slate-800">
               <button
-                onClick={() => setCurrentIndex(i => Math.max(0, i - 1))}
+                onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
                 disabled={currentIndex === 0}
                 className="px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold disabled:opacity-50"
               >
@@ -416,7 +538,7 @@ export const UWorldExamBuilderView: React.FC = () => {
               </button>
               {currentIndex < filteredQuestions.length - 1 ? (
                 <button
-                  onClick={() => setCurrentIndex(i => i + 1)}
+                  onClick={() => setCurrentIndex((i) => i + 1)}
                   className="px-6 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-semibold shadow-sm"
                 >
                   Next Question
@@ -426,7 +548,7 @@ export const UWorldExamBuilderView: React.FC = () => {
                   onClick={() => setExamSubmitted(true)}
                   className="px-6 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold shadow-sm"
                 >
-                  Finish & Submit Block
+                  Finish &amp; Submit Block
                 </button>
               )}
             </div>
