@@ -1261,11 +1261,6 @@ const hiddenKeysRef = useRef<string[]>(hiddenKeys);
     requestRenderFnRef.current?.(true);
   }, [isolatedKey]);
 
-useEffect(() => {
-    isolatedKeyRef.current = isolatedKey;
-    requestRenderFnRef.current?.(true);
-  }, [isolatedKey]);
-
   useEffect(() => {
     ghostOthersRef.current = ghostOthers;
     requestRenderFnRef.current?.(true);
@@ -4348,6 +4343,7 @@ if (key === "integumentary") {
                           Isolate
                         </button>
                         <button
+<button
                           type="button"
                           onClick={() =>
                             handleSearchAndIsolate(s, null, "popout")
@@ -4358,28 +4354,6 @@ if (key === "integumentary") {
                           Pop Out
                         </button>
                       </div>
-                    ))}
-                      </>
-                    )}
-                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4]">
-                      Gray's Atlas Regions & Structures
-                    </div>
-                    {searchResults.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => handleSelectStructure(s)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
-                          selectedStructure?.id === s.id && !selectedMeshName
-                            ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
-                            : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
-                        }`}
-                      >
-                        <span className="truncate font-medium">{s.name}</span>
-                        <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
-                          {s.systemLabel.split(" ")[0]}
-                        </span>
-                      </button>
                     ))}
                     {searchResults.length === 0 && glbSearchResults.length === 0 && (
                       <p className="text-[11px] text-[#6B7280] px-2 py-2">
