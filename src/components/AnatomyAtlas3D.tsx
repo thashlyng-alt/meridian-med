@@ -4338,8 +4338,7 @@ if (key === "integumentary") {
                         >
                           Isolate
                         </button>
-                        <button
-<button
+                    <button
                           type="button"
                           onClick={() =>
                             handleSearchAndIsolate(s, null, "popout")
