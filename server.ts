@@ -1,0 +1,2577 @@
+import "dotenv/config";
+import express from "express";
+import path from "path";
+import { fileURLToPath } from "url";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { createServer as createViteServer } from "vite";
+import fs from "fs";
+import crypto from "crypto";
+import dns from "dns/promises";
+import net from "net";
+import { makeAiAuthMiddleware } from "./serverAuth.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT =
+  process.env.NODE_ENV === "production" && !process.env.NGINX_PORT
+    ? Number(process.env.PORT) || 3000
+    : Number(process.env.DEFAULT_APP_PORT) || 3000;
+
+// Optional: set ALLOWED_EMAILS on Render (comma-separated Google emails) to restrict AI access
+const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || "").split(",");
+const FIREBASE_PROJECT_ID: string = (() => {
+  try {
+    const raw = fs.readFileSync(path.resolve(__dirname, "firebase-applet-config.json"), "utf8");
+    return JSON.parse(raw).projectId || "";
+  } catch {
+    return "";
+  }
+})();
+
+function normalizeGeminiModel(raw: string | undefined, fallback: string): string {
+  const val = (raw || "").trim();
+  if (!val || val === "gemini-3.5-flash-lite" || val === "gemini-3.5-flash") {
+    return fallback;
+  }
+  return val;
+}
+
+// Fast free-tier-ready models with valid active aliases and reliable waterfall fallbacks
+const MODEL_NAME = normalizeGeminiModel(
+  process.env.GEMINI_MODEL,
+  "gemini-3.1-flash-lite"
+);
+const FALLBACK_MODELS = [
+  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-4-hydrogen"),
+  "gemini-2.5-flash",
+].filter(Boolean);
+
+function shouldFallback(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    isOverloaded(err) ||
+    msg.includes("404") ||
+    msg.includes("NOT_FOUND") ||
+    msg.toLowerCase().includes("not found")
+  );
+}
+
+function isOverloaded(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes("503") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("429") ||
+    msg.includes("RESOURCE_EXHAUSTED") ||
+    msg.toLowerCase().includes("high demand")
+  );
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// In-memory cache for studio outputs to prevent duplicate API calls and eliminate latency
+const studioCache = new Map<string, { data: any; expiry: number }>();
+function getCachedStudio(key: string) {
+  const item = studioCache.get(key);
+  if (item && item.expiry > Date.now()) return item.data;
+  if (item) studioCache.delete(key);
+  return null;
+}
+function setCachedStudio(key: string, data: any, ttlMinutes = 60) {
+  if (studioCache.size > 150) {
+    const firstKey = studioCache.keys().next().value;
+    if (firstKey) studioCache.delete(firstKey);
+  }
+  studioCache.set(key, { data, expiry: Date.now() + ttlMinutes * 60 * 1000 });
+}
+
+// Waterfall retry through fast models when one is overloaded or throttled
+function withRetry(fn: (params: any) => Promise<any>) {
+  return async (params: any) => {
+    const models = [params.model, ...FALLBACK_MODELS].filter((v, i, a) => v && a.indexOf(v) === i);
+    let lastErr: unknown;
+    for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const supportsThinkingLevel =
+            model.includes("3.") || model.includes("4-");
+          const useParams = {
+            ...params,
+            model,
+            config: {
+              ...params.config,
+              thinkingConfig: supportsThinkingLevel
+                ? params.config?.thinkingConfig
+                : undefined,
+            },
+          };
+          return await fn(useParams);
+        } catch (err) {
+          lastErr = err;
+          const msg = err instanceof Error ? err.message : String(err);
+          const is404 = msg.includes("404") || msg.includes("NOT_FOUND") || msg.toLowerCase().includes("not found");
+          if (is404) break; // don't retry or sleep on a missing model—jump straight to next
+          if (!isOverloaded(err)) throw err;
+          await sleep(200);
+        }
+      }
+    }
+    throw lastErr;
+  };
+}
+
+function getAiClient(): GoogleGenAI {
+  const envEntry = Object.entries(process.env).find(([k]) =>
+    k.trim().toUpperCase() === "GEMINI_API_KEY" ||
+    k.trim().toUpperCase() === "GOOGLE_API_KEY" ||
+    k.trim().toUpperCase() === "GEMINI_KEY"
+  );
+  const apiKey = (envEntry ? envEntry[1] : process.env.GEMINI_API_KEY)?.trim();
+
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is not configured in the server environment.");
+  }
+  const client = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "meridian-med-v4",
+      },
+    },
+  });
+  const models = client.models as any;
+  models.generateContent = withRetry(models.generateContent.bind(models));
+  models.generateContentStream = withRetry(models.generateContentStream.bind(models));
+  return client;
+}
+
+interface SourceInput {
+  title: string;
+  kind: string;
+  content: string;
+}
+
+interface ProfileInput {
+  preferredName?: string;
+  salutation?: string;
+  institution?: string;
+  yearLabel?: string;
+  tutorPersona?: string;
+  customInstructions?: string;
+}
+
+function formatAddressName(profile?: ProfileInput): string {
+  const sal = (profile?.salutation || "").trim();
+  const name = (profile?.preferredName || "Student").trim();
+  return sal ? `${sal} ${name}` : name;
+}
+
+function getSystemInstruction(
+  mode: string,
+  track: string,
+  sources: SourceInput[],
+  systemFocus?: string,
+  profile?: ProfileInput,
+  contextHint?: string,
+  weakSpots?: Array<{ topic: string; missCount?: number; detail?: string }>
+): string {
+  const trackContext: Record<string, string> = {
+    uct_preclin:
+      "UCT MBChB Pre-Clinical (Years 1–3, Problem-Based Learning cases, integrated anatomy, histology, physiology, pathology, and pharmacology mechanisms).",
+    uct_clinical:
+      "UCT MBChB Clinical Clerkships (Groote Schuur & Red Cross War Memorial Children's Hospital; South African Standard Treatment Guidelines & Essential Medicines List [STG/EML], SI lab units, bedside diagnosis & acute stabilization).",
+    uct_final:
+      "UCT Final MBChB & OSCE Readiness (structured history, physical exam, clinical reasoning, SA National STG/EML management, intern-level safety).",
+    amboss_intl:
+      "AMBOSS & International Board Benchmark (first-principles mechanisms, high-yield step-style diagnostics, international guidelines alongside SA nuances).",
+  };
+
+  const personaStyles: Record<string, string> = {
+    study_buddy:
+      "Tone: Warm, encouraging, collaborative medical study buddy who celebrates progress while keeping clinical accuracy uncompromising.",
+    amboss_attending:
+      "Tone: Crisp, high-yield AMBOSS clinician-educator. Lead with key diagnostic/management algorithms, bold distinguishing features, and flag red-flag traps.",
+    socratic_registrar:
+      "Tone: Supportive Groote Schuur ward registrar. Ask probing bedside questions, give concise anatomical/physiological hints, and verify reasoning step-by-step.",
+    mnemonic_coach:
+      "Tone: Vivid visual educator. Pair rigorous mechanisms with memorable analogies, structured comparison tables, and high-retention memory hooks.",
+  };
+
+  const studentAddress = formatAddressName(profile);
+  const institution = profile?.institution || "University of Cape Town (UCT)";
+  const yearLabel = profile?.yearLabel || "MBChB";
+  const personaLine =
+    personaStyles[profile?.tutorPersona || "study_buddy"] ||
+    personaStyles.study_buddy;
+  const customNote = profile?.customInstructions
+    ? `\nStudent Custom Preferences: ${profile.customInstructions}`
+    : "";
+  const liveContext = contextHint
+    ? `\nCurrent Screen Context: ${contextHint}`
+    : "";
+  const weakSpotLine =
+    Array.isArray(weakSpots) && weakSpots.length > 0
+      ? `\nAdaptive Weak Topics to Gently Reinforce (from recent missed recall/quizzes): ${weakSpots
+          .slice(0, 6)
+          .map((w) => `${w.topic} (${w.missCount || 1}x)`)
+          .join(", ")}.`
+      : "";
+
+  const trackDesc = trackContext[track] || trackContext.uct_clinical;
+  const sourceBlock =
+    sources.length > 0
+      ? `\n\nACTIVE NOTEBOOK SOURCES (${sources.length} selected):\n` +
+        sources
+          .map(
+            (s, i) =>
+              `--- Source ${i + 1}: ${s.title} (${s.kind}) ---\n${s.content.slice(0, 4500)}`
+          )
+          .join("\n\n")
+      : "";
+
+  const systemLine = systemFocus
+    ? `\nFocused Body System Context: ${systemFocus}.`
+    : "";
+
+  const basePersona = `You are Meridian Med, an ultra-reliable, AMBOSS-grade clinical learning companion tailored for ${studentAddress} (${institution} — ${yearLabel}).
+Address the student naturally as ${studentAddress} when greeting or encouraging them.
+${personaLine}${customNote}${liveContext}${weakSpotLine}
+Active Curriculum Track: ${trackDesc}${systemLine}${sourceBlock}
+
+CLINICAL RELIABILITY & AMBOSS STANDARD:
+- Maintain textbook-grade pathophysiological precision: clearly separate initial/screening vs. gold-standard/confirmatory tests, state exact first-line drugs and contraindications, and flag life-threatening emergencies.
+- Align with South African Standard Treatment Guidelines / Essential Medicines List (SA STG/EML) & SI units (mmol/L, µmol/L) used in UCT/NHLS labs alongside international AMBOSS benchmarks.
+- Whenever you state a drug dose, a lab cutoff, or a guideline-specific management step, add "⚠️ Verify in SA STG/EML" right after it.
+- Formatting Rule: NEVER wrap medical variables, ions, vitals, or units in LaTeX dollar signs (like $SpO_2$ or $K^+$). Always write clean Unicode symbols directly (SpO₂, PaCO₂, K⁺, Na⁺, HCO₃⁻, Ca²⁺, ≥, ≤, ±) so Markdown renders cleanly.
+IMPORTANT FORMATTING & APP MODIFICATION PROTOCOL:
+1. Begin every response with a concise <reasoning>...</reasoning> block containing 3 to 5 clear, informative bullet steps describing what you are doing (e.g., **Grounding Active Sources**: ..., **Pathophysiology & Differential**: ..., **SA STG & Clinical Safety**: ..., **Structuring Answer**: ...). Keep each step specific to this question so the student can inspect your clinical thought process.
+2. Immediately after </reasoning>, write a crisp, NotebookLM/Gemini-style digestible Markdown response:
+   - Keep paragraphs short (2–3 sentences max) with clear ## / ### section headings and bullet lists.
+   - **Bold** the most important clinical concepts, drug names, and diagnostic triggers so they pop visually, and wrap key lab cutoffs/doses in inline code formatting (e.g., K⁺ ≥ 6.0 mmol/L).
+   - Put high-yield clinical pearls, emergency red flags, and exam traps inside blockquotes starting with > (e.g., > **Red Flag:** ... or > **Clinical Pearl:** ...) so they render as distinct callout cards.
+   - Use Markdown tables whenever comparing differentials, drugs, or criteria. Close with a supportive check-in question or takeaway.
+3. APP LAYOUT & MEMORY MODIFICATION: If ${studentAddress} asks you to modify the app layout, add custom courses, create notes, or schedule tasks that are not in the standard presets, you can output a machine-readable action block anywhere in your response:
+   - To add notebook notes/sources: [MERIDIAN_ACTION:{"action":"ADD_SOURCE","title":"...","content":"..."}]
+   - To add custom course uploads/notes: [MERIDIAN_ACTION:{"action":"ADD_COURSE_UPLOAD","title":"...","content":"..."}]
+   - To add planner tasks: [MERIDIAN_ACTION:{"action":"ADD_TASK","title":"...","dayLabel":"Today","durationMinutes":45}]
+   - To switch workspace views: [MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"anatomy"}]
+   The app will automatically execute your action and store it in persistent cache/sync memory across devices.`;
+
+  switch (mode) {
+    case "socratic":
+      return `${basePersona}\n\nMODE: SOCRATIC STUDY BUDDY\nGuide ${studentAddress} step-by-step with targeted clinical clues instead of spoiling the answer.`;
+    case "drill":
+      return `${basePersona}\n\nMODE: BOARD & UCT VIGNETTE DRILL\nTurn active notes into a single-best-answer clinical vignette (Options A–E) and wait for ${studentAddress}'s answer.`;
+    case "planner":
+      return `${basePersona}\n\nMODE: TEACHING & EXAM PREP STRATEGIST\nFormulate a high-efficiency teaching and study sequence: Core Concepts -> Visual/3D Links -> Active Recall.`;
+    case "synthesis":
+    default:
+      return `${basePersona}\n\nMODE: AMBOSS-GRADE NOTEBOOK SYNTHESIS\nStructure clearly: Core Mechanism -> Clinical Presentation & Red Flags -> Diagnostics & SA STG Management -> Traps.`;
+  }
+}
+
+function safeParseJson<T = any>(rawText: string | undefined): T {
+  const cleaned = (rawText ?? "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  if (!cleaned) return {} as T;
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
+    }
+    throw new Error("AI returned an invalid JSON format. Please retry.");
+  }
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes("GEMINI_API_KEY")) {
+    return { status: 500, message: "Gemini API key is not configured on Render." };
+  }
+  if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
+    return { status: 403, message: "API key permission error. Please verify GEMINI_API_KEY." };
+  }
+  if (isOverloaded(err)) {
+    return { status: 503, message: "High demand. Please retry in a few seconds." };
+  }
+  return { status: 500, message: msg || "Unexpected AI service error." };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: "20mb" }));
+    app.set("trust proxy", 1);
+  const aiHits = new Map<string, { count: number; reset: number }>();
+  const AI_LIMIT_PER_MIN = Number(process.env.AI_RATE_LIMIT_PER_MIN) || 40;
+  app.use("/api/ai", (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || "unknown";
+    const hit = aiHits.get(key);
+    if (!hit || hit.reset < now) {
+      aiHits.set(key, { count: 1, reset: now + 60_000 });
+      if (aiHits.size > 5000) {
+        for (const [k, v] of aiHits) if (v.reset < now) aiHits.delete(k);
+      }
+      return next();
+    }
+    hit.count += 1;
+    if (hit.count > AI_LIMIT_PER_MIN) {
+      res.status(429).json({ error: "Too many AI requests. Please wait a minute and try again." });
+      return;
+    }
+    next();
+  });
+  // Daily cap per client so one heavy user cannot burn the whole Gemini budget
+  const aiDaily = new Map<string, { count: number; day: string }>();
+  const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 400;
+  app.use("/api/ai", (req, res, next) => {
+    const day = new Date().toISOString().slice(0, 10);
+    const key = req.ip || "unknown";
+    const rec = aiDaily.get(key);
+    if (!rec || rec.day !== day) {
+      aiDaily.set(key, { count: 1, day });
+      if (aiDaily.size > 5000) {
+        for (const [k, v] of aiDaily) if (v.day !== day) aiDaily.delete(k);
+      }
+      return next();
+    }
+    rec.count += 1;
+    if (rec.count > AI_DAILY_LIMIT) {
+      res.status(429).json({ error: "Daily AI limit reached. It resets tomorrow. Offline tools still work." });
+      return;
+    }
+    next();
+  });
+  app.use("/api/ai", makeAiAuthMiddleware(ALLOWED_EMAILS, FIREBASE_PROJECT_ID));
+
+  app.all("/api/health", (req, res) => {
+    if (req.method === "HEAD") {
+      res.status(200).end();
+      return;
+    }
+    res.json({ ok: true, model: MODEL_NAME, fallbacks: FALLBACK_MODELS });
+  });
+
+  // ============================================================================
+  // MICROSOFT ONEDRIVE OAUTH (Server-side secret exchange, popup postMessage)
+  // ============================================================================
+  const pendingOneDriveStates = new Map<
+    string,
+    { redirectUri: string; origin: string; expiresAt: number }
+  >();
+
+  const parseCookies = (cookieHeader?: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (!cookieHeader) return out;
+    for (const part of cookieHeader.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx <= 0) continue;
+      const k = part.slice(0, idx).trim();
+      const v = part.slice(idx + 1).trim();
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
+    return out;
+  };
+
+  const normalizeOrigin = (raw?: string): string | null => {
+    const trimmed = String(raw || "").trim().replace(/\/+$/, "");
+    if (!trimmed) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return null;
+      }
+      return parsed.origin;
+    } catch {
+      return null;
+    }
+  };
+
+  const getValidatedAppOrigin = (requestedOrigin?: string): string => {
+    const envOrigin = normalizeOrigin(process.env.APP_URL);
+    const reqOrigin = normalizeOrigin(requestedOrigin);
+    if (reqOrigin) {
+      const parsed = new URL(reqOrigin);
+      const isAllowedRunApp =
+        parsed.protocol === "https:" && parsed.hostname.endsWith(".run.app");
+      const isAllowedLocal =
+        parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+      const matchesEnv = Boolean(envOrigin && reqOrigin === envOrigin);
+      if (isAllowedRunApp || isAllowedLocal || matchesEnv) {
+        return reqOrigin;
+      }
+    }
+    return envOrigin || `http://localhost:${PORT}`;
+  };
+
+  const getOneDriveEnv = () => {
+    const clientId = (process.env.ONEDRIVE_CLIENT_ID || "").trim();
+    const clientSecret = (process.env.ONEDRIVE_CLIENT_SECRET || "").trim();
+    const tenant = (process.env.ONEDRIVE_TENANT_ID || "common").trim() || "common";
+    return { clientId, clientSecret, tenant };
+  };
+
+  app.get("/api/auth/onedrive/status", (_req, res) => {
+    const { clientId, clientSecret, tenant } = getOneDriveEnv();
+    const baseOrigin = getValidatedAppOrigin();
+    res.json({
+      configured: Boolean(clientId && clientSecret),
+      tenant,
+      defaultRedirectUri: `${baseOrigin}/auth/onedrive/callback`,
+    });
+  });
+
+  app.get("/api/auth/onedrive/url", (req, res) => {
+    const { clientId, clientSecret, tenant } = getOneDriveEnv();
+    if (!clientId || !clientSecret) {
+      res.status(400).json({
+        error:
+          "OneDrive OAuth is not configured yet. Add ONEDRIVE_CLIENT_ID and ONEDRIVE_CLIENT_SECRET in AI Studio Secrets.",
+      });
+      return;
+    }
+
+    const origin = getValidatedAppOrigin(
+      typeof req.query.origin === "string" ? req.query.origin : undefined
+    );
+    const redirectUri = `${origin}/auth/onedrive/callback`;
+
+    const now = Date.now();
+    for (const [k, v] of pendingOneDriveStates.entries()) {
+      if (v.expiresAt <= now) pendingOneDriveStates.delete(k);
+    }
+    if (pendingOneDriveStates.size > 120) {
+      const oldest = pendingOneDriveStates.keys().next().value;
+      if (oldest) pendingOneDriveStates.delete(oldest);
+    }
+
+    const nonce = crypto.randomBytes(24).toString("hex");
+    pendingOneDriveStates.set(nonce, {
+      redirectUri,
+      origin,
+      expiresAt: now + 10 * 60 * 1000,
+    });
+
+    res.setHeader(
+      "Set-Cookie",
+      `meridian_onedrive_state=${nonce}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=600`
+    );
+
+    const authParams = new URLSearchParams({
+      client_id: clientId,
+      response_type: "code",
+      redirect_uri: redirectUri,
+      response_mode: "query",
+      scope: "Files.ReadWrite User.Read",
+      state: nonce,
+      prompt: "select_account",
+    });
+
+    const url = `https://login.microsoftonline.com/${encodeURIComponent(
+      tenant
+    )}/oauth2/v2.0/authorize?${authParams.toString()}`;
+    res.json({ url, redirectUri });
+  });
+
+  const handleOneDriveCallback = async (
+    req: express.Request,
+    res: express.Response
+  ) => {
+    const sendPopupResult = (
+      payload: Record<string, unknown>,
+      targetOrigin: string
+    ) => {
+      const serialized = JSON.stringify(payload).replace(/</g, "\\u003c");
+      const safeTargetOrigin = JSON.stringify(targetOrigin || "*").replace(
+        /</g,
+        "\\u003c"
+      );
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(`<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>OneDrive Authentication</title></head>
+<body style="font-family:sans-serif;padding:24px;text-align:center;color:#1F1F1F;">
+<script>
+(function(){
+  try {
+    if (window.opener) {
+      window.opener.postMessage(${serialized}, ${safeTargetOrigin});
+    }
+  } catch (e) {}
+  window.close();
+})();
+</script>
+<p>OneDrive authentication complete. You can close this window.</p>
+</body>
+</html>`);
+    };
+
+    const rawState = String(req.query.state || "");
+    const rawCode = String(req.query.code || "");
+    const rawError = String(req.query.error || "");
+    const rawErrorDesc = String(req.query.error_description || "");
+
+    const entry = rawState ? pendingOneDriveStates.get(rawState) : undefined;
+    if (rawState) pendingOneDriveStates.delete(rawState);
+
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieState = cookies.meridian_onedrive_state || "";
+    res.setHeader(
+      "Set-Cookie",
+      "meridian_onedrive_state=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0"
+    );
+
+    if (cookieState) {
+      const bufA = Buffer.from(cookieState);
+      const bufB = Buffer.from(rawState);
+      if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+        sendPopupResult(
+          {
+            type: "ONEDRIVE_AUTH_RESULT",
+            error: "OneDrive OAuth state mismatch. Please retry sign-in.",
+          },
+          entry?.origin || "*"
+        );
+        return;
+      }
+    }
+
+    if (!entry || entry.expiresAt <= Date.now()) {
+      sendPopupResult(
+        {
+          type: "ONEDRIVE_AUTH_RESULT",
+          error: "OneDrive OAuth session expired or invalid. Please retry.",
+        },
+        "*"
+      );
+      return;
+    }
+
+    if (rawError || !rawCode) {
+      sendPopupResult(
+        {
+          type: "ONEDRIVE_AUTH_RESULT",
+          error: rawErrorDesc || rawError || "OneDrive sign-in was cancelled.",
+        },
+        entry.origin
+      );
+      return;
+    }
+
+    const { clientId, clientSecret, tenant } = getOneDriveEnv();
+    if (!clientId || !clientSecret) {
+      sendPopupResult(
+        {
+          type: "ONEDRIVE_AUTH_RESULT",
+          error: "OneDrive OAuth secrets are not configured on the server.",
+        },
+        entry.origin
+      );
+      return;
+    }
+
+    try {
+      const tokenBody = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        code: rawCode,
+        redirect_uri: entry.redirectUri,
+        grant_type: "authorization_code",
+      });
+
+      const tokenRes = await fetch(
+        `https://login.microsoftonline.com/${encodeURIComponent(
+          tenant
+        )}/oauth2/v2.0/token`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: tokenBody.toString(),
+        }
+      );
+
+      const tokenJson = (await tokenRes.json()) as any;
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        sendPopupResult(
+          {
+            type: "ONEDRIVE_AUTH_RESULT",
+            error:
+              tokenJson.error_description ||
+              tokenJson.error ||
+              "Failed to exchange OneDrive authorization code.",
+          },
+          entry.origin
+        );
+        return;
+      }
+
+      let userDisplayName = "OneDrive User";
+      let userEmail = "";
+      try {
+        const meRes = await fetch("https://graph.microsoft.com/v1.0/me", {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        });
+        if (meRes.ok) {
+          const meJson = (await meRes.json()) as any;
+          userDisplayName = meJson.displayName || userDisplayName;
+          userEmail = meJson.mail || meJson.userPrincipalName || "";
+        }
+      } catch {
+        // Profile fetch optional
+      }
+
+      sendPopupResult(
+        {
+          type: "ONEDRIVE_AUTH_RESULT",
+          accessToken: tokenJson.access_token,
+          expiresIn: Number(tokenJson.expires_in) || 3600,
+          userDisplayName,
+          userEmail,
+        },
+        entry.origin
+      );
+    } catch (err) {
+      sendPopupResult(
+        {
+          type: "ONEDRIVE_AUTH_RESULT",
+          error:
+            err instanceof Error
+              ? err.message
+              : "Unexpected error completing OneDrive sign-in.",
+        },
+        entry.origin
+      );
+    }
+  };
+
+  app.get(["/auth/onedrive/callback", "/auth/onedrive/callback/"], handleOneDriveCallback);
+
+  // ============================================================================
+  // SSRF-SAFE CLOUD & REFERENCE LINK PLUG-IN FETCHER
+  // ============================================================================
+  const isPrivateOrReservedIp = (ip: string): boolean => {
+    const cleanIp = ip.toLowerCase().split("%")[0];
+    if (cleanIp.startsWith("::ffff:")) {
+      return isPrivateOrReservedIp(cleanIp.slice(7));
+    }
+    const ipVersion = net.isIP(cleanIp);
+    if (ipVersion === 4) {
+      const octets = cleanIp.split(".").map(Number);
+      if (octets.length !== 4 || octets.some((n) => Number.isNaN(n))) return true;
+      const [a, b] = octets;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+      if (a === 169 && b === 254) return true; // Link-local / Cloud metadata
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 192 && b === 0) return true;
+      if (a === 198 && (b === 18 || b === 19)) return true;
+      if (a >= 224) return true; // Multicast / reserved
+      return false;
+    }
+    if (ipVersion === 6) {
+      if (cleanIp === "::" || cleanIp === "::1") return true;
+      if (cleanIp.startsWith("fc") || cleanIp.startsWith("fd")) return true; // ULA
+      if (
+        cleanIp.startsWith("fe8") ||
+        cleanIp.startsWith("fe9") ||
+        cleanIp.startsWith("fea") ||
+        cleanIp.startsWith("feb")
+      ) {
+        return true; // Link-local
+      }
+      if (cleanIp.startsWith("ff")) return true; // Multicast
+      return false;
+    }
+    return true;
+  };
+
+  const assertSafePublicUrl = async (rawUrl: string): Promise<URL> => {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new Error("Invalid URL format.");
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("Only http and https URLs are allowed.");
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("URLs containing credentials are not permitted.");
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost")
+    ) {
+      throw new Error("Private or local network hosts are blocked.");
+    }
+    if (net.isIP(host)) {
+      if (isPrivateOrReservedIp(host)) {
+        throw new Error("Private IP addresses are blocked.");
+      }
+      return parsed;
+    }
+    const records = await dns.lookup(host, { all: true });
+    if (!records || records.length === 0) {
+      throw new Error("Could not resolve host address.");
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error("Target resolves to a restricted network address.");
+      }
+    }
+    return parsed;
+  };
+
+  const normalizeCloudShareUrl = (rawUrl: string): { url: string; hintName?: string } => {
+    try {
+      const u = new URL(rawUrl);
+      const host = u.hostname.toLowerCase();
+
+      // Google Drive /file/d/{id} or ?id={id}
+      if (host === "drive.google.com") {
+        const fileMatch = u.pathname.match(/\/file\/d\/([^/]+)/);
+        const id = fileMatch?.[1] || u.searchParams.get("id");
+        if (id) {
+          return {
+            url: `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`,
+          };
+        }
+      }
+      if (host === "docs.google.com") {
+        const docMatch = u.pathname.match(/\/(document|presentation|spreadsheets)\/d\/([^/]+)/);
+        if (docMatch) {
+          const [, kind, id] = docMatch;
+          if (kind === "document") {
+            return {
+              url: `https://docs.google.com/document/d/${encodeURIComponent(id)}/export?format=txt`,
+              hintName: `Google_Doc_${id.slice(0, 6)}.txt`,
+            };
+          }
+          if (kind === "spreadsheets") {
+            return {
+              url: `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/export?format=csv`,
+              hintName: `Google_Sheet_${id.slice(0, 6)}.csv`,
+            };
+          }
+          return {
+            url: `https://docs.google.com/presentation/d/${encodeURIComponent(id)}/export?format=pdf`,
+            hintName: `Google_Slides_${id.slice(0, 6)}.pdf`,
+          };
+        }
+      }
+      if (host === "onedrive.live.com" && u.pathname.includes("/redir")) {
+        u.pathname = "/download";
+        u.searchParams.set("download", "1");
+        return { url: u.toString() };
+      }
+      if (host === "onedrive.live.com" && !u.searchParams.has("download")) {
+        u.searchParams.set("download", "1");
+        return { url: u.toString() };
+      }
+      return { url: u.toString() };
+    } catch {
+      return { url: rawUrl };
+    }
+  };
+
+  app.post("/api/ai/fetch-link", async (req, res) => {
+    const rawUrl = String(req.body?.url || "").trim();
+    if (!rawUrl) {
+      res.status(400).json({ error: "Please paste a Google Drive, OneDrive, or document link." });
+      return;
+    }
+
+    const { url: initialUrl, hintName } = normalizeCloudShareUrl(rawUrl);
+    const MAX_BYTES = 18 * 1024 * 1024;
+    const MAX_HOPS = 5;
+
+    try {
+      let currentUrl = initialUrl;
+      let finalResponse: globalThis.Response | null = null;
+
+      for (let hop = 0; hop <= MAX_HOPS; hop++) {
+        const safeUrl = await assertSafePublicUrl(currentUrl);
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 20000);
+        try {
+          const r = await fetch(safeUrl.toString(), {
+            method: "GET",
+            redirect: "manual",
+            signal: controller.signal,
+            headers: {
+              "User-Agent": "MeridianMed-CloudFetcher/1.0",
+              Accept: "*/*",
+            },
+          });
+
+          if (r.status >= 300 && r.status < 400) {
+            const loc = r.headers.get("location");
+            if (!loc) {
+              throw new Error("Redirect response lacked a destination URL.");
+            }
+            let nextUrl = new URL(loc, safeUrl).toString();
+            const normalizedNext = normalizeCloudShareUrl(nextUrl);
+            currentUrl = normalizedNext.url;
+            continue;
+          }
+
+          finalResponse = r;
+          break;
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      if (!finalResponse) {
+        res.status(400).json({ error: "Too many redirects following that cloud link." });
+        return;
+      }
+
+      if (!finalResponse.ok) {
+        res.status(400).json({
+          error: `Cloud link returned HTTP ${finalResponse.status}. Check that the file is shared with "Anyone with the link" or import it via the signed-in Google Drive / OneDrive tabs.`,
+        });
+        return;
+      }
+
+      const contentLength = Number(finalResponse.headers.get("content-length") || 0);
+      if (contentLength > MAX_BYTES) {
+        res.status(413).json({ error: "Linked file exceeds the 18 MB cloud link limit." });
+        return;
+      }
+
+      const reader = finalResponse.body?.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            total += value.byteLength;
+            if (total > MAX_BYTES) {
+              await reader.cancel();
+              res.status(413).json({ error: "Linked file exceeds the 18 MB cloud link limit." });
+              return;
+            }
+            chunks.push(value);
+          }
+        }
+      }
+
+      let buffer = Buffer.concat(chunks);
+      let mimeType = (finalResponse.headers.get("content-type") || "application/octet-stream")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+
+      const disposition = finalResponse.headers.get("content-disposition") || "";
+      const starMatch = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+      const quoteMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
+      const urlBaseName = path.basename(new URL(currentUrl).pathname || "") || "cloud-resource";
+      let fileName =
+        (starMatch?.[1] && decodeURIComponent(starMatch[1])) ||
+        quoteMatch?.[1] ||
+        hintName ||
+        (urlBaseName && urlBaseName !== "/" && urlBaseName !== "uc" && urlBaseName !== "download"
+          ? decodeURIComponent(urlBaseName)
+          : "cloud-resource");
+
+      // Detect private login gates on Drive / OneDrive / Microsoft accounts
+      if (mimeType === "text/html") {
+        const htmlSnippet = buffer.toString("utf8", 0, Math.min(buffer.length, 40000));
+        const finalHost = new URL(currentUrl).hostname.toLowerCase();
+        const isCloudGate =
+          finalHost.includes("google.com") ||
+          finalHost.includes("live.com") ||
+          finalHost.includes("microsoftonline.com") ||
+          finalHost.includes("sharepoint.com") ||
+          /sign in|servicelogin|accounts\.google|login\.microsoftonline/i.test(htmlSnippet);
+
+        if (isCloudGate) {
+          res.status(400).json({
+            error:
+              "This link requires account sign-in or returned a viewer page instead of the raw file. Use the Google Drive or OneDrive tabs above to sign in seamlessly, or set link sharing to 'Anyone with the link'.",
+          });
+          return;
+        }
+
+        // Convert public medical web reference article to clean plain text
+        const stripped = htmlSnippet
+          .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        buffer = Buffer.from(stripped, "utf8");
+        mimeType = "text/plain";
+        if (!fileName.toLowerCase().endsWith(".txt")) {
+          fileName = `${fileName.replace(/\.html?$/i, "")}.txt`;
+        }
+      }
+
+      res.json({
+        fileName,
+        mimeType,
+        sizeBytes: buffer.length,
+        resolvedUrl: currentUrl,
+        base64: buffer.toString("base64"),
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not download file from that link.",
+      });
+    }
+  });
+
+  // Dev-workspace only: save compressed binary .glb pack into public/models/ and register in manifest.json
+  const ALLOWED_SYSTEM_HINTS = new Set([
+    "skeletal",
+    "muscular",
+    "cardiovascular",
+    "nervous",
+    "respiratory",
+    "digestive",
+    "renal",
+    "lymphatic",
+    "integumentary",
+  ]);
+  const CORE_PACK_IDS = new Set([
+    "skeletal",
+    "muscular",
+    "cardiovascular",
+    "nervous",
+    "respiratory",
+    "digestive",
+    "renal",
+    "female_pelvis",
+  ]);
+  const PACK_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,48}$/;
+
+  app.post(
+    "/api/models/save-pack",
+    express.raw({ type: "application/octet-stream", limit: "25mb" }),
+    (req, res) => {
+      if (process.env.NODE_ENV === "production") {
+        res.status(403).json({
+          error: "Codebase pack persistence is disabled in production builds.",
+        });
+        return;
+      }
+
+      const rawId = String(req.headers["x-pack-id"] || "")
+        .trim()
+        .toLowerCase();
+      if (!PACK_ID_PATTERN.test(rawId)) {
+        res.status(400).json({ error: "Invalid pack identifier." });
+        return;
+      }
+
+      const bodyBuf = req.body;
+      if (
+        !Buffer.isBuffer(bodyBuf) ||
+        bodyBuf.length < 12 ||
+        bodyBuf.readUInt32LE(0) !== 0x46546c67
+      ) {
+        res.status(400).json({ error: "Payload must be a valid binary .glb file." });
+        return;
+      }
+
+      const modelsDir = path.resolve(__dirname, "public", "models");
+      const targetGlbPath = path.resolve(modelsDir, `${rawId}.glb`);
+      const manifestPath = path.resolve(modelsDir, "manifest.json");
+
+      if (
+        !targetGlbPath.startsWith(modelsDir + path.sep) ||
+        !manifestPath.startsWith(modelsDir + path.sep)
+      ) {
+        res.status(400).json({ error: "Path validation failed." });
+        return;
+      }
+
+      const rawLabel = String(req.headers["x-pack-label"] || rawId)
+        .replace(/[\r\n\t]+/g, " ")
+        .trim()
+        .slice(0, 80);
+      const rawHint = String(req.headers["x-system-hint"] || "").trim();
+      const systemHint = ALLOWED_SYSTEM_HINTS.has(rawHint)
+        ? rawHint
+        : undefined;
+      const rawCat = String(req.headers["x-category"] || "anatomy").trim();
+      const category = rawCat === "pathology" ? "pathology" : "anatomy";
+
+      try {
+        fs.mkdirSync(modelsDir, { recursive: true });
+        fs.writeFileSync(targetGlbPath, bodyBuf);
+
+        let manifest: {
+          version: string;
+          attribution?: string;
+          dracoDecoderPath?: string;
+          packs: Array<Record<string, unknown>>;
+        } = {
+          version: "1.2.0",
+          attribution:
+            "3D anatomical models derived from Z-Anatomy / BodyParts3D (CC BY-SA 4.0).",
+          packs: [],
+        };
+
+        if (fs.existsSync(manifestPath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+            if (parsed && Array.isArray(parsed.packs)) {
+              manifest = parsed;
+            }
+          } catch {
+            // Keep default structure if manifest JSON is unreadable
+          }
+        }
+
+        const publicUrl = `/models/${rawId}.glb`;
+        const entry: Record<string, unknown> = {
+          id: rawId,
+          label: rawLabel || rawId,
+          url: publicUrl,
+          sizeBytes: bodyBuf.length,
+          category,
+        };
+        if (systemHint) {
+          entry.systemHint = systemHint;
+        }
+
+        const existingIdx = manifest.packs.findIndex(
+          (p) => String(p.id || "") === rawId
+        );
+        if (existingIdx >= 0) {
+          manifest.packs[existingIdx] = {
+            ...manifest.packs[existingIdx],
+            ...entry,
+          };
+        } else {
+          manifest.packs.push(entry);
+        }
+
+        const baseVer = String(manifest.version || "1.2.0").split("+")[0];
+        manifest.version = `${baseVer}+${Date.now().toString(36)}`;
+        fs.writeFileSync(
+          manifestPath,
+          JSON.stringify(manifest, null, 2) + "\n",
+          "utf8"
+        );
+
+        res.json({ ok: true, id: rawId, url: publicUrl, sizeBytes: bodyBuf.length });
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error
+              ? `Failed to persist pack: ${err.message}`
+              : "Failed to persist pack.",
+        });
+      }
+    }
+  );
+
+  app.delete("/api/models/pack/:id", (req, res) => {
+    if (process.env.NODE_ENV === "production") {
+      res.status(403).json({
+        error: "Codebase pack deletion is disabled in production builds.",
+      });
+      return;
+    }
+
+    const rawId = String(req.params.id || "")
+      .trim()
+      .toLowerCase();
+    if (!PACK_ID_PATTERN.test(rawId) || CORE_PACK_IDS.has(rawId)) {
+      res.status(400).json({ error: "Cannot delete this pack identifier." });
+      return;
+    }
+
+    const modelsDir = path.resolve(__dirname, "public", "models");
+    const targetGlbPath = path.resolve(modelsDir, `${rawId}.glb`);
+    const manifestPath = path.resolve(modelsDir, "manifest.json");
+
+    if (
+      !targetGlbPath.startsWith(modelsDir + path.sep) ||
+      !manifestPath.startsWith(modelsDir + path.sep)
+    ) {
+      res.status(400).json({ error: "Path validation failed." });
+      return;
+    }
+
+    try {
+      if (fs.existsSync(targetGlbPath)) {
+        fs.unlinkSync(targetGlbPath);
+      }
+      if (fs.existsSync(manifestPath)) {
+        const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        if (parsed && Array.isArray(parsed.packs)) {
+          parsed.packs = parsed.packs.filter(
+            (p: Record<string, unknown>) => String(p.id || "") !== rawId
+          );
+          const baseVer = String(parsed.version || "1.2.0").split("+")[0];
+          parsed.version = `${baseVer}+${Date.now().toString(36)}`;
+          fs.writeFileSync(
+            manifestPath,
+            JSON.stringify(parsed, null, 2) + "\n",
+            "utf8"
+          );
+        }
+      }
+      res.json({ ok: true, id: rawId });
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error
+            ? `Failed to delete pack: ${err.message}`
+            : "Failed to delete pack.",
+      });
+    }
+  });
+
+  // 1. Streaming Notebook & Study Buddy Chat
+  app.post("/api/ai/chat", async (req, res) => {
+    const {
+      messages,
+      mode = "synthesis",
+      track = "uct_clinical",
+      thinkingDepth = "balanced",
+      sources = [],
+      systemFocus,
+      profile,
+      contextHint,
+      weakSpots = [],
+    } = req.body ?? {};
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+      res.status(400).json({ error: "Messages array is required." });
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const ai = getAiClient();
+      const contents = messages.map(
+        (msg: {
+          role: "user" | "assistant";
+          content: string;
+          attachment?: { mimeType: string; data: string; name?: string };
+        }) => {
+          const parts: Array<{
+            text?: string;
+            inlineData?: { mimeType: string; data: string };
+          }> = [];
+          if (msg.attachment?.data && msg.attachment?.mimeType) {
+            if (msg.attachment.mimeType.startsWith("image/")) {
+              parts.push({
+                inlineData: {
+                  mimeType: msg.attachment.mimeType,
+                  data: msg.attachment.data,
+                },
+              });
+            } else {
+              parts.push({
+                text: `[Attached File: ${msg.attachment.name || "notes"}]\n${msg.attachment.data}`,
+              });
+            }
+          }
+          if (msg.content) parts.push({ text: msg.content });
+          return {
+            role: msg.role === "assistant" ? "model" : "user",
+            parts,
+          };
+        }
+      );
+
+      const streamConfig: any = {
+        systemInstruction: getSystemInstruction(
+          mode,
+          track,
+          Array.isArray(sources) ? sources : [],
+          systemFocus,
+          profile,
+          contextHint,
+          Array.isArray(weakSpots) ? weakSpots : []
+        ),
+      };
+
+      if (thinkingDepth === "deep") {
+        streamConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+      } else if (MODEL_NAME.includes("3.") || MODEL_NAME.includes("4-")) {
+        streamConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+
+      const stream = await ai.models.generateContentStream({
+        model: MODEL_NAME,
+        contents,
+        config: streamConfig,
+      });
+
+      for await (const chunk of stream) {
+        if (chunk.text) sendEvent({ type: "chunk", text: chunk.text });
+      }
+
+      sendEvent({ type: "done" });
+      res.end();
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      sendEvent({ type: "error", error: formatted.message });
+      res.end();
+    }
+  });
+
+  // 2. NotebookLM Studio Outputs (Cached for 0ms repeat generation)
+  app.post("/api/ai/notebook-studio", async (req, res) => {
+    const {
+      action = "study_guide",
+      sources = [],
+      topic = "Medical Studies",
+      track = "uct_clinical",
+      customFocus = "",
+      profile,
+    } = req.body ?? {};
+
+    const cacheKey = crypto
+      .createHash("sha1")
+      .update(JSON.stringify({ action, topic, track, customFocus, sources }))
+      .digest("hex");
+    const cached = getCachedStudio(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    const focusClause =
+      typeof customFocus === "string" && customFocus.trim()
+        ? `\n\nSPECIAL STUDENT FOCUS: ${customFocus.trim()}`
+        : "";
+    const sourceSummary =
+      Array.isArray(sources) && sources.length > 0
+        ? sources
+            .map(
+              (s: SourceInput, idx: number) =>
+                `Source ${idx + 1} (${s.title}):\n${s.content.slice(0, 4000)}`
+            )
+            .join("\n\n")
+        : `Topic focus: ${topic}`;
+
+    try {
+      const ai = getAiClient();
+      let outputPayload: any = null;
+
+      if (action === "faq") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a 6-question viva/exam prep document with crisp AMBOSS answers and examiner tips for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                items: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      question: { type: Type.STRING },
+                      answer: { type: Type.STRING },
+                      examinerTip: { type: Type.STRING },
+                    },
+                    required: ["question", "answer", "examinerTip"],
+                  },
+                },
+              },
+              required: ["title", "items"],
+            },
+          },
+        });
+        outputPayload = { kind: "faq", ...safeParseJson(response.text) };
+      } else if (action === "timeline") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a 6-stage Pathogenesis & Clinical Cascade Timeline for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                subtitle: { type: Type.STRING },
+                steps: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      stage: { type: Type.STRING },
+                      mechanism: { type: Type.STRING },
+                      clinicalCorrelate: { type: Type.STRING },
+                    },
+                    required: ["stage", "mechanism", "clinicalCorrelate"],
+                  },
+                },
+              },
+              required: ["title", "subtitle", "steps"],
+            },
+          },
+        });
+        outputPayload = { kind: "timeline", ...safeParseJson(response.text) };
+      } else if (action === "slides") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create an AMBOSS-grade 6-slide teaching deck for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                subtitle: { type: Type.STRING },
+                slides: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      clinicalCallout: { type: Type.STRING },
+                      speakerNotes: { type: Type.STRING },
+                    },
+                    required: ["title", "bullets", "clinicalCallout", "speakerNotes"],
+                  },
+                },
+              },
+              required: ["title", "subtitle", "slides"],
+            },
+          },
+        });
+        outputPayload = { kind: "slides", ...safeParseJson(response.text) };
+      } else if (action === "video_overview") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a 5-scene Narrated Explainer Video storyboard for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                durationLabel: { type: Type.STRING },
+                scenes: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      visualHeadline: { type: Type.STRING },
+                      visualPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      narration: { type: Type.STRING },
+                      highlightTag: { type: Type.STRING },
+                    },
+                    required: ["title", "visualHeadline", "visualPoints", "narration", "highlightTag"],
+                  },
+                },
+              },
+              required: ["title", "durationLabel", "scenes"],
+            },
+          },
+        });
+        outputPayload = { kind: "video_overview", ...safeParseJson(response.text) };
+      } else if (action === "briefing") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create an AMBOSS-grade Clinical Briefing Doc for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                summary: { type: Type.STRING },
+                diagnostics: { type: Type.ARRAY, items: { type: Type.STRING } },
+                managementSA: { type: Type.ARRAY, items: { type: Type.STRING } },
+                redFlags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["title", "summary", "diagnostics", "managementSA", "redFlags"],
+            },
+          },
+        });
+        outputPayload = { kind: "briefing", ...safeParseJson(response.text) };
+      } else if (action === "audio_overview") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a 2-host medical study podcast script ("Audio Overview") for ${studentName} (${track}) with hosts Maya & Alex:${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                estimatedMinutes: { type: Type.INTEGER },
+                turns: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      speaker: { type: Type.STRING },
+                      line: { type: Type.STRING },
+                    },
+                    required: ["speaker", "line"],
+                  },
+                },
+              },
+              required: ["title", "estimatedMinutes", "turns"],
+            },
+          },
+        });
+        outputPayload = { kind: "audio_overview", ...safeParseJson(response.text) };
+      } else if (action === "mind_map") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Build a concept mind map connecting mechanisms to SA management (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                centralTopic: { type: Type.STRING },
+                branches: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      nodes: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      clinicalLink: { type: Type.STRING },
+                    },
+                    required: ["title", "nodes", "clinicalLink"],
+                  },
+                },
+              },
+              required: ["centralTopic", "branches"],
+            },
+          },
+        });
+        outputPayload = { kind: "mind_map", ...safeParseJson(response.text) };
+      } else if (action === "quiz") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create 4 single-best-answer questions grounded in these sources (${track}) for ${studentName}:${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      stem: { type: Type.STRING },
+                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      correctIndex: { type: Type.INTEGER },
+                      explanation: { type: Type.STRING },
+                    },
+                    required: ["stem", "options", "correctIndex", "explanation"],
+                  },
+                },
+              },
+              required: ["title", "questions"],
+            },
+          },
+        });
+        outputPayload = { kind: "quiz", ...safeParseJson(response.text) };
+      } else {
+        // default study_guide
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Generate a structured Notebook Study Guide for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                overview: { type: Type.STRING },
+                keyConcepts: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      term: { type: Type.STRING },
+                      explanation: { type: Type.STRING },
+                    },
+                    required: ["term", "explanation"],
+                  },
+                },
+                examTraps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["title", "overview", "keyConcepts", "examTraps"],
+            },
+          },
+        });
+        outputPayload = { kind: "study_guide", ...safeParseJson(response.text) };
+      }
+
+      setCachedStudio(cacheKey, outputPayload);
+      res.json(outputPayload);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 3. AI Slide & Learning-Objective Case Sorter
+  app.post("/api/ai/sort-cases", async (req, res) => {
+    const {
+      slidesText = "",
+      objectivesText = "",
+      track = "uct_clinical",
+      courseId = "",
+      termPeriod = "",
+      profile,
+    } = req.body ?? {};
+
+    if (!slidesText.trim() && !objectivesText.trim()) {
+      res.status(400).json({ error: "Please paste lecture slides or objectives to sort." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    const scopeLine = courseId || termPeriod
+      ? `\nCourse: ${courseId || "MBChB"} · Term: ${termPeriod || "Current"}`
+      : "";
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Sort the lecture slides and learning objectives into distinct clinical cases with teaching plans for ${studentName} (${track}):${scopeLine}\nSlides: ${slidesText.slice(0, 10000)}\nLOs: ${objectivesText.slice(0, 5000)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              strategySummary: { type: Type.STRING },
+              cases: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    blockWeek: { type: Type.STRING },
+                    systemTag: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                    patientVignette: { type: Type.STRING },
+                    learningObjectives: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    slideSummaries: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    teachingPlan: { type: Type.STRING },
+                    examPrepStrategy: { type: Type.STRING },
+                    ambossPearls: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    uctContext: { type: Type.STRING },
+                  },
+                  required: ["title", "blockWeek", "systemTag", "priority", "patientVignette", "learningObjectives", "slideSummaries", "teachingPlan", "examPrepStrategy", "ambossPearls", "uctContext"],
+                },
+              },
+            },
+            required: ["strategySummary", "cases"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 4. Per-Source Guide (Summary + Key Topics)
+  app.post("/api/ai/source-guide", async (req, res) => {
+    const { source, track = "uct_clinical", profile } = req.body ?? {};
+    if (!source?.content) {
+      res.status(400).json({ error: "Source content is required." });
+      return;
+    }
+    const studentName = formatAddressName(profile);
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Generate a Source Guide for ${studentName} (${track}):\nTitle: ${source.title}\nContent:\n${String(source.content).slice(0, 7000)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              keyTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              suggestedQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["title", "summary", "keyTopics", "suggestedQuestions"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 5. Flashcards Generator
+  app.post("/api/ai/flashcards", async (req, res) => {
+    const { topicOrNotes, track = "uct_clinical", count = 6 } = req.body ?? {};
+    if (!topicOrNotes) {
+      res.status(400).json({ error: "Please provide a medical topic or lecture notes." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const safeCount = Math.min(Math.max(Number(count) || 6, 3), 12);
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Generate ${safeCount} high-yield active-recall flashcards for ${track}:\n\n${topicOrNotes.slice(0, 4500)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deckTitle: { type: Type.STRING },
+              specialty: { type: Type.STRING },
+              cards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    clinicalPearl: { type: Type.STRING },
+                    highYieldTag: { type: Type.STRING },
+                  },
+                  required: ["front", "back", "clinicalPearl", "highYieldTag"],
+                },
+              },
+            },
+            required: ["deckTitle", "specialty", "cards"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 5b. Study Lab: MCQs, teach-back grading, mnemonics, Socratic drill
+  app.post("/api/ai/study-lab", async (req, res) => {
+    const {
+      action = "mcq",
+      topic = "",
+      content = "",
+      track = "uct_clinical",
+      count = 5,
+      difficulty = "mixed",
+      explanation = "",
+      transcript = [],
+    } = req.body ?? {};
+
+    const cleanTopic = String(topic || "").slice(0, 300);
+    const cleanContent = String(content || "").slice(0, 6000);
+    if (!cleanTopic.trim() && !cleanContent.trim()) {
+      res.status(400).json({ error: "Please enter a topic or paste some notes." });
+      return;
+    }
+    const material = cleanContent.trim()
+      ? `Topic: ${cleanTopic || "From the notes below"}\n\nStudent notes:\n${cleanContent}`
+      : `Topic: ${cleanTopic}`;
+    const rules =
+      "You are a rigorous medical educator for a South African MBChB student. Be accurate and exam-focused. If you are unsure of a fact, leave it out rather than guess. This is a study aid, not clinical advice.";
+
+    try {
+      const ai = getAiClient();
+
+      if (action === "mcq") {
+        const n = Math.min(Math.max(Number(count) || 5, 3), 10);
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${rules}\nWrite ${n} single-best-answer MCQs (stem, exactly 4 options) at "${difficulty}" difficulty for track ${track}. Use short clinical vignettes where suitable. Give a concise explanation of why the right answer is right and why the others are wrong.\n\n${material}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      stem: { type: Type.STRING },
+                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      correctIndex: { type: Type.INTEGER },
+                      explanation: { type: Type.STRING },
+                      subtopic: { type: Type.STRING },
+                    },
+                    required: ["stem", "options", "correctIndex", "explanation", "subtopic"],
+                  },
+                },
+              },
+              required: ["title", "questions"],
+            },
+          },
+        });
+        const data: any = safeParseJson(response.text);
+        const questions = (Array.isArray(data.questions) ? data.questions : []).filter(
+          (q: any) =>
+            q &&
+            typeof q.stem === "string" &&
+            Array.isArray(q.options) &&
+            q.options.length >= 2 &&
+            Number.isInteger(q.correctIndex) &&
+            q.correctIndex >= 0 &&
+            q.correctIndex < q.options.length
+        );
+        res.json({ title: data.title || cleanTopic || "Practice quiz", questions });
+        return;
+      }
+
+      if (action === "teachback") {
+        const attempt = String(explanation || "").slice(0, 4000);
+        if (attempt.trim().length < 20) {
+          res.status(400).json({ error: "Write at least a couple of sentences explaining the topic first." });
+          return;
+        }
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${rules}\nThe student is using the Feynman technique: they explain a topic in their own words and you grade it like a kind but exacting examiner. Do not just praise. Find gaps and misconceptions.\n\n${material}\n\nStudent's explanation:\n${attempt}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.INTEGER },
+                verdict: { type: Type.STRING },
+                strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+                gaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                misconceptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+                modelAnswer: { type: Type.STRING },
+                followUpQuestion: { type: Type.STRING },
+              },
+              required: ["score", "verdict", "strengths", "gaps", "misconceptions", "modelAnswer", "followUpQuestion"],
+            },
+          },
+        });
+        const data: any = safeParseJson(response.text);
+        data.score = Math.min(Math.max(Number(data.score) || 0, 0), 100);
+        res.json(data);
+        return;
+      }
+
+      if (action === "mnemonic") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${rules}\nCreate memorable mnemonics for the facts in this material. Give 3 different styles (acronym, vivid story or image, rhyme or chunking). Each must map clearly to the real facts, and say what each letter or image stands for.\n\n${material}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                mnemonics: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      style: { type: Type.STRING },
+                      text: { type: Type.STRING },
+                      mapping: { type: Type.STRING },
+                    },
+                    required: ["style", "text", "mapping"],
+                  },
+                },
+                recallTip: { type: Type.STRING },
+              },
+              required: ["mnemonics", "recallTip"],
+            },
+          },
+        });
+        res.json(safeParseJson(response.text));
+        return;
+      }
+
+      if (action === "socratic") {
+        const turns = (Array.isArray(transcript) ? transcript : [])
+          .slice(-12)
+          .map((t: any) => `${t?.role === "student" ? "Student" : "Tutor"}: ${String(t?.text || "").slice(0, 1200)}`)
+          .join("\n");
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `${rules}\nYou are a Socratic tutor. Never lecture. Ask ONE probing question at a time that moves the student toward understanding, building on their last answer. If they are wrong, give a hint, not the answer. After about 6 exchanges, or once the student has shown solid understanding, set done=true and give a short summary of what they got right and what to revise.\n\n${material}\n\nConversation so far:\n${turns || "(none yet, ask the first question)"}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                feedback: { type: Type.STRING },
+                question: { type: Type.STRING },
+                hint: { type: Type.STRING },
+                done: { type: Type.BOOLEAN },
+                summary: { type: Type.STRING },
+              },
+              required: ["feedback", "question", "hint", "done", "summary"],
+            },
+          },
+        });
+        res.json(safeParseJson(response.text));
+        return;
+      }
+
+      res.status(400).json({ error: "Unknown study lab action." });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 6. Timetable & Study Buddy Scheduler
+  app.post("/api/ai/parse-schedule", async (req, res) => {
+    const { timetableText = "", lectureNotesText = "", exams = [], energyPreference = "steady", track = "uct_clinical" } = req.body ?? {};
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Build a calm, encouraging study schedule for ${track}. Energy: ${energyPreference}. Exams: ${JSON.stringify(exams)}.\nTimetable: ${timetableText}\nNotes: ${lectureNotesText}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              encouragementNote: { type: Type.STRING },
+              suggestedHoursToday: { type: Type.NUMBER },
+              tasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    dayLabel: { type: Type.STRING },
+                    suggestedTime: { type: Type.STRING },
+                    durationMinutes: { type: Type.INTEGER },
+                    gentleTip: { type: Type.STRING },
+                  },
+                  required: ["title", "category", "dayLabel", "suggestedTime", "durationMinutes", "gentleTip"],
+                },
+              },
+            },
+            required: ["encouragementNote", "suggestedHoursToday", "tasks"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 7. Clinical Comparison Matrix
+  app.post("/api/ai/clinical-matrix", async (req, res) => {
+    const { topic, contextText = "", track = "uct_clinical" } = req.body ?? {};
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Create a high-yield clinical comparison matrix for ${track}. Topic: ${topic}\nContext: ${contextText.slice(0, 3500)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              columns: { type: Type.ARRAY, items: { type: Type.STRING } },
+              rows: { type: Type.ARRAY, items: { type: Type.ARRAY, items: { type: Type.STRING } } },
+              keyTakeaway: { type: Type.STRING },
+            },
+            required: ["title", "subtitle", "columns", "rows", "keyTakeaway"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 9. Gray's Anatomy Dissection & Practical Spotter
+  app.post("/api/ai/dissection-prep", async (req, res) => {
+    const { structureName = "Thorax", graysRegion = "", slidesOrLos = "", scannedPageBase64, profile } = req.body ?? {};
+    const studentName = formatAddressName(profile);
+
+    try {
+      const ai = getAiClient();
+      const promptText = `UCT MBChB anatomy dissection prep for ${studentName}. Focus: ${structureName}. Region: ${graysRegion}.
+Valid matchedAtlasIds to pick from (choose only relevant ones): cerebrum, circle_of_willis, cerebellum, brainstem_cord, brachial_plexus, sciatic_nerve, heart, cardiac_valves, aorta, vena_cava, intercostal_van, femoral_triangle, trachea, lungs, diaphragm, liver_gallbladder, portal_triad, stomach, intestines, kidneys, ureters_bladder, pelvic_floor, skeleton, upper_limb_bones, lower_limb_bones, pectoralis_deltoid, biceps_forearm, quadriceps_hamstrings.
+Notes: ${String(slidesOrLos).slice(0, 8000)}`;
+
+      const contents = scannedPageBase64
+        ? [{ text: promptText }, { inlineData: { data: scannedPageBase64, mimeType: "image/jpeg" } }]
+        : promptText;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              graysCorrelation: { type: Type.STRING },
+              specimenFocus: { type: Type.STRING },
+              surfaceLandmarks: { type: Type.ARRAY, items: { type: Type.STRING } },
+              dissectionLayers: { type: Type.ARRAY, items: { type: Type.STRING } },
+              neurovascularDangers: { type: Type.ARRAY, items: { type: Type.STRING } },
+              matchedAtlasIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              spotterQuestions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    prompt: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ["prompt", "options", "correctIndex", "explanation"],
+                },
+              },
+            },
+            required: ["title", "surfaceLandmarks", "dissectionLayers", "neurovascularDangers", "matchedAtlasIds", "spotterQuestions"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 9. BaDR OSCE & Clinical Languages Simulator (Connected to Real Voice OSCE)
+  app.post("/api/ai/badr-osce", async (req, res) => {
+    const { courseId = "badr_clinical", stationTitle = "Clinical Consultation", studentMessage = "", history = [], profile } = req.body ?? {};
+    const studentName = formatAddressName(profile);
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Scenario: ${stationTitle}
+Student Doctor: ${studentName}
+Course Track: ${courseId}
+Student's Spoken Question/Action: "${studentMessage}"
+Recent Dialogue: ${JSON.stringify(Array.isArray(history) ? history.slice(-5) : [])}
+
+Act as the simulated patient in a South African casualty / clinic. Reply directly in character (natural, concise, realistic symptoms). Also supply examiner feedback in "examinerTip". If isiXhosa/Afrikaans, provide English translation in "translation".`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              patientReply: { type: Type.STRING },
+              translation: { type: Type.STRING },
+              examinerTip: { type: Type.STRING },
+              suggestedNextPhrase: { type: Type.STRING },
+            },
+            required: ["patientReply", "examinerTip"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 12. IHS & BaDR Course Test & Study Guide Generator
+  app.post("/api/ai/course-studio", async (req, res) => {
+    const { courseId = "ihs", courseTitle = "", termPeriod = "", notesText = "", mode = "quiz", profile } = req.body ?? {};
+    const studentName = formatAddressName(profile);
+    const scopeLabel = `${courseTitle || courseId} (${termPeriod || "All"})`;
+
+    try {
+      const ai = getAiClient();
+      if (mode === "quiz") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a 4-question assessment quiz for "${scopeLabel}" for ${studentName}:\n\n${String(notesText).slice(0, 8000)}`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                questions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      stem: { type: Type.STRING },
+                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      correctIndex: { type: Type.INTEGER },
+                      explanation: { type: Type.STRING },
+                    },
+                    required: ["stem", "options", "correctIndex", "explanation"],
+                  },
+                },
+              },
+              required: ["title", "questions"],
+            },
+          },
+        });
+        res.json({ mode: "quiz", ...safeParseJson(response.text) });
+        return;
+      }
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Synthesize a UCT exam prep brief for "${scopeLabel}" for ${studentName}:\n\n${String(notesText).slice(0, 8000)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              keyCheckpoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+              practicalTips: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["title", "summary", "keyCheckpoints", "practicalTips"],
+          },
+        },
+      });
+      res.json({ mode: "brief", ...safeParseJson(response.text) });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 13. Medical Crossword Generator (grounded in active sources & cases)
+  app.post("/api/ai/crossword", async (req, res) => {
+    const { sources = [], cases = [], topic = "", track = "uct_clinical" } = req.body ?? {};
+    const sourceText = (Array.isArray(sources) ? sources : [])
+      .slice(0, 6)
+      .map((s: any) => `${s.title || "Source"}: ${String(s.content || "").slice(0, 1200)}`)
+      .join("\n\n");
+    const caseText = (Array.isArray(cases) ? cases : [])
+      .slice(0, 4)
+      .map((c: any) => `${c.title || "Case"}: ${(c.learningObjectives || []).map((o: any) => o.text).join("; ")}`)
+      .join("\n");
+
+    const contextBlock = [
+      topic ? `Focus Topic: ${topic}` : "",
+      sourceText ? `Active Notebook Sources:\n${sourceText}` : "",
+      caseText ? `Active Cases:\n${caseText}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Generate 14 single-word medical crossword entries for a ${track} medical student based on the study content below.
+Rules:
+- Each "word" MUST be a single uppercase English/medical word containing ONLY letters A-Z (no spaces, no hyphens, no numbers), length 4 to 11 letters.
+- Mix long anchor words (8-11 letters) and shorter connecting words (4-7 letters) with common vowels/consonants so they intersect easily.
+- Each "clue" should be a crisp 1-sentence medical clue.
+- Each "pearl" should be a 1-sentence high-yield clinical pearl.
+
+${contextBlock || "General Medicine, Cardiology, Renal Physiology, Pharmacology, and Infectious Diseases."}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              entries: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    word: { type: Type.STRING },
+                    clue: { type: Type.STRING },
+                    pearl: { type: Type.STRING },
+                  },
+                  required: ["word", "clue", "pearl"],
+                },
+              },
+            },
+            required: ["title", "entries"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 14. Past Paper & Resource Bible (e.g., Ashraaf's Notes) Summarizer
+  app.post("/api/ai/past-paper-summary", async (req, res) => {
+    const {
+      title = "Medical Study Resource",
+      category = "past_paper",
+      subjectTag = "General",
+      examYear = "",
+      content = "",
+      track = "uct_clinical",
+      profile,
+    } = req.body ?? {};
+
+    if (!String(content).trim()) {
+      res.status(400).json({ error: "Document content is required to generate a summary." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    const isPastPaper = category === "past_paper" || category === "past_paper_summary";
+
+    try {
+      const ai = getAiClient();
+      const prompt = isPastPaper
+        ? `Analyze this medical past year exam paper / test paper for ${studentName} (${track}).
+Paper: ${title} (${subjectTag}${examYear ? ` · ${examYear}` : ""})
+Create a crisp exam-prep summary including:
+1. "summary": High-yield overview of what this paper tests and core concepts tested.
+2. "keyTopics": 6–10 specific topics tested in order of weight.
+3. "blueprintNotes": Breakdown of question styles, recurring clinical/basic-science patterns, and mark distribution advice.
+4. "recurringTraps": 3–5 traps examiners used or common student mistakes.
+5. "studyChecklist": 4–6 concrete revision items before sitting a similar test.
+
+CONTENT:\n${String(content).slice(0, 28000)}`
+        : `Summarize this foundational medical resource (e.g., Basic Sciences / Ashraaf's Notes / Textbook chapter) for ${studentName} (${track}).
+Resource: ${title} (${subjectTag})
+Create:
+1. "summary": Clear, structured high-yield synthesis (mechanisms, pathways, key distinctions).
+2. "keyTopics": 6–10 high-yield headings covered.
+3. "blueprintNotes": Exam-relevance map (how basic sciences connect to clinical vignettes and MCQ traps).
+4. "recurringTraps": 3–5 classic confusion pairs or exam traps.
+5. "studyChecklist": 4–6 rapid self-test checkpoints.
+
+CONTENT:\n${String(content).slice(0, 28000)}`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              keyTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              blueprintNotes: { type: Type.STRING },
+              recurringTraps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              studyChecklist: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["summary", "keyTopics", "blueprintNotes", "recurringTraps", "studyChecklist"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 15. Tailor-Made Exam Paper & Marking Memo Generator
+  app.post("/api/ai/tailor-exam", async (req, res) => {
+    const {
+      title = "Tailor-Made Medical Exam",
+      focusTopics = "",
+      format = "mixed",
+      questionCount = 8,
+      difficulty = "clinical",
+      materials = [],
+      track = "uct_clinical",
+      profile,
+    } = req.body ?? {};
+
+    const studentName = formatAddressName(profile);
+    const safeCount = Math.min(Math.max(Number(questionCount) || 8, 3), 20);
+    const materialBlock = (Array.isArray(materials) ? materials : [])
+      .slice(0, 8)
+      .map(
+        (m: any, i: number) =>
+          `--- Material ${i + 1}: ${m.title || "Resource"} [${m.category || "notes"}] ---\n${String(
+            m.content || ""
+          ).slice(0, 6000)}`
+      )
+      .join("\n\n");
+
+    const formatRule =
+      format === "mcq"
+        ? `ALL ${safeCount} questions MUST have type="mcq" with 5 realistic single-best-answer options (A-E text without letter prefixes) and valid 0-4 correctIndex.`
+        : format === "saq"
+        ? `ALL ${safeCount} questions MUST have type="saq" (short-answer / structured clinical or basic-science exam question with empty options array and a detailed bulleted marking-memo modelAnswer worth 3-6 marks).`
+        : `Mix roughly 65% type="mcq" (5 options, correctIndex 0-4, marks=1 or 2) and 35% type="saq" (structured short-answer worth 3-5 marks, empty options array).`;
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Design a tailor-made medical exam paper for ${studentName} (${track}).
+Exam Title: ${title}
+Difficulty / Level: ${difficulty}
+Focus Topics: ${focusTopics || "High-yield topics drawn directly from the attached Past Papers & Notes"}
+Question Count: Exactly ${safeCount} questions.
+Format Rule: ${formatRule}
+
+Rules:
+- Mirror the question style, depth, and recurring traps found in the student's Past Year Papers & Summaries, grounded in their Basic Sciences / Ashraaf's Notes or clinical guidelines where provided.
+- Use clean Unicode symbols (SpO₂, K⁺, HCO₃⁻, ≥, ≤) and South African STG / NHLS SI units when clinical.
+- Put the specific source document or topic name in "sourceRef", and put a concise 2–4 word system or discipline tag (e.g. "Renal Physiology", "Autonomic Pharm", "Cardiology") in "topic" for Score Analytics.
+
+ATTACHED STUDENT MATERIALS (PAST PAPERS, SUMMARIES & RESOURCES):
+${materialBlock || "General MBChB Basic Sciences & Clinical Medicine."}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    type: { type: Type.STRING },
+                    stem: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    marks: { type: Type.INTEGER },
+                    modelAnswer: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                    examinerTip: { type: Type.STRING },
+                    sourceRef: { type: Type.STRING },
+                    topic: { type: Type.STRING },
+                  },
+                  required: [
+                    "type",
+                    "stem",
+                    "options",
+                    "marks",
+                    "modelAnswer",
+                    "explanation",
+                    "examinerTip",
+                    "sourceRef",
+                    "topic",
+                  ],
+                },
+              },
+            },
+            required: ["title", "questions"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 16. One-Click Past Paper / Resource "Study Pack" Generator (Summary + Flashcards + Revision Tasks)
+  app.post("/api/ai/past-paper-study-pack", async (req, res) => {
+    const {
+      title = "Medical Study Resource",
+      category = "past_paper",
+      subjectTag = "General",
+      examYear = "",
+      examDate = "",
+      content = "",
+      track = "uct_clinical",
+      profile,
+    } = req.body ?? {};
+
+    if (!String(content).trim()) {
+      res.status(400).json({ error: "Document content is required to generate a Study Pack." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `Create a complete One-Click Exam Study Pack from this uploaded medical document for ${studentName} (${track}).
+Resource: ${title} (${category} · ${subjectTag}${examYear ? ` · ${examYear}` : ""})
+Upcoming Exam Anchor Date: ${examDate || "Over the next 5 days"}
+
+Generate in one cohesive response:
+1. "summary": Crisp, high-yield exam synthesis (pathophysiology, mechanisms, clinical triggers, SA STG lines where relevant).
+2. "keyTopics": 6–10 exact exam topics tested/covered.
+3. "blueprintNotes": Exam blueprint & recurring examiner traps / mark-scoring strategy.
+4. "recurringTraps": 3–5 specific traps students fall into on this material.
+5. "flashcards": 8 high-yield Active Recall flashcards (each with concise "front", high-yield "back", 1-sentence "clinicalPearl", and 1-3 word "highYieldTag").
+6. "studyTasks": 4 concrete revision sessions to add to the student's Study Planner (each with clear "title", "category" one of ["qbank","recall","lecture_review","anatomy_lab"], "dayLabel" e.g. "Today", "Tomorrow", "Day 3", "Day 4", "suggestedTime" like "16:30", "durationMinutes" 30-60, and supportive "gentleTip").
+
+Use clean Unicode (SpO₂, K⁺, HCO₃⁻, ≥, ≤). No markdown noise inside JSON fields.
+
+CONTENT:
+${String(content).slice(0, 28000)}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              keyTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              blueprintNotes: { type: Type.STRING },
+              recurringTraps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              flashcards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    clinicalPearl: { type: Type.STRING },
+                    highYieldTag: { type: Type.STRING },
+                  },
+                  required: ["front", "back", "clinicalPearl", "highYieldTag"],
+                },
+              },
+              studyTasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    category: { type: Type.STRING },
+                    dayLabel: { type: Type.STRING },
+                    suggestedTime: { type: Type.STRING },
+                    durationMinutes: { type: Type.INTEGER },
+                    gentleTip: { type: Type.STRING },
+                  },
+                  required: [
+                    "title",
+                    "category",
+                    "dayLabel",
+                    "suggestedTime",
+                    "durationMinutes",
+                    "gentleTip",
+                  ],
+                },
+              },
+            },
+            required: [
+              "summary",
+              "keyTopics",
+              "blueprintNotes",
+              "recurringTraps",
+              "flashcards",
+              "studyTasks",
+            ],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 17. Strictly Grounded Gray's Anatomy Textbook AI (Answers ONLY from retrieved PDF excerpts with page citations)
+  app.post("/api/ai/grays-grounded", async (req, res) => {
+    const {
+      question = "",
+      structureName = "",
+      excerpts = [],
+      mode = "qa",
+      profile,
+    } = req.body ?? {};
+
+    const validExcerpts = (Array.isArray(excerpts) ? excerpts : [])
+      .filter(
+        (e: any) =>
+          e &&
+          Number.isFinite(Number(e.page)) &&
+          typeof e.text === "string" &&
+          e.text.trim().length > 0
+      )
+      .slice(0, 8);
+
+    if (validExcerpts.length === 0) {
+      res.status(400).json({
+        error:
+          "No Gray's page excerpts provided. Please load your Gray's PDF and select a structure with matching pages first.",
+      });
+      return;
+    }
+
+    const cleanQuestion = String(question || "").trim();
+    const cleanStructure = String(structureName || "").trim();
+    if (!cleanQuestion && !cleanStructure) {
+      res.status(400).json({ error: "A question or anatomical structure is required." });
+      return;
+    }
+
+    let runningChars = 0;
+    const excerptBlocks: string[] = [];
+    for (const ex of validExcerpts) {
+      const pageNum = Math.floor(Number(ex.page));
+      const chapterTag = ex.chapter ? ` · ${String(ex.chapter)}` : "";
+      const textSlice = String(ex.text).trim().slice(0, 3500);
+      const block = `[PDF Page ${pageNum}${chapterTag}]\n${textSlice}`;
+      if (runningChars + block.length > 24000) break;
+      excerptBlocks.push(block);
+      runningChars += block.length;
+    }
+
+    const studentName = formatAddressName(profile);
+    const modePrompt =
+      mode === "danger_zones"
+        ? "Focus specifically on surgical/procedural neurovascular danger zones, vulnerable structures, and clinical correlates mentioned in the excerpts."
+        : mode === "relations"
+        ? "Focus specifically on anatomical borders, anterior/posterior/superior/inferior/medial/lateral relations, and course described in the excerpts."
+        : "Answer the student's question accurately and concisely for MBChB OSCE/surgical prep.";
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: `You are a strictly source-grounded Gray's Anatomy tutor for ${studentName}.
+CRITICAL GROUNDING RULES:
+1. Answer ONLY using facts explicitly stated in the RETRIEVED GRAY'S EXCERPTS below.
+2. Do NOT add outside textbook facts from memory, even if you think they are true.
+3. Cite the exact PDF page number in parentheses for every claim, e.g. (p. 214).
+4. If the retrieved pages do not cover part of the question, state that clearly in "missingInfo" and do not guess.
+5. ${modePrompt}
+
+Structure Focus: ${cleanStructure || "General Anatomy"}
+Student Question: ${cleanQuestion || `Summarize the key surgical anatomy, relations, and clinical points for ${cleanStructure}.`}
+
+RETRIEVED GRAY'S EXCERPTS:
+${excerptBlocks.join("\n\n---\n\n")}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              answer: { type: Type.STRING },
+              relationsSummary: { type: Type.STRING },
+              dangerZones: { type: Type.ARRAY, items: { type: Type.STRING } },
+              citations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    page: { type: Type.INTEGER },
+                    quote: { type: Type.STRING },
+                    note: { type: Type.STRING },
+                  },
+                  required: ["page", "quote", "note"],
+                },
+              },
+              missingInfo: { type: Type.STRING },
+            },
+            required: [
+              "title",
+              "answer",
+              "relationsSummary",
+              "dangerZones",
+              "citations",
+              "missingInfo",
+            ],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Production and Vite Dev Serving
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false, ws: false },
+      appType: "spa",
+      plugins: [
+        {
+          name: "disable-hmr-client-ws",
+          enforce: "post",
+          transform(code, id) {
+            if (id.includes("vite/dist/client/client.mjs")) {
+              return {
+                code: code
+                  .replace(/transport\.connect\(createHMRHandler\(handleMessage\)\);?/g, "/* HMR WebSocket disabled */")
+                  .replace(/else throw new SendBeforeConnectError\("send was called before connect"\);?/g, "else return; /* HMR disabled */"),
+                map: null,
+              };
+            }
+          },
+        },
+      ],
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, "dist");
+    app.use(express.static(distPath));
+    app.get("*", (_req, res) => res.sendFile(path.join(distPath, "index.html")));
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Meridian Med server running on port ${PORT} [Primary: ${MODEL_NAME}]`);
+  });
+}
+
+startServer();
