@@ -10,7 +10,6 @@ import {
   GraduationCap,
   Headphones,
   Hospital,
-  Images,
   Layers,
   Menu,
   Moon,
@@ -85,7 +84,6 @@ const AudioBriefingStudio = lazy(() => import("./components/AudioBriefingStudio"
 const OsceSimulatorView = lazy(() => import("./components/OsceSimulatorView").then((m) => ({ default: m.OsceSimulatorView })));
 const ClinicalDiagnosticsLab = lazy(() => import("./components/ClinicalDiagnosticsLab").then((m) => ({ default: m.ClinicalDiagnosticsLab })));
 const ResourcesVaultView = lazy(() => import("./components/ResourcesVaultView").then((m) => ({ default: m.ResourcesVaultView })));
-const MediaOrganizerView = lazy(() => import("./components/MediaOrganizerView").then((m) => ({ default: m.MediaOrganizerView })));
 const ProfileCustomizerModal = lazy(() => import("./components/ProfileCustomizerModal").then((m) => ({ default: m.ProfileCustomizerModal })));
 const ClinicalToolkitModal = lazy(() => import("./components/ClinicalToolkitModal").then((m) => ({ default: m.ClinicalToolkitModal })));
 const WardLogView = lazy(() => import("./components/WardLogView").then((m) => ({ default: m.WardLogView })));
@@ -180,7 +178,6 @@ const V6_NEW_VIEWS: WorkspaceView[] = [
   "osce_sim",
   "diagnostics_lab",
   "ward_log",
-  "media_organizer",
 ];
 
 function mergeMissingViewsOnce(
@@ -1313,12 +1310,6 @@ export default function App() {
         shortLabel: "WardLog",
         icon: Hospital,
       },
-      media_organizer: {
-        id: "media_organizer",
-        label: "Media Organizer",
-        shortLabel: "Media",
-        icon: Images,
-      },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
   }, [
@@ -1823,9 +1814,6 @@ export default function App() {
             />
           )}
 
-          {activeView === "media_organizer" && (
-            <MediaOrganizerView profile={profile} />
-          )}
           </Suspense>
         </main>
       </div>
