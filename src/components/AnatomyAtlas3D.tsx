@@ -106,6 +106,7 @@ interface AnatomyAtlas3DProps {
   cases?: ClinicalCase[];
   courseUploads?: CourseUpload[];
   tailorContext?: TailoredLabContext | null;
+  initialStructureJump?: { structureId: string; timestamp: number } | null;
   profile?: UserProfile;
   onAskStudyBuddy: (
     structureName: string,
@@ -335,6 +336,54 @@ const DANGER_ZONE_BANK: OsceStation[] = [
     explanation:
       "Carcinoma infiltration and desmoplastic contraction of the fibrous suspensory ligaments of Cooper (which run from deep pectoral fascia to dermis) pulls the skin inward causing skin dimpling.",
   },
+  {
+    id: "dz_pudendal_block",
+    structureId: "female_external_genitalia",
+    topic: "Pudendal Nerve Block & Ischial Spine",
+    prompt:
+      "During obstetric delivery requiring perineal anesthesia for an episiotomy repair, the clinician palpates a sharp bony landmark vaginally to infiltrate local anesthetic around the pudendal nerve (S2–S4). Which landmark guides the injection?",
+    options: [
+      "Ischial spine (where pudendal nerve hooks around sacrospinous ligament)",
+      "Pubic tubercle",
+      "Iliopectineal eminence",
+      "Sacral promontory",
+    ],
+    correctIndex: 0,
+    explanation:
+      "The pudendal nerve exits the greater sciatic foramen, hooks around the ischial spine / sacrospinous ligament, and enters Alcock's pudendal canal to innervate the perineum and external genitalia.",
+  },
+  {
+    id: "dz_bartholin_cyst",
+    structureId: "female_external_genitalia",
+    topic: "Bartholin (Greater Vestibular) Gland Cyst",
+    prompt:
+      "A 29-year-old female presents with a tender, fluctuant swelling at the 5 o'clock position posterolateral to the lower vaginal introitus. Obstruction of which anatomical structure produces this presentation?",
+    options: [
+      "Greater vestibular (Bartholin's) gland duct",
+      "Skene's paraurethral gland",
+      "Vestibular bulb hematoma",
+      "Canal of Nuck (round ligament cyst)",
+    ],
+    correctIndex: 0,
+    explanation:
+      "Bartholin's (greater vestibular) glands lie posterolateral to the vaginal orifice at the 4–5 and 7–8 o'clock positions, deep to the posterior vestibular bulbs.",
+  },
+  {
+    id: "dz_ovarian_torsion",
+    structureId: "female_reproductive",
+    topic: "Suspensory (Infundibulopelvic) Ligament & Ovarian Vessels",
+    prompt:
+      "During laparoscopic salpingo-oophorectomy for ovarian torsion, clamping which peritoneal fold secures the ovarian artery and vein as they cross the pelvic brim?",
+    options: [
+      "Suspensory (infundibulopelvic) ligament of the ovary",
+      "Utero-ovarian (proper ovarian) ligament",
+      "Round ligament of the uterus",
+      "Uterosacral ligament",
+    ],
+    correctIndex: 0,
+    explanation:
+      "The suspensory (infundibulopelvic) ligament conveys the ovarian artery, ovarian vein, and autonomic plexus over the external iliac vessels into the ovary; the round ligament carries only Sampson's artery.",
+  },
 ];
 
 const RELATIONS_DRILL_BANK: OsceStation[] = [
@@ -385,6 +434,22 @@ const RELATIONS_DRILL_BANK: OsceStation[] = [
     correctIndex: 0,
     explanation:
       "Use 'TAN' lateral to medial: Tendon of biceps brachii, brachial Artery, median Nerve (while the radial nerve lies laterally under brachioradialis).",
+  },
+  {
+    id: "rel_female_vestibule",
+    structureId: "female_external_genitalia",
+    topic: "Female Vulvar Vestibule (Anterior-to-Posterior)",
+    prompt:
+      "Inspecting the female vulvar vestibule between the labia minora in lithotomy position, what is the correct ANTERIOR-to-POSTERIOR midline sequence from the pubic arch toward the coccyx?",
+    options: [
+      "Clitoral Glans -> External Urethral Orifice -> Vaginal Introitus -> Perineal Body -> Anal Canal",
+      "External Urethral Orifice -> Clitoral Glans -> Vaginal Introitus -> Anal Canal",
+      "Clitoral Glans -> Vaginal Introitus -> External Urethral Orifice -> Perineal Body",
+      "Mons Pubis -> Vaginal Introitus -> Clitoral Glans -> Perineal Body",
+    ],
+    correctIndex: 0,
+    explanation:
+      "From anterior (subpubic arch) to posterior: Clitoral glans beneath the prepuce -> External urethral meatus -> Vaginal orifice (introitus) -> Perineal body -> External anal sphincter.",
   },
 ];
 
@@ -576,6 +641,8 @@ function getCameraCoords(p: CameraPreset): {
       return { pos: [-0.22, 0.94, 1.85], look: [0, 0.9, 0.0] };
     case "pelvis":
       return { pos: [0.28, 0.36, 1.42], look: [0, 0.3, -0.02] };
+    case "perineum":
+      return { pos: [0.06, -0.34, 0.88], look: [0, 0.25, 0.02] };
     case "upper_limb":
       return { pos: [-0.72, 1.05, 1.75], look: [-0.36, 1.0, 0.02] };
     case "lower_limb":
@@ -714,7 +781,12 @@ function findCrossLinkedStructures(
   const candidates = Object.values(STRUCTURE_CATALOG).filter((other) => {
     if (other.id === current.id) return false;
     if (sex === "female" && other.id === "male_reproductive") return false;
-    if (sex === "male" && (other.id === "female_reproductive" || other.id === "mammary_glands")) {
+    if (
+      sex === "male" &&
+      (other.id === "female_reproductive" ||
+        other.id === "female_external_genitalia" ||
+        other.id === "mammary_glands")
+    ) {
       return false;
     }
     const tokens = [
@@ -738,6 +810,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   cases = [],
   courseUploads = [],
   tailorContext = null,
+  initialStructureJump = null,
   profile,
   onAskStudyBuddy,
   onLogWeakSpot,
@@ -965,7 +1038,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       if (biologicalSex === "female") {
         if (
           entry.structureId === "male_reproductive" ||
-          /\b(testis|testes|prostate|penis|glans penis|corpus cavernosum|corpus spongiosum|scrotum|epididym|ductus deferens|seminal|male urethra)\b/.test(
+          /\b(testis|testes|testicular|pampiniform|prostate|penis|glans penis|corpus cavernosum|corpus spongiosum|scrotum|epididym|ductus deferens|seminal|male urethra|bulbospongios)\b/.test(
             n
           )
         ) {
@@ -974,8 +1047,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       } else {
         if (
           entry.structureId === "female_reproductive" ||
+          entry.structureId === "female_external_genitalia" ||
           entry.structureId === "mammary_glands" ||
-          /\b(uterus|uterine|ovary|ovaries|fallopian|infundibulum|fimbriae|cervix|vagina|clitor|vestibular|broad ligament|round ligament of uterus|uterosacral|female urethra|mammary|breast|areola|nipple)\b/.test(
+          /\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|infundibulum|fimbriae|cervix|vagina|vaginal|clitor|prepuce|vestibular|bartholin|introitus|labia|labium|mons pubis|perineal body|broad ligament|round ligament of uterus|uterosacral|suspensory ligament|female urethra|mammary|breast|areola|nipple)\b/.test(
             n
           )
         ) {
@@ -992,7 +1066,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       if (biologicalSex === "female" && s.id === "male_reproductive") return false;
       if (
         biologicalSex === "male" &&
-        (s.id === "female_reproductive" || s.id === "mammary_glands")
+        (s.id === "female_reproductive" ||
+          s.id === "female_external_genitalia" ||
+          s.id === "mammary_glands")
       ) {
         return false;
       }
@@ -1025,7 +1101,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
   const visiblePinStructures = useMemo(() => {
     if (osceMode || !showPins) return [];
-    const allItems = Object.values(STRUCTURE_CATALOG);
+    const allItems = Object.values(STRUCTURE_CATALOG).filter((s) => {
+      if (biologicalSex === "female" && s.id === "male_reproductive") return false;
+      if (
+        biologicalSex === "male" &&
+        (s.id === "female_reproductive" ||
+          s.id === "female_external_genitalia" ||
+          s.id === "mammary_glands")
+      ) {
+        return false;
+      }
+      return true;
+    });
     if (loHighlightedIds.length > 0) {
       return allItems.filter(
         (s) => loHighlightedIds.includes(s.id) || s.id === selectedStructure?.id
@@ -1064,6 +1151,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     );
   }, [
     osceMode,
+    showPins,
+    biologicalSex,
     loHighlightedIds,
     filterMode,
     activeRegion,
@@ -1633,6 +1722,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     } else if (
       nextSex === "male" &&
       (selectedStructure?.id === "female_reproductive" ||
+        selectedStructure?.id === "female_external_genitalia" ||
         selectedStructure?.id === "mammary_glands")
     ) {
       setSelectedStructure(
@@ -1645,10 +1735,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       const m = selectedMeshName.toLowerCase();
       const mismatchFemale =
         nextSex === "female" &&
-        /\b(testis|prostate|penis|epididym|seminal|ductus deferens|male urethra)\b/.test(m);
+        /\b(testis|testicular|pampiniform|prostate|penis|epididym|seminal|ductus deferens|male urethra|bulbospongios)\b/.test(m);
       const mismatchMale =
         nextSex === "male" &&
-        /\b(uterus|ovary|fallopian|cervix|vagina|clitor|vestibular|female urethra|mammary|areola)\b/.test(m);
+        /\b(uterus|uterine|ovary|ovarian|fallopian|cervix|vagina|vaginal|clitor|prepuce|vestibular|bartholin|introitus|labia|labium|mons pubis|perineal body|suspensory ligament|female urethra|mammary|areola)\b/.test(m);
       if (mismatchFemale || mismatchMale) {
         setSelectedMeshName(null);
       }
@@ -2271,6 +2361,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tailorContext?.timestamp]);
 
+  useEffect(() => {
+    if (!initialStructureJump?.structureId) return;
+    const struct = STRUCTURE_CATALOG[initialStructureJump.structureId];
+    if (!struct) return;
+    setFilterMode("systems");
+    handleSelectStructure(struct);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialStructureJump?.timestamp]);
+
   // Main Three.js Scene Setup
   useEffect(() => {
     const container = mountRef.current;
@@ -2563,13 +2662,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         currentDisposables.push(...synthSkin.disposables);
       }
 
+      const activeToneHex =
+        SKIN_TONE_PRESETS.find((t) => t.id === skinToneIdRef.current)?.hex ||
+        SKIN_TONE_PRESETS[1].hex;
+
       if (
         !currentFemalePelvisGroup ||
         currentFemalePelvisGroup.children.length === 0
       ) {
         const femaleSupp = buildFemaleReproductiveSupplement(
           loaded.landmarks,
-          isSoftwareGl
+          isSoftwareGl,
+          activeToneHex
         );
         if (!currentFemalePelvisGroup) {
           currentFemalePelvisGroup = new THREE.Group();
@@ -3083,11 +3187,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             const nl = child.name.toLowerCase();
             if (sex === "female" && (
               nl.includes("testis") ||
+              nl.includes("testicular") ||
+              nl.includes("pampiniform") ||
               nl.includes("prostate") ||
               nl.includes("penis") ||
               nl.includes("glans") ||
               nl.includes("cavernosum") ||
               nl.includes("spongiosum") ||
+              nl.includes("bulbospongios") ||
               nl.includes("scrotum") ||
               nl.includes("scrotal") ||
               nl.includes("vas deferens") ||
@@ -3110,10 +3217,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               nl.includes("cervix") ||
               nl.includes("vagina") ||
               nl.includes("clitor") ||
+              nl.includes("prepuce") ||
               nl.includes("vulva") ||
               nl.includes("vestibular") ||
+              nl.includes("bartholin") ||
+              nl.includes("introitus") ||
+              nl.includes("labia") ||
+              nl.includes("labium") ||
+              nl.includes("mons pubis") ||
+              nl.includes("perineal body") ||
               nl.includes("broad ligament") ||
               nl.includes("round ligament of uterus") ||
+              nl.includes("suspensory ligament of ovary") ||
               nl.includes("uterosacral") ||
               nl.includes("female urethra") ||
               nl.includes("mammary") ||
@@ -3245,6 +3360,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               if (physMat.sheenColor) {
                 physMat.sheenColor.set(activeSkinPreset.sheenHex);
                 physMat.sheen = isTranslucentSkin ? 0.08 : 0.24;
+              }
+            } else if (child.userData.skinToneSync) {
+              if (mat.color) {
+                mat.color.set(activeSkinPreset.hex);
+              }
+              const physMat = mat as THREE.MeshPhysicalMaterial;
+              if (physMat.sheenColor) {
+                physMat.sheenColor.set(activeSkinPreset.sheenHex);
               }
             }
 
@@ -4349,10 +4472,24 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => isolateSystem(selectedStructure.system)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DDE3EE] dark:border-[#323642] text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC] hover:border-[#2563EB]"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DDE3EE] dark:border-[#323642] text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC] hover:border-[#2563EB] whitespace-nowrap shrink-0"
                     >
                       Solo {selectedStructure.systemLabel.split(" ")[0]}
                     </button>
+                    {selectedStructure.system === "renal" && (
+                      <button
+                        type="button"
+                        onClick={() => setXrayFrame((v) => !v)}
+                        title="Toggle translucent Z-Anatomy bony pelvis frame behind pelvic organs"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                          xrayFrame
+                            ? "border-[#93B8FA] bg-[#EFF5FF] text-[#2563EB] dark:bg-[#222D42] dark:border-[#395589] dark:text-[#7BA8FA]"
+                            : "border-[#DDE3EE] dark:border-[#323642] text-[#4A505B] dark:text-[#B8BFCC] hover:border-[#2563EB]"
+                        }`}
+                      >
+                        + Bony Pelvis
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -5307,13 +5444,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     { id: "anterior", label: "Front" },
                     { id: "lateral", label: "Side" },
                     { id: "posterior", label: "Back" },
+                    { id: "pelvis", label: "Pelvis" },
+                    { id: "perineum", label: "Perineum" },
                   ] as const
                 ).map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     onClick={() => applyCameraPreset(v.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 ${
                       preset === v.id
                         ? "bg-[#2563EB] text-white"
                         : "bg-[#F1F5FA] dark:bg-[#232730] text-[#4A505B] dark:text-[#B8BFCC]"

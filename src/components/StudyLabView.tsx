@@ -29,6 +29,10 @@ import {
   Send,
   Loader2,
   BookOpen,
+  History,
+  BookmarkCheck,
+  Target,
+  Zap,
 } from "lucide-react";
 import type {
   ExamTrack,
@@ -39,11 +43,25 @@ import type {
   TeachBackResult,
   SocraticMessage,
   MnemonicItem,
+  SavedMnemonicSet,
   StudyStats,
   AskLaterItem,
+  TurboStudyPack,
+  SmartStudySet,
 } from "../types";
 import { FileDropzone } from "./FileDropzone";
 import { extractAnyFile } from "../utils/fileVault";
+import { TurboPackTab } from "./TurboPackTab";
+import { SmartStudyTab } from "./SmartStudyTab";
+
+export type StudyLabTab =
+  | "quiz"
+  | "turbo_pack"
+  | "smart_study"
+  | "teach_back"
+  | "socratic"
+  | "mnemonic"
+  | "focus_stats";
 
 interface StudyLabViewProps {
   profile: UserProfile;
@@ -58,9 +76,66 @@ interface StudyLabViewProps {
   studyStats: StudyStats;
   onUpdateStudyStats: (updater: (prev: StudyStats) => StudyStats) => void;
   onQueueAskLater?: (item: Omit<AskLaterItem, "id" | "queuedAt" | "status">) => void;
+
+  initialTab?: StudyLabTab;
+  teachBackHistory?: TeachBackResult[];
+  onSaveTeachBack?: (result: TeachBackResult) => void;
+  onDeleteTeachBack?: (id: string) => void;
+  savedMnemonics?: SavedMnemonicSet[];
+  onSaveMnemonicSet?: (set: SavedMnemonicSet) => void;
+  onDeleteMnemonicSet?: (id: string) => void;
+  turboPacks?: TurboStudyPack[];
+  onSaveTurboPack?: (pack: TurboStudyPack) => void;
+  onDeleteTurboPack?: (id: string) => void;
+  smartStudySets?: SmartStudySet[];
+  onSaveSmartStudySet?: (setItem: SmartStudySet) => void;
+  onDeleteSmartStudySet?: (id: string) => void;
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
+  ) => void;
 }
 
-type StudyLabTab = "quiz" | "teach_back" | "socratic" | "mnemonic" | "focus_stats";
+function getLocalDateStr(d = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function computeUpdatedStreak(prev: StudyStats): {
+  currentStreakDays: number;
+  bestStreakDays: number;
+  lastStudyDate: string;
+} {
+  const today = getLocalDateStr(new Date());
+  if (prev.lastStudyDate === today) {
+    const cur = Math.max(1, prev.currentStreakDays || 1);
+    return {
+      currentStreakDays: cur,
+      bestStreakDays: Math.max(cur, prev.bestStreakDays || 1),
+      lastStudyDate: today,
+    };
+  }
+  const yest = new Date();
+  yest.setDate(yest.getDate() - 1);
+  const yesterday = getLocalDateStr(yest);
+  const nextStreak = prev.lastStudyDate === yesterday ? (prev.currentStreakDays || 0) + 1 : 1;
+  return {
+    currentStreakDays: nextStreak,
+    bestStreakDays: Math.max(nextStreak, prev.bestStreakDays || 1),
+    lastStudyDate: today,
+  };
+}
+
+const STARTER_TOPICS = [
+  "DKA vs HHS Pathophysiology",
+  "Pre-eclampsia & Eclampsia",
+  "Renin-Angiotensin-Aldosterone System",
+  "Pudendal Nerve & Perineum",
+  "Acute Coronary Syndrome",
+];
 
 // High-yield pre-seeded sample quizzes for offline immediate readiness
 const SEED_OFFLINE_QUIZ: SavedQuiz = {
@@ -149,8 +224,27 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   studyStats,
   onUpdateStudyStats,
   onQueueAskLater,
+  initialTab,
+  teachBackHistory = [],
+  onSaveTeachBack,
+  onDeleteTeachBack,
+  savedMnemonics = [],
+  onSaveMnemonicSet,
+  onDeleteMnemonicSet,
+  turboPacks = [],
+  onSaveTurboPack,
+  onDeleteTurboPack,
+  smartStudySets = [],
+  onSaveSmartStudySet,
+  onDeleteSmartStudySet,
+  onSaveCardsToRecall,
 }) => {
-  const [activeTab, setActiveTab] = useState<StudyLabTab>("quiz");
+  const [activeTab, setActiveTab] = useState<StudyLabTab>(initialTab || "quiz");
+  const [requestedSmartSet, setRequestedSmartSet] = useState<SmartStudySet | null>(null);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   // ============================================================================
   // QUIZ LAB STATE
@@ -161,6 +255,12 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   const [quizDifficulty, setQuizDifficulty] = useState<"standard" | "exam_crunch" | "expert">("standard");
   const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
   const [quizGenError, setQuizGenError] = useState<string | null>(null);
+  const [convertedCardsNotice, setConvertedCardsNotice] = useState<string | null>(null);
+
+  const allAvailableQuizzes = useMemo(
+    () => (quizzes.length > 0 ? quizzes : [SEED_OFFLINE_QUIZ]),
+    [quizzes]
+  );
 
   // Active Quiz Playing State
   const [activeQuiz, setActiveQuiz] = useState<SavedQuiz>(() => quizzes[0] || SEED_OFFLINE_QUIZ);
@@ -169,14 +269,42 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   const [showExplanation, setShowExplanation] = useState<Record<string, boolean>>({});
   const [quizFinished, setQuizFinished] = useState(false);
 
+  // Keep activeQuiz synchronized when quizzes arrive from cloud sync or Ask-Later queue
+  useEffect(() => {
+    if (quizzes.length === 0) return;
+    if (activeQuiz.id === SEED_OFFLINE_QUIZ.id && Object.keys(selectedAnswers).length === 0) {
+      setActiveQuiz(quizzes[0]);
+      return;
+    }
+    const updated = quizzes.find((q) => q.id === activeQuiz.id);
+    if (updated && updated !== activeQuiz && Object.keys(selectedAnswers).length === 0) {
+      setActiveQuiz(updated);
+    }
+  }, [quizzes, activeQuiz, selectedAnswers]);
+
+  const handleSelectSavedQuiz = (quiz: SavedQuiz) => {
+    setActiveQuiz(quiz);
+    setCurrentQuestionIndex(0);
+    setSelectedAnswers({});
+    setShowExplanation({});
+    setQuizFinished(false);
+    setConvertedCardsNotice(null);
+  };
+
   // ============================================================================
   // TEACH-BACK STATE
   // ============================================================================
   const [tbTopic, setTbTopic] = useState("");
   const [tbExplanation, setTbExplanation] = useState("");
   const [isEvaluatingTb, setIsEvaluatingTb] = useState(false);
-  const [tbResult, setTbResult] = useState<TeachBackResult | null>(null);
+  const [tbResult, setTbResult] = useState<TeachBackResult | null>(() => teachBackHistory[0] || null);
   const [tbError, setTbError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!tbResult && teachBackHistory.length > 0) {
+      setTbResult(teachBackHistory[0]);
+    }
+  }, [teachBackHistory, tbResult]);
 
   // ============================================================================
   // SOCRATIC TUTOR STATE
@@ -187,7 +315,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     {
       id: "soc-welcome",
       role: "tutor",
-      text: "Greetings, Doctor. Let's strengthen your clinical reasoning. Tell me what clinical syndrome or pathophysiology case you would like to tackle, or select a high-yield scenario below.",
+      text: "Greetings, Doctor. Let's strengthen your clinical reasoning. Tell me what clinical syndrome or pathophysiology case you would like to tackle, or pick a high-yield topic above.",
       timestamp: Date.now(),
     },
   ]);
@@ -200,8 +328,17 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   const [mnemonicTopic, setMnemonicTopic] = useState("");
   const [mnemonicNotes, setMnemonicNotes] = useState("");
   const [isGeneratingMnemonic, setIsGeneratingMnemonic] = useState(false);
-  const [mnemonicsList, setMnemonicsList] = useState<MnemonicItem[]>([]);
+  const [mnemonicsList, setMnemonicsList] = useState<MnemonicItem[]>(
+    () => savedMnemonics[0]?.items || []
+  );
   const [mnemonicError, setMnemonicError] = useState<string | null>(null);
+  const [mnemonicFlashcardNotice, setMnemonicFlashcardNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mnemonicsList.length === 0 && savedMnemonics.length > 0) {
+      setMnemonicsList(savedMnemonics[0].items);
+    }
+  }, [savedMnemonics, mnemonicsList.length]);
 
   // ============================================================================
   // FOCUS & POMODORO TIMER STATE
@@ -241,9 +378,9 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
             clearInterval(timerIntervalRef.current!);
             setIsTimerRunning(false);
             playChime();
-            // Record completed pomodoro in stats
+            // Record completed pomodoro and update daily streak
             if (timerMode === "focus") {
-              const today = new Date().toISOString().slice(0, 10);
+              const today = getLocalDateStr(new Date());
               onUpdateStudyStats((prevStats) => {
                 const currentDay = prevStats.dailyHistory[today] || {
                   date: today,
@@ -251,8 +388,10 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                   questionsAnswered: 0,
                   pomodorosCompleted: 0,
                 };
+                const streak = computeUpdatedStreak(prevStats);
                 return {
                   ...prevStats,
+                  ...streak,
                   totalPomodoros: prevStats.totalPomodoros + 1,
                   dailyHistory: {
                     ...prevStats.dailyHistory,
@@ -374,8 +513,8 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     }
 
 
-    // Update study questions stats
-    const today = new Date().toISOString().slice(0, 10);
+    // Update study questions stats and daily streak
+    const today = getLocalDateStr(new Date());
     onUpdateStudyStats((prev) => {
       const current = prev.dailyHistory[today] || {
         date: today,
@@ -383,8 +522,10 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         questionsAnswered: 0,
         pomodorosCompleted: 0,
       };
+      const streak = computeUpdatedStreak(prev);
       return {
         ...prev,
+        ...streak,
         dailyHistory: {
           ...prev.dailyHistory,
           [today]: {
@@ -402,13 +543,17 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
       activeQuiz.questions.forEach((q) => {
         if (nextAnswers[q.id] === q.correctIndex) earned++;
       });
+      const updatedBest =
+        !activeQuiz.bestScore || earned >= activeQuiz.bestScore.earned
+          ? {
+              earned,
+              total: activeQuiz.questions.length,
+              attemptedAt: Date.now(),
+            }
+          : activeQuiz.bestScore;
       onSaveQuiz({
         ...activeQuiz,
-        bestScore: {
-          earned,
-          total: activeQuiz.questions.length,
-          attemptedAt: Date.now(),
-        },
+        bestScore: updatedBest,
       });
     }
   };
@@ -419,6 +564,46 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     const shuffled = [...activeQuiz.questions].sort(() => Math.random() - 0.5);
     setActiveQuiz({ ...activeQuiz, questions: shuffled });
     setCurrentQuestionIndex(0);
+  };
+
+  const handleRetakeMissedQuestions = () => {
+    const missed = activeQuiz.questions.filter(
+      (q) => selectedAnswers[q.id] !== undefined && selectedAnswers[q.id] !== q.correctIndex
+    );
+    if (missed.length === 0) return;
+    setActiveQuiz({
+      ...activeQuiz,
+      id: `${activeQuiz.id}-missed`,
+      title: `${activeQuiz.title} (Missed Only)`,
+      questions: missed,
+    });
+    setSelectedAnswers({});
+    setShowExplanation({});
+    setCurrentQuestionIndex(0);
+    setQuizFinished(false);
+    setConvertedCardsNotice(null);
+  };
+
+  const handleConvertMissedToFlashcards = () => {
+    if (!onSaveCardsToRecall) return;
+    const missed = activeQuiz.questions.filter(
+      (q) => selectedAnswers[q.id] !== undefined && selectedAnswers[q.id] !== q.correctIndex
+    );
+    const targetQs = missed.length > 0 ? missed : activeQuiz.questions;
+    const cards = targetQs.map((q) => ({
+      front: q.stem,
+      back: `${q.options[q.correctIndex] || ""}\n\n${q.explanation}`,
+      clinicalPearl: q.clinicalPearl || q.topicTag,
+      highYieldTag: q.topicTag || activeQuiz.topic,
+    }));
+    onSaveCardsToRecall(
+      `${activeQuiz.topic} — Missed Recall`,
+      activeQuiz.topic,
+      cards
+    );
+    setConvertedCardsNotice(
+      `Saved ${cards.length} ${missed.length > 0 ? "missed" : "quiz"} card${cards.length === 1 ? "" : "s"} to Active Recall.`
+    );
   };
 
   // ============================================================================
@@ -435,7 +620,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         payload: { topic: tbTopic, explanation: tbExplanation, track },
       });
       setIsEvaluatingTb(false);
-      setTbError("You are offline. Your teach-back submission is queued and will be evaluated once online.");
+      setTbError("You are offline. Your teach-back submission is queued and will be evaluated automatically once online.");
       return;
     }
 
@@ -451,10 +636,14 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Evaluation failed.");
-      setTbResult({
+      const evaluated: TeachBackResult = {
         ...data,
+        id: `tb-${Date.now()}`,
+        topic: data.topic || tbTopic.trim(),
         assessedAt: Date.now(),
-      });
+      };
+      setTbResult(evaluated);
+      onSaveTeachBack?.(evaluated);
     } catch (err: any) {
       setTbError(err.message || "Failed to evaluate teach-back.");
     } finally {
@@ -467,6 +656,10 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   // ============================================================================
   const handleSendSocraticMessage = async () => {
     if (!socraticInput.trim() || isSocraticThinking) return;
+    if (!navigator.onLine) {
+      setSocraticError("You are offline. Live Socratic dialogue requires a connection — use Quiz Lab, Saved Teach-Backs, or Mnemonics offline.");
+      return;
+    }
     const userMsg: SocraticMessage = {
       id: `soc-u-${Date.now()}`,
       role: "student",
@@ -516,6 +709,17 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     if (!mnemonicTopic.trim() && !mnemonicNotes.trim()) return;
     setIsGeneratingMnemonic(true);
     setMnemonicError(null);
+    setMnemonicFlashcardNotice(null);
+
+    if (!navigator.onLine && onQueueAskLater) {
+      onQueueAskLater({
+        type: "mnemonic",
+        payload: { topic: mnemonicTopic, keyPoints: mnemonicNotes },
+      });
+      setIsGeneratingMnemonic(false);
+      setMnemonicError("You are offline. This mnemonic request was added to your Ask-Later Queue and will build automatically when reconnected.");
+      return;
+    }
 
     try {
       const resp = await fetch("/api/ai/mnemonic-maker", {
@@ -528,17 +732,38 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || "Mnemonic generation failed.");
-      setMnemonicsList(
-        data.mnemonics.map((m: any, idx: number) => ({
-          ...m,
-          id: `mn-${Date.now()}-${idx}`,
-        }))
-      );
+      const items: MnemonicItem[] = (data.mnemonics || []).map((m: any, idx: number) => ({
+        ...m,
+        id: `mn-${Date.now()}-${idx}`,
+      }));
+      setMnemonicsList(items);
+      if (items.length > 0) {
+        onSaveMnemonicSet?.({
+          id: `mnset-${Date.now()}`,
+          topic: data.topic || mnemonicTopic || "High-Yield Mnemonic",
+          createdAt: Date.now(),
+          items,
+        });
+      }
     } catch (err: any) {
       setMnemonicError(err.message || "Failed to generate mnemonics.");
     } finally {
       setIsGeneratingMnemonic(false);
     }
+  };
+
+  const handleSaveMnemonicsToFlashcards = (topicLabel: string, items: MnemonicItem[]) => {
+    if (!onSaveCardsToRecall || items.length === 0) return;
+    const cards = items.map((m) => ({
+      front: `${topicLabel}: ${m.title} (${m.mnemonic})`,
+      back:
+        m.breakdown.map((b) => `${b.letterOrSymbol} — ${b.meaning}`).join("\n") +
+        (m.storyOrAnchor ? `\n\nAnchor: ${m.storyOrAnchor}` : ""),
+      clinicalPearl: m.memoryTrick || m.storyOrAnchor,
+      highYieldTag: topicLabel,
+    }));
+    onSaveCardsToRecall(`${topicLabel} Mnemonics`, "Mnemonics", cards);
+    setMnemonicFlashcardNotice(`Saved ${cards.length} mnemonic cards to Active Recall.`);
   };
 
   // 7-day stats data calculation
@@ -547,7 +772,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().slice(0, 10);
+      const dateStr = getLocalDateStr(d);
       const label = d.toLocaleDateString(undefined, { weekday: "short" });
       const record = studyStats.dailyHistory[dateStr];
       days.push({
@@ -560,6 +785,25 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     return days;
   }, [studyStats]);
 
+  const activeWeakSpots = useMemo(
+    () => weakSpots.filter((w) => !w.resolved).sort((a, b) => b.missCount - a.missCount),
+    [weakSpots]
+  );
+
+  const quizScoreStats = useMemo(() => {
+    const total = activeQuiz?.questions.length || 0;
+    const answeredCount = Object.keys(selectedAnswers).length;
+    let earned = 0;
+    let missedCount = 0;
+    (activeQuiz?.questions || []).forEach((q) => {
+      if (selectedAnswers[q.id] !== undefined) {
+        if (selectedAnswers[q.id] === q.correctIndex) earned++;
+        else missedCount++;
+      }
+    });
+    return { total, answeredCount, earned, missedCount };
+  }, [activeQuiz, selectedAnswers]);
+
   const maxMinutes = Math.max(...last7DaysData.map((d) => d.minutes), 30);
 
   return (
@@ -571,14 +815,9 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg font-bold tracking-tight">Study Lab & Cognitive Accelerator</h1>
-              <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77] text-[#0B57D0] dark:text-[#C2E7FF]">
-                Active Learning Suite
-              </span>
-            </div>
+            <h1 className="text-lg font-bold tracking-tight">Study Lab & Cognitive Accelerator</h1>
             <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-              Master medical concepts through AI SBA MCQs, memory teach-back testing, Socratic guidance & mnemonics.
+              Turbo Study Packs · Smart Memorize Loops · SBA Quizzes · Teach-Back · Socratic Tutor
             </p>
           </div>
         </div>
@@ -587,6 +826,8 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         <div className="flex items-center gap-1 bg-[#F0F4F9] dark:bg-[#282A2C] p-1 rounded-2xl overflow-x-auto">
           {[
             { id: "quiz", label: "Quiz Lab", icon: HelpCircle },
+            { id: "turbo_pack", label: "Turbo Pack", icon: Zap },
+            { id: "smart_study", label: "Smart Study", icon: Flame },
             { id: "teach_back", label: "Teach-Back", icon: Brain },
             { id: "socratic", label: "Socratic Tutor", icon: MessageSquare },
             { id: "mnemonic", label: "Mnemonic Maker", icon: Key },
@@ -598,7 +839,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as StudyLabTab)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                   active
                     ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
                     : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white"
@@ -744,6 +985,95 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                   <span>{quizGenError}</span>
                 </div>
               )}
+
+              {activeWeakSpots.length > 0 && (
+                <div className="pt-3 border-t border-[#E0E2E5] dark:border-[#333537] flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1.5 min-w-0">
+                    <Target className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span className="truncate">
+                      Weak spots ({activeWeakSpots.length}): {activeWeakSpots.slice(0, 3).map((w) => w.topic).join(" · ")}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const top = activeWeakSpots.slice(0, 4).map((w) => w.topic);
+                      setQuizTopic(`Targeted Review: ${top[0]}`);
+                      setQuizNotes(
+                        activeWeakSpots
+                          .slice(0, 4)
+                          .map((w) => `${w.topic} (${w.missCount}x missed): ${w.detail}`)
+                          .join("\n")
+                      );
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] whitespace-nowrap shrink-0"
+                  >
+                    Fill Weak Spots into Generator
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Saved Quizzes Library (Offline & Synced Across Devices) */}
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <h2 className="text-sm font-bold">Saved Offline Quizzes ({allAvailableQuizzes.length})</h2>
+                </div>
+                <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  Synced via cloud & ready offline
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {allAvailableQuizzes.map((qz) => {
+                  const isCurrent = activeQuiz?.id === qz.id || activeQuiz?.id === `${qz.id}-missed`;
+                  const isSeed = qz.id === SEED_OFFLINE_QUIZ.id;
+                  const bestPct = qz.bestScore
+                    ? Math.round((qz.bestScore.earned / Math.max(1, qz.bestScore.total)) * 100)
+                    : null;
+                  return (
+                    <div
+                      key={qz.id}
+                      className={`p-3 rounded-xl border transition-colors flex items-start justify-between gap-2 ${
+                        isCurrent
+                          ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE]/50 dark:bg-[#004A77]/20"
+                          : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSavedQuiz(qz)}
+                        className="text-left flex-1 min-w-0 space-y-1"
+                      >
+                        <div className="text-xs font-bold truncate text-[#1F1F1F] dark:text-[#E3E3E3]">
+                          {qz.title}
+                        </div>
+                        <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums truncate">
+                          {qz.questions.length} Qs · {qz.difficulty.replace("_", " ")}
+                          {bestPct !== null ? ` · Best ${bestPct}%` : ""}
+                        </div>
+                      </button>
+                      {!isSeed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteQuiz(qz.id);
+                            if (activeQuiz?.id === qz.id) {
+                              const next = allAvailableQuizzes.find((item) => item.id !== qz.id) || SEED_OFFLINE_QUIZ;
+                              handleSelectSavedQuiz(next);
+                            }
+                          }}
+                          title="Delete saved quiz"
+                          className="p-1 rounded-lg text-[#5F6368] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Quiz Player / Review */}
@@ -787,6 +1117,67 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Completion Summary Card */}
+                {quizFinished && (
+                  <div className="rounded-2xl border border-[#A8C7FA] dark:border-[#004A77] bg-[#E8F0FE]/60 dark:bg-[#004A77]/25 p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#0B57D0] text-white flex items-center justify-center shrink-0">
+                          <Award className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold text-[#041E49] dark:text-[#C2E7FF]">
+                            Quiz Complete ·{" "}
+                            <span className="tabular-nums">
+                              {quizScoreStats.earned}/{quizScoreStats.total} (
+                              {Math.round(
+                                (quizScoreStats.earned / Math.max(1, quizScoreStats.total)) * 100
+                              )}
+                              %)
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                            {quizScoreStats.missedCount === 0
+                              ? "Clean sweep — zero missed items."
+                              : `${quizScoreStats.missedCount} missed question${quizScoreStats.missedCount === 1 ? "" : "s"} logged to Weak Spots.`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {quizScoreStats.missedCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleRetakeMissedQuestions}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Retake Missed ({quizScoreStats.missedCount})
+                          </button>
+                        )}
+                        {onSaveCardsToRecall && (
+                          <button
+                            type="button"
+                            onClick={handleConvertMissedToFlashcards}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            {quizScoreStats.missedCount > 0
+                              ? "Make Flashcards from Missed"
+                              : "Save Quiz as Flashcards"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {convertedCardsNotice && (
+                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{convertedCardsNotice}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Question Stem */}
                 {(() => {
@@ -951,6 +1342,22 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
               </div>
 
               <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6] mr-1">
+                    High-yield starters:
+                  </span>
+                  {STARTER_TOPICS.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTbTopic(t)}
+                      className="px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[11px] font-medium whitespace-nowrap shrink-0"
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
                     Topic to Explain
@@ -1090,9 +1497,78 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                     <span>Senior Examiner Feedback:</span>
                   </div>
                   <p className="leading-relaxed">{tbResult.examinerFeedback}</p>
-                  <div className="pt-2 border-t border-[#DDE3EA] dark:border-[#3C4043] font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
-                    Recommended Follow-up: {tbResult.nextAction}
+                  <div className="pt-2 border-t border-[#DDE3EA] dark:border-[#3C4043] flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      Recommended Follow-up: {tbResult.nextAction}
+                    </span>
+                    {tbResult.missingGaps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onLogWeakSpot(
+                            tbResult.topic,
+                            "quiz",
+                            `Teach-Back (${tbResult.score}/100): ${tbResult.missingGaps.slice(0, 2).join("; ")}`
+                          )
+                        }
+                        className="px-3 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#3C4043] bg-white dark:bg-[#1E1F20] text-xs font-semibold hover:bg-[#F8FAFD] dark:hover:bg-[#333537] whitespace-nowrap shrink-0"
+                      >
+                        Log Gaps to Weak Spots
+                      </button>
+                    )}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Saved Teach-Back History (Synced & Offline Accessible) */}
+            {teachBackHistory.length > 0 && (
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    Past Teach-Back Evaluations ({teachBackHistory.length})
+                  </h3>
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    Saved offline & synced across devices
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {teachBackHistory.map((item, idx) => {
+                    const itemId = item.id || `tb-${item.assessedAt}-${idx}`;
+                    const isSelected = tbResult?.assessedAt === item.assessedAt && tbResult?.topic === item.topic;
+                    return (
+                      <div
+                        key={itemId}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                          isSelected
+                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE]/50 dark:bg-[#004A77]/20"
+                            : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B]"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setTbResult(item)}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="text-xs font-bold truncate">{item.topic}</div>
+                          <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                            Score {item.score}/100 · {new Date(item.assessedAt).toLocaleDateString()}
+                          </div>
+                        </button>
+                        {onDeleteTeachBack && item.id && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTeachBack(item.id!)}
+                            className="p-1 rounded-lg text-[#5F6368] hover:text-rose-600 shrink-0"
+                            title="Delete evaluation"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1105,40 +1581,70 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         {activeTab === "socratic" && (
           <div className="max-w-4xl mx-auto flex flex-col h-[650px] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] shadow-sm overflow-hidden">
             {/* Socratic Top Bar */}
-            <div className="p-4 border-b border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
-                  Socratic Registrar Dialogue
-                </h3>
-                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                  The attending will never simply give you the answer. They ask one question at a time and provide subtle hints.
-                </p>
+            <div className="p-4 border-b border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    Socratic Registrar Dialogue
+                  </h3>
+                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    The attending will never simply give you the answer. They ask one question at a time and provide subtle hints.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={socraticTopic}
+                    onChange={(e) => setSocraticTopic(e.target.value)}
+                    placeholder="Focus topic / Case..."
+                    className="px-2.5 py-1 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0] w-48"
+                  />
+                  <button
+                    onClick={() => {
+                      setSocraticError(null);
+                      setSocraticMessages([
+                        {
+                          id: `soc-reset-${Date.now()}`,
+                          role: "tutor",
+                          text: `Let's discuss ${socraticTopic || "clinical pathophysiology"}. What initial symptom or vital sign disturbance catches your clinical eye first?`,
+                          timestamp: Date.now(),
+                        },
+                      ]);
+                    }}
+                    className="px-3 py-1 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                  >
+                    Start Case
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={socraticTopic}
-                  onChange={(e) => setSocraticTopic(e.target.value)}
-                  placeholder="Focus topic / Case..."
-                  className="px-2.5 py-1 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0] w-48"
-                />
-                <button
-                  onClick={() => {
-                    setSocraticMessages([
-                      {
-                        id: `soc-reset-${Date.now()}`,
-                        role: "tutor",
-                        text: `Let's discuss ${socraticTopic || "clinical pathophysiology"}. What initial symptom or vital sign disturbance catches your clinical eye first?`,
-                        timestamp: Date.now(),
-                      },
-                    ]);
-                  }}
-                  className="px-3 py-1 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
-                >
-                  Start Case
-                </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6] mr-1">
+                  Quick cases:
+                </span>
+                {STARTER_TOPICS.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setSocraticTopic(t);
+                      setSocraticError(null);
+                      setSocraticMessages([
+                        {
+                          id: `soc-reset-${Date.now()}`,
+                          role: "tutor",
+                          text: `Let's examine ${t}. What initial clinical feature, risk factor, or physiological mechanism do you check first?`,
+                          timestamp: Date.now(),
+                        },
+                      ]);
+                    }}
+                    className="px-2 py-0.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[11px] whitespace-nowrap shrink-0"
+                  >
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1184,6 +1690,13 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                 <div className="flex items-center gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6] p-2">
                   <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0] dark:text-[#A8C7FA]" />
                   <span>The Registrar is evaluating your response...</span>
+                </div>
+              )}
+
+              {socraticError && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{socraticError}</span>
                 </div>
               )}
             </div>
@@ -1272,45 +1785,129 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                   )}
                 </button>
               </div>
+
+              {mnemonicError && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{mnemonicError}</span>
+                </div>
+              )}
             </div>
 
             {/* Mnemonics Result Grid */}
             {mnemonicsList.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {mnemonicsList.map((m) => (
-                  <div
-                    key={m.id}
-                    className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3 flex flex-col justify-between"
-                  >
-                    <div className="space-y-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77] text-[#0B57D0] dark:text-[#A8C7FA]">
-                        {m.type === "acronym" ? "Style 1: Acronym" : m.type === "visual_story" ? "Style 2: Visual Story" : "Style 3: Clinical Anchor"}
-                      </span>
-                      <h4 className="text-sm font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">{m.title}</h4>
-                      <div className="p-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-mono font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
-                        {m.mnemonic}
-                      </div>
-
-                      {/* Letter Breakdown Table */}
-                      <div className="space-y-1 pt-1 text-xs">
-                        {m.breakdown.map((b, bIdx) => (
-                          <div key={bIdx} className="flex items-start gap-2 border-b border-[#F0F4F9] dark:border-[#282A2C] pb-0.5">
-                            <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] w-4">{b.letterOrSymbol}</span>
-                            <span className="text-[#5F6368] dark:text-[#9AA0A6]">{b.meaning}</span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] italic pt-1">
-                        "{m.storyOrAnchor}"
-                      </p>
-                    </div>
-
-                    <div className="pt-2 border-t border-[#E0E2E5] dark:border-[#333537] text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
-                      <strong>Trick: </strong>{m.memoryTrick}
-                    </div>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    Active Mnemonic Set · Saved locally & synced across devices
+                  </span>
+                  {onSaveCardsToRecall && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSaveMnemonicsToFlashcards(
+                          mnemonicTopic || savedMnemonics[0]?.topic || "Medical Mnemonic",
+                          mnemonicsList
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      Save Set to Flashcards
+                    </button>
+                  )}
+                </div>
+                {mnemonicFlashcardNotice && (
+                  <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{mnemonicFlashcardNotice}</span>
                   </div>
-                ))}
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {mnemonicsList.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-2">
+                        <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA] block">
+                          {m.type === "acronym" ? "Style 1 · Acronym" : m.type === "visual_story" ? "Style 2 · Visual Story" : "Style 3 · Clinical Anchor"}
+                        </span>
+                        <h4 className="text-sm font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">{m.title}</h4>
+                        <div className="p-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-mono font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
+                          {m.mnemonic}
+                        </div>
+
+                        {/* Letter Breakdown Table */}
+                        <div className="space-y-1 pt-1 text-xs">
+                          {m.breakdown.map((b, bIdx) => (
+                            <div key={bIdx} className="flex items-start gap-2 border-b border-[#F0F4F9] dark:border-[#282A2C] pb-0.5">
+                              <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] w-4">{b.letterOrSymbol}</span>
+                              <span className="text-[#5F6368] dark:text-[#9AA0A6]">{b.meaning}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] italic pt-1">
+                          &ldquo;{m.storyOrAnchor}&rdquo;
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#E0E2E5] dark:border-[#333537] text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        <strong>Trick: </strong>{m.memoryTrick}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Saved Mnemonics Library */}
+            {savedMnemonics.length > 0 && (
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <History className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    Saved Mnemonic Sets ({savedMnemonics.length})
+                  </h3>
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    Available offline across synced devices
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {savedMnemonics.map((set) => (
+                    <div
+                      key={set.id}
+                      className="p-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex items-center justify-between gap-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMnemonicsList(set.items);
+                          setMnemonicTopic(set.topic);
+                          setMnemonicFlashcardNotice(null);
+                        }}
+                        className="text-left flex-1 min-w-0"
+                      >
+                        <div className="text-xs font-bold truncate">{set.topic}</div>
+                        <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                          {set.items.length} styles · {new Date(set.createdAt).toLocaleDateString()}
+                        </div>
+                      </button>
+                      {onDeleteMnemonicSet && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteMnemonicSet(set.id)}
+                          className="p-1 rounded-lg text-[#5F6368] hover:text-rose-600 shrink-0"
+                          title="Delete mnemonic set"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -1428,7 +2025,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                   const heightPercent = Math.min(100, Math.max(10, Math.round((d.minutes / maxMinutes) * 100)));
                   return (
                     <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] font-mono">
+                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] font-mono tabular-nums">
                         {d.minutes}m
                       </span>
                       <div
@@ -1444,7 +2041,108 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                 })}
               </div>
             </div>
+
+            {/* Active Weak Spots Recovery Panel */}
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <Target className="w-4 h-4 text-rose-500" />
+                    Weak Spots Recovery Queue ({activeWeakSpots.length})
+                  </h3>
+                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    Topics automatically logged from missed quiz questions, flashcards, or Teach-Back gaps.
+                  </p>
+                </div>
+              </div>
+
+              {activeWeakSpots.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6] border border-dashed border-[#DDE3EA] dark:border-[#333537] rounded-xl">
+                  No unresolved weak spots right now. Missed SBA quiz items will appear here automatically.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {activeWeakSpots.map((w) => (
+                    <div
+                      key={w.id}
+                      className="p-3.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-bold flex items-center gap-2">
+                          <span className="truncate">{w.topic}</span>
+                          <span className="text-[11px] font-normal text-[#5F6368] dark:text-[#9AA0A6] tabular-nums shrink-0">
+                            {w.missCount}x missed · {w.source}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
+                          {w.detail}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuizTopic(w.topic);
+                            setQuizNotes(w.detail);
+                            setActiveTab("quiz");
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+                        >
+                          Quiz Topic
+                        </button>
+                        {onResolveWeakSpot && (
+                          <button
+                            type="button"
+                            onClick={() => onResolveWeakSpot(w.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <BookmarkCheck className="w-3.5 h-3.5" />
+                            Resolve
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
+        )}
+
+        {activeTab === "turbo_pack" && (
+          <TurboPackTab
+            profile={profile}
+            track={track}
+            packs={turboPacks}
+            onSavePack={(pack) => onSaveTurboPack?.(pack)}
+            onDeletePack={(id) => onDeleteTurboPack?.(id)}
+            onSaveQuizToLab={(quiz) => {
+              onSaveQuiz(quiz);
+              handleSelectSavedQuiz(quiz);
+              setActiveTab("quiz");
+            }}
+            onSaveCardsToRecall={onSaveCardsToRecall}
+            onStartSmartStudyFromSet={(setItem) => {
+              onSaveSmartStudySet?.(setItem);
+              setRequestedSmartSet(setItem);
+              setActiveTab("smart_study");
+            }}
+            onQueueAskLater={onQueueAskLater}
+          />
+        )}
+
+        {activeTab === "smart_study" && (
+          <SmartStudyTab
+            track={track}
+            smartStudySets={smartStudySets}
+            onSaveSmartStudySet={(setItem) => onSaveSmartStudySet?.(setItem)}
+            onDeleteSmartStudySet={(id) => onDeleteSmartStudySet?.(id)}
+            quizzes={quizzes}
+            weakSpots={weakSpots}
+            onLogWeakSpot={onLogWeakSpot}
+            onQueueAskLater={onQueueAskLater}
+            requestedSet={requestedSmartSet}
+          />
         )}
       </div>
     </div>

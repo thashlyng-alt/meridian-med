@@ -2124,7 +2124,7 @@ export function buildFullHumanAnatomy(isSoftwareGl: boolean): BuiltAnatomyScene 
   }
 
   // =====================================================================
-  // 7B. FEMALE REPRODUCTIVE ORGANS (UTERUS, TUBES, OVARIES, VAGINA)
+  // 7B. FEMALE REPRODUCTIVE ORGANS & EXTERNAL GENITALIA
   // =====================================================================
   const uterusPts = [
     new THREE.Vector2(0.005, -0.052),
@@ -2134,23 +2134,68 @@ export function buildFullHumanAnatomy(isSoftwareGl: boolean): BuiltAnatomyScene 
     new THREE.Vector2(0.04, 0.052),
     new THREE.Vector2(0.001, 0.058),
   ];
-  const uterusGeo = new THREE.LatheGeometry(uterusPts, 16);
+  const uterusGeo = new THREE.LatheGeometry(uterusPts, 20);
   uterusGeo.scale(1.0, 1.0, 0.68);
   const uterusMesh = new THREE.Mesh(uterusGeo, uterineMat.clone());
   uterusMesh.name = "Uterus (Fundus, Corpus & Internal Os)";
   uterusMesh.userData.meshDisplayName = "Uterus";
-  uterusMesh.position.set(0, -0.055, 0.025);
-  uterusMesh.rotation.x = 0.28;
+  uterusMesh.position.set(0, -0.048, 0.022);
+  uterusMesh.rotation.x = 0.45;
   registerPart(uterusMesh, "female_reproductive", "renal", { sex: "female" });
 
-  const vaginaGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.065, 12);
-  vaginaGeo.scale(1.1, 1, 0.72);
-  const vaginaMesh = new THREE.Mesh(vaginaGeo, uterineMat.clone());
-  vaginaMesh.name = "Vagina & Cervix";
-  vaginaMesh.userData.meshDisplayName = "Vagina & Cervix";
-  vaginaMesh.position.set(0, -0.115, 0.045);
-  vaginaMesh.rotation.x = 0.35;
-  registerPart(vaginaMesh, "female_reproductive", "renal", { sex: "female" });
+  const cervixMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.022, 0.04, 16),
+    uterineMat.clone()
+  );
+  cervixMesh.name = "Uterine Cervix & External Os";
+  cervixMesh.userData.meshDisplayName = "Uterine Cervix";
+  cervixMesh.position.set(0, -0.095, -0.006);
+  cervixMesh.rotation.x = 0.25;
+  registerPart(cervixMesh, "female_reproductive", "renal", { sex: "female" });
+
+  const vaginaCurvePts = [
+    new THREE.Vector3(0, -0.102, -0.006),
+    new THREE.Vector3(0, -0.145, 0.018),
+    new THREE.Vector3(0, -0.188, 0.048),
+  ];
+  const vaginaMesh = addTube(vaginaCurvePts, 0.021, uterineMat, "female_reproductive", "renal", 16, 12, { sex: "female" });
+  vaginaMesh.name = "Vaginal Canal & Fornices";
+  vaginaMesh.userData.meshDisplayName = "Vaginal Canal";
+
+  // External Female Genitalia (Clitoris, Vestibular Bulbs, Labia Minora/Majora, Mons Pubis)
+  const femaleCutaneousMat = skinShellMat.clone();
+  femaleCutaneousMat.transparent = false;
+  femaleCutaneousMat.opacity = 1.0;
+  femaleCutaneousMat.roughness = 0.56;
+  disposables.push(femaleCutaneousMat);
+
+  const femaleMons = new THREE.Mesh(
+    new THREE.SphereGeometry(0.044, 16, 12),
+    femaleCutaneousMat.clone()
+  );
+  femaleMons.scale.set(1.25, 0.85, 0.65);
+  femaleMons.position.set(0, -0.125, 0.118);
+  femaleMons.name = "Mons Pubis";
+  femaleMons.userData.meshDisplayName = "Mons Pubis";
+  femaleMons.userData.skinToneSync = true;
+  registerPart(femaleMons, "female_external_genitalia", "renal", { sex: "female" });
+
+  const clitMesh = addTube(
+    [
+      new THREE.Vector3(0, -0.145, 0.084),
+      new THREE.Vector3(0, -0.148, 0.102),
+      new THREE.Vector3(0, -0.162, 0.104),
+    ],
+    0.0065,
+    erectileMat,
+    "female_external_genitalia",
+    "renal",
+    10,
+    8,
+    { sex: "female" }
+  );
+  clitMesh.name = "Clitoral Body & Glans";
+  clitMesh.userData.meshDisplayName = "Clitoral Body & Glans";
 
   for (const side of [-1, 1] as const) {
     const sideLabel = side === -1 ? "Right" : "Left";
@@ -2202,6 +2247,41 @@ export function buildFullHumanAnatomy(isSoftwareGl: boolean): BuiltAnatomyScene 
       6,
       { isVesselOrNerve: true, sex: "female" }
     );
+
+    const labMajor = addTube(
+      [
+        new THREE.Vector3(side * 0.022, -0.145, 0.114),
+        new THREE.Vector3(side * 0.03, -0.18, 0.072),
+        new THREE.Vector3(side * 0.022, -0.195, 0.018),
+      ],
+      0.012,
+      femaleCutaneousMat,
+      "female_external_genitalia",
+      "renal",
+      12,
+      8,
+      { sex: "female" }
+    );
+    labMajor.name = `Labium Majus (${sideLabel})`;
+    labMajor.userData.meshDisplayName = labMajor.name;
+    labMajor.userData.skinToneSync = true;
+
+    const labMinor = addTube(
+      [
+        new THREE.Vector3(side * 0.008, -0.158, 0.098),
+        new THREE.Vector3(side * 0.014, -0.184, 0.066),
+        new THREE.Vector3(side * 0.007, -0.192, 0.025),
+      ],
+      0.005,
+      erectileMat,
+      "female_external_genitalia",
+      "renal",
+      10,
+      8,
+      { sex: "female" }
+    );
+    labMinor.name = `Labium Minus (${sideLabel})`;
+    labMinor.userData.meshDisplayName = labMinor.name;
   }
 
   // =====================================================================
@@ -2562,11 +2642,12 @@ export function buildSyntheticIntegumentaryGroup(
     "male"
   );
 
-  // Sculpted Female Torso & Cervical Contour (tapered waist, natural hourglass & iliac curve)
+  // Sculpted Female Torso & Cervical Contour (tapered waist, natural hourglass & smooth pelvic/perineal arch)
+  const femalePelvFloorY = hasLandmarks && pelvBox ? pelvBox.min.y + 0.012 : -0.14;
   const femaleTorsoStations: LoftStation[] = [
-    { y: pelvMinY, rx: 0.068, rz: 0.058, cx: centerX, cz: pelvCZ + 0.01 },
-    { y: pelvMinY + 0.06, rx: pelvHalfW * 0.86, rz: pelvHalfD * 0.9, cx: centerX, cz: pelvCZ - 0.014 },
-    { y: pelvMidY, rx: pelvHalfW * 1.12, rz: pelvHalfD * 1.12, cx: centerX, cz: pelvCZ - 0.018 },
+    { y: femalePelvFloorY, rx: 0.072, rz: 0.075, cx: centerX, cz: pelvCZ + 0.022 },
+    { y: femalePelvFloorY + 0.055, rx: pelvHalfW * 0.88, rz: pelvHalfD * 0.9, cx: centerX, cz: pelvCZ + 0.004 },
+    { y: pelvMidY, rx: pelvHalfW * 1.12, rz: pelvHalfD * 1.1, cx: centerX, cz: pelvCZ - 0.012 },
     { y: pelvMaxY, rx: pelvHalfW * 0.96, rz: pelvHalfD * 0.94, cx: centerX, cz: pelvCZ },
     { y: waistY, rx: pelvHalfW * 0.75, rz: pelvHalfD * 0.77, cx: centerX, cz: (pelvCZ + torCZ) * 0.5 + 0.018 },
     { y: thorMinY, rx: thorHalfW * 0.75, rz: thorHalfD * 0.82, cx: centerX, cz: torCZ + 0.02 },
@@ -2852,7 +2933,8 @@ export function buildSyntheticIntegumentaryGroup(
 
 export function buildFemaleReproductiveSupplement(
   landmarks: AnatomyLandmarks | undefined,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  initialToneHex = SKIN_TONE_PRESETS[1].hex
 ): {
   pelvicMeshes: THREE.Mesh[];
   mammaryMeshes: THREE.Mesh[];
@@ -2862,28 +2944,71 @@ export function buildFemaleReproductiveSupplement(
   const mammaryMeshes: THREE.Mesh[] = [];
   const disposables: Array<{ dispose: () => void }> = [];
 
-  // Default calibrated to normalized Z-Anatomy pelvis (y ~ 0.34, z ~ -0.095)
-  const pelvisOrigin = new THREE.Vector3(0, 0.375, -0.088);
-  let scaleFactor = 1.16;
+  // Exact normalized Z-Anatomy GLB landmarks:
+  // Urinary bladder: X[-0.086,0.089], Y[0.286,0.407], Z[-0.112,0.084]
+  // Pubic symphysis / Inf. pubic lig: Y[0.299,0.345], Z[0.056,0.117]
+  // Pelvis: Y[0.211,0.717], Z[-0.238,0.178]
+  // Sacrum / Coccyx: Y[0.289,0.642], Z[-0.238,-0.022]
+  const pelvisCenterX =
+    landmarks?.pelvisBox && !landmarks.pelvisBox.isEmpty()
+      ? landmarks.pelvisBox.getCenter(new THREE.Vector3()).x
+      : 0;
+  const scaleFactor =
+    landmarks?.pelvisBox && !landmarks.pelvisBox.isEmpty()
+      ? THREE.MathUtils.clamp(landmarks.pelvisBox.getSize(new THREE.Vector3()).x / 0.54, 0.9, 1.26)
+      : 1.2;
 
-  if (landmarks?.pelvisBox && !landmarks.pelvisBox.isEmpty()) {
-    const pCenter = new THREE.Vector3();
-    const pSize = new THREE.Vector3();
-    landmarks.pelvisBox.getCenter(pCenter);
-    landmarks.pelvisBox.getSize(pSize);
-    pelvisOrigin.x = pCenter.x;
-    pelvisOrigin.y = landmarks.pelvisBox.min.y + pSize.y * 0.34;
-    pelvisOrigin.z = pCenter.z - 0.015;
-    scaleFactor = THREE.MathUtils.clamp(pSize.x / 0.54, 0.85, 1.32);
-  }
-  if (landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()) {
-    const bCenter = new THREE.Vector3();
-    landmarks.bladderBox.getCenter(bCenter);
-    pelvisOrigin.x = bCenter.x;
-    // Anteverted uterus rests posterosuperior to the bladder dome
-    pelvisOrigin.y = bCenter.y + 0.026 * scaleFactor;
-    pelvisOrigin.z = bCenter.z - 0.056 * scaleFactor;
-  }
+  const bladderMinY =
+    landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()
+      ? landmarks.bladderBox.min.y
+      : 0.286;
+  const bladderMaxY =
+    landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()
+      ? landmarks.bladderBox.max.y
+      : 0.407;
+  const bladderMinZ =
+    landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()
+      ? landmarks.bladderBox.min.z
+      : -0.112;
+  const bladderMaxZ =
+    landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()
+      ? landmarks.bladderBox.max.z
+      : 0.084;
+  const bladderCenterY = (bladderMinY + bladderMaxY) * 0.5;
+  const bladderCenterZ = (bladderMinZ + bladderMaxZ) * 0.5;
+  const cx =
+    landmarks?.bladderBox && !landmarks.bladderBox.isEmpty()
+      ? landmarks.bladderBox.getCenter(new THREE.Vector3()).x
+      : pelvisCenterX;
+
+  const subpubicY =
+    landmarks?.pubisBox && !landmarks.pubisBox.isEmpty()
+      ? landmarks.pubisBox.min.y - 0.012
+      : 0.287;
+  const pubisTopY =
+    landmarks?.pubisBox && !landmarks.pubisBox.isEmpty()
+      ? landmarks.pubisBox.max.y
+      : 0.345;
+  const pubisFrontZ =
+    landmarks?.pubisBox && !landmarks.pubisBox.isEmpty()
+      ? landmarks.pubisBox.max.z
+      : 0.117;
+  const subpubicArchZ =
+    landmarks?.pubisBox && !landmarks.pubisBox.isEmpty()
+      ? (landmarks.pubisBox.min.z + landmarks.pubisBox.max.z) * 0.5 + 0.008
+      : 0.095;
+  const sacrumFrontZ =
+    landmarks?.sacrumBox && !landmarks.sacrumBox.isEmpty()
+      ? landmarks.sacrumBox.max.z - 0.09
+      : -0.175;
+  const coccyxY =
+    landmarks?.sacrumBox && !landmarks.sacrumBox.isEmpty()
+      ? landmarks.sacrumBox.min.y + 0.012
+      : 0.302;
+
+  const tonePreset =
+    SKIN_TONE_PRESETS.find((t) => t.hex.toLowerCase() === initialToneHex.toLowerCase()) ||
+    SKIN_TONE_PRESETS[1];
 
   const uterineMat = new THREE.MeshStandardMaterial({
     color: 0xc94263,
@@ -2900,6 +3025,19 @@ export function buildFemaleReproductiveSupplement(
     roughness: 0.38,
     metalness: 0.03,
   });
+  const labiaMinoraMat = new THREE.MeshStandardMaterial({
+    color: 0xc95a7a,
+    roughness: 0.35,
+    metalness: 0.03,
+  });
+  const cutaneousVulvaMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(tonePreset.hex),
+    roughness: 0.52,
+    metalness: 0.01,
+    sheen: 0.22,
+    sheenRoughness: 0.65,
+    sheenColor: new THREE.Color(tonePreset.sheenHex),
+  });
   const femaleUrethraMat = new THREE.MeshStandardMaterial({
     color: 0xd46a3a,
     roughness: 0.3,
@@ -2908,6 +3046,11 @@ export function buildFemaleReproductiveSupplement(
   const ovaryMat = new THREE.MeshStandardMaterial({
     color: 0xf4dce2,
     roughness: 0.28,
+    metalness: 0.02,
+  });
+  const glandMat = new THREE.MeshStandardMaterial({
+    color: 0xe6ad7c,
+    roughness: 0.36,
     metalness: 0.02,
   });
   const ligamentMat = new THREE.MeshStandardMaterial({
@@ -2928,9 +3071,9 @@ export function buildFemaleReproductiveSupplement(
     metalness: 0.08,
   });
   const erectileFemaleMat = new THREE.MeshStandardMaterial({
-    color: 0xab3255,
-    roughness: 0.32,
-    metalness: 0.04,
+    color: 0xa82e52,
+    roughness: 0.3,
+    metalness: 0.05,
   });
   const pelvicMuscleMat = new THREE.MeshStandardMaterial({
     color: 0xb63642,
@@ -2942,8 +3085,11 @@ export function buildFemaleReproductiveSupplement(
     uterineMat,
     cervixMat,
     vaginaMat,
+    labiaMinoraMat,
+    cutaneousVulvaMat,
     femaleUrethraMat,
     ovaryMat,
+    glandMat,
     ligamentMat,
     arteryMat,
     veinMat,
@@ -2955,7 +3101,7 @@ export function buildFemaleReproductiveSupplement(
     mesh: THREE.Mesh,
     displayName: string,
     structureId = "female_reproductive",
-    isVesselOrNerve = false
+    options?: { isVesselOrNerve?: boolean; skinToneSync?: boolean }
   ) => {
     mesh.name = displayName;
     mesh.userData.meshDisplayName = displayName;
@@ -2964,7 +3110,8 @@ export function buildFemaleReproductiveSupplement(
     mesh.userData.system = "renal";
     mesh.userData.sex = "female";
     mesh.userData.packId = "female_reproductive_supplement";
-    if (isVesselOrNerve) mesh.userData.isVesselOrNerve = true;
+    if (options?.isVesselOrNerve) mesh.userData.isVesselOrNerve = true;
+    if (options?.skinToneSync) mesh.userData.skinToneSync = true;
     mesh.castShadow = !isSoftwareGl;
     mesh.receiveShadow = true;
     mesh.geometry.computeBoundingBox();
@@ -2976,66 +3123,76 @@ export function buildFemaleReproductiveSupplement(
     disposables.push(mesh.geometry, mesh.material as THREE.Material);
   };
 
-  const pOff = (dx: number, dy: number, dz: number) =>
-    new THREE.Vector3(
-      pelvisOrigin.x + dx * scaleFactor,
-      pelvisOrigin.y + dy * scaleFactor,
-      pelvisOrigin.z + dz * scaleFactor
-    );
+  // =========================================================================
+  // A. INTERNAL PELVIC GENITALIA ALIGNED TO Z-ANATOMY BLADDER, PUBIS & SACRUM
+  // =========================================================================
+  const cervixPos = new THREE.Vector3(cx, bladderCenterY - 0.022, bladderMinZ + 0.028); // ~(0, 0.325, -0.084)
+  const corpusPos = new THREE.Vector3(cx, bladderMaxY - 0.008, bladderCenterZ - 0.015); // ~(0, 0.399, -0.029)
+  const introitusPos = new THREE.Vector3(cx, subpubicY - 0.068, subpubicArchZ - 0.068); // ~(0, 0.219, 0.027)
+  const urethralMeatusPos = new THREE.Vector3(cx, subpubicY - 0.052, subpubicArchZ - 0.028); // ~(0, 0.235, 0.067)
+  const clitoralGlansPos = new THREE.Vector3(cx, subpubicY - 0.024, subpubicArchZ + 0.010); // ~(0, 0.263, 0.105)
 
-  // 1. Uterus (anteverted/anteflexed pear-shaped fundus, corpus & isthmus over bladder dome)
+  // 1. Uterus (Anteverted & Anteflexed resting posterosuperior to the bladder dome)
   const uterusPts = [
-    new THREE.Vector2(0.004, -0.068),
-    new THREE.Vector2(0.024, -0.05),
-    new THREE.Vector2(0.036, -0.015),
-    new THREE.Vector2(0.048, 0.025),
-    new THREE.Vector2(0.054, 0.058),
-    new THREE.Vector2(0.044, 0.078),
-    new THREE.Vector2(0.001, 0.086),
+    new THREE.Vector2(0.004, -0.064),
+    new THREE.Vector2(0.022, -0.046),
+    new THREE.Vector2(0.034, -0.014),
+    new THREE.Vector2(0.046, 0.022),
+    new THREE.Vector2(0.051, 0.052),
+    new THREE.Vector2(0.041, 0.072),
+    new THREE.Vector2(0.001, 0.079),
   ];
   const uterusGeo = new THREE.LatheGeometry(uterusPts, 24);
-  uterusGeo.scale(scaleFactor, scaleFactor, scaleFactor * 0.72);
+  uterusGeo.scale(scaleFactor * 0.92, scaleFactor * 0.92, scaleFactor * 0.66);
   const uterusMesh = new THREE.Mesh(uterusGeo, uterineMat.clone());
-  uterusMesh.position.copy(pOff(0, 0.026, 0.026));
-  uterusMesh.rotation.x = 0.62;
+  uterusMesh.position.copy(corpusPos);
+  uterusMesh.rotation.x = 0.72; // true physiological anteversion over bladder dome
   uterusMesh.updateMatrix();
   registerFemalePelvic(uterusMesh, "Uterus (Fundus, Body & Isthmus)");
 
-  // 2. Uterine Cervix & External Os
+  // 2. Uterine Cervix & External Os projecting into vaginal fornices
   const cervixGeo = new THREE.CylinderGeometry(
-    0.022 * scaleFactor,
-    0.027 * scaleFactor,
-    0.052 * scaleFactor,
+    0.021 * scaleFactor,
+    0.025 * scaleFactor,
+    0.046 * scaleFactor,
     18
   );
-  cervixGeo.scale(1.06, 1, 0.88);
+  cervixGeo.scale(1.04, 1, 0.88);
   const cervixMesh = new THREE.Mesh(cervixGeo, cervixMat.clone());
-  cervixMesh.position.copy(pOff(0, -0.036, -0.008));
-  cervixMesh.rotation.x = 0.28;
+  cervixMesh.position.copy(cervixPos);
+  cervixMesh.rotation.x = 0.34;
   cervixMesh.updateMatrix();
   registerFemalePelvic(cervixMesh, "Uterine Cervix & External Os");
 
-  // 3. Vaginal Canal & Fornices descending anteroinferiorly through pelvic floor
+  // 3. Vaginal Canal & Vaginal Introitus (Orifice)
   const vaginaCurve = new THREE.CatmullRomCurve3([
-    pOff(0, -0.046, -0.01),
-    pOff(0, -0.098, 0.01),
-    pOff(0, -0.155, 0.038),
+    cervixPos.clone().add(new THREE.Vector3(0, -0.014, 0.004)),
+    new THREE.Vector3(cx, (cervixPos.y + introitusPos.y) * 0.52, (cervixPos.z + introitusPos.z) * 0.5 - 0.006),
+    introitusPos.clone(),
   ]);
-  const vaginaGeo = new THREE.TubeGeometry(vaginaCurve, 18, 0.024 * scaleFactor, 16, false);
+  const vaginaGeo = new THREE.TubeGeometry(vaginaCurve, 20, 0.021 * scaleFactor, 16, false);
   const vaginaMesh = new THREE.Mesh(vaginaGeo, vaginaMat.clone());
   vaginaMesh.updateMatrix();
   registerFemalePelvic(vaginaMesh, "Vaginal Canal & Fornices");
 
-  // 4. Short Female Urethra (4 cm, anterior to lower vaginal wall)
+  const introitusRingGeo = new THREE.TorusGeometry(0.018 * scaleFactor, 0.0065 * scaleFactor, 10, 20);
+  const introitusRingMesh = new THREE.Mesh(introitusRingGeo, labiaMinoraMat.clone());
+  introitusRingMesh.position.copy(introitusPos).add(new THREE.Vector3(0, -0.002, 0.004));
+  introitusRingMesh.rotation.x = Math.PI * 0.42;
+  introitusRingMesh.scale.set(0.84, 1.18, 0.9);
+  introitusRingMesh.updateMatrix();
+  registerFemalePelvic(introitusRingMesh, "Vaginal Orifice (Introitus) & Vestibule", "female_external_genitalia");
+
+  // 4. Short Female Urethra (4 cm, strictly behind pubic symphysis & anterior to vagina)
   const urethraCurve = new THREE.CatmullRomCurve3([
-    pOff(0, -0.055, 0.058),
-    pOff(0, -0.102, 0.062),
-    pOff(0, -0.148, 0.064),
+    new THREE.Vector3(cx, bladderMinY + 0.006, bladderCenterZ + 0.028),
+    new THREE.Vector3(cx, (bladderMinY + urethralMeatusPos.y) * 0.5, (bladderCenterZ + 0.028 + urethralMeatusPos.z) * 0.5 + 0.006),
+    urethralMeatusPos.clone(),
   ]);
   const femaleUrethraGeo = new THREE.TubeGeometry(
     urethraCurve,
-    12,
-    0.0075 * scaleFactor,
+    14,
+    0.0065 * scaleFactor,
     10,
     false
   );
@@ -3043,155 +3200,273 @@ export function buildFemaleReproductiveSupplement(
   femaleUrethraMesh.updateMatrix();
   registerFemalePelvic(femaleUrethraMesh, "Female Urethra (4 cm)", "ureters_bladder");
 
-  // 5. Clitoral Body / Glans & Bilateral Crura / Vestibular Bulbs
+  // =========================================================================
+  // B. EXTERNAL FEMALE GENITALIA (VULVA) MOUNTED TO SUBPUBIC ARCH & PERINEUM
+  // =========================================================================
+
+  // 5. Mons Pubis (adipose cushion directly anterior/superior to Z-Anatomy Pubic Symphysis)
+  const monsGeo = new THREE.SphereGeometry(0.056 * scaleFactor, 22, 16);
+  monsGeo.scale(1.18, 0.94, 0.56);
+  const monsMesh = new THREE.Mesh(monsGeo, cutaneousVulvaMat.clone());
+  monsMesh.position.set(cx, (subpubicY + pubisTopY) * 0.5 + 0.006, pubisFrontZ + 0.01);
+  monsMesh.rotation.x = -0.34;
+  monsMesh.updateMatrix();
+  registerFemalePelvic(monsMesh, "Mons Pubis", "female_external_genitalia", { skinToneSync: true });
+
+  // 6. Clitoral Body & Glans Clitoridis (tucked right beneath the Inferior Pubic Ligament)
   const clitBodyCurve = new THREE.CatmullRomCurve3([
-    pOff(0, -0.138, 0.072),
-    pOff(0, -0.146, 0.086),
-    pOff(0, -0.16, 0.088),
+    new THREE.Vector3(cx, subpubicY - 0.006, subpubicArchZ - 0.014),
+    new THREE.Vector3(cx, subpubicY - 0.008, subpubicArchZ + 0.006),
+    clitoralGlansPos.clone(),
   ]);
   const clitBodyMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(clitBodyCurve, 10, 0.007 * scaleFactor, 10, false),
+    new THREE.TubeGeometry(clitBodyCurve, 12, 0.0062 * scaleFactor, 10, false),
     erectileFemaleMat.clone()
   );
   clitBodyMesh.updateMatrix();
-  registerFemalePelvic(clitBodyMesh, "Clitoral Body & Glans");
+  registerFemalePelvic(clitBodyMesh, "Clitoral Body & Suspensory Root", "female_external_genitalia");
 
-  // 6. Bilateral Fallopian Tubes, Fimbriae, Ovaries, Curved Ligaments, Vessels & Vulvar Vestibule
+  const glansClitGeo = new THREE.SphereGeometry(0.0075 * scaleFactor, 14, 12);
+  glansClitGeo.scale(0.88, 1.12, 1.15);
+  const glansClitMesh = new THREE.Mesh(glansClitGeo, erectileFemaleMat.clone());
+  glansClitMesh.position.copy(clitoralGlansPos);
+  glansClitMesh.updateMatrix();
+  registerFemalePelvic(glansClitMesh, "Glans Clitoridis", "female_external_genitalia");
+
+  // Clitoral Prepuce / Hood formed anteriorly by the labia minora bifurcation
+  const prepuceGeo = new THREE.TorusGeometry(0.0105 * scaleFactor, 0.004 * scaleFactor, 10, 18, Math.PI * 1.15);
+  const prepuceMesh = new THREE.Mesh(prepuceGeo, labiaMinoraMat.clone());
+  prepuceMesh.position.copy(clitoralGlansPos).add(new THREE.Vector3(0, 0.003, 0.003));
+  prepuceMesh.rotation.z = -Math.PI * 0.075;
+  prepuceMesh.rotation.x = 0.45;
+  prepuceMesh.updateMatrix();
+  registerFemalePelvic(prepuceMesh, "Clitoral Prepuce (Hood)", "female_external_genitalia");
+
+  // 7. Perineal Body (fibromuscular wedge between vaginal introitus & Z-Anatomy external anal sphincter)
+  const perinealBodyGeo = new THREE.SphereGeometry(0.016 * scaleFactor, 14, 12);
+  perinealBodyGeo.scale(1.05, 0.9, 1.4);
+  const perinealBodyMesh = new THREE.Mesh(perinealBodyGeo, pelvicMuscleMat.clone());
+  perinealBodyMesh.position.set(cx, introitusPos.y + 0.004, introitusPos.z - 0.068);
+  perinealBodyMesh.updateMatrix();
+  registerFemalePelvic(perinealBodyMesh, "Perineal Body (Central Tendon of Perineum)", "female_external_genitalia");
+
+  // 8. Bilateral Internal & External Structures (Fallopian Tubes, Ovaries, Ligaments, Vessels, Crura, Bulbs, Labia, Bartholin)
   for (const side of [-1, 1] as const) {
     const sideLabel = side === -1 ? "Right" : "Left";
 
-    // Fallopian (Uterine) Tube: isthmus -> ampulla -> infundibulum
+    // Fallopian (Uterine) Tube: cornu -> isthmus -> ampulla -> infundibulum
+    const cornuPt = new THREE.Vector3(cx + side * 0.032 * scaleFactor, corpusPos.y + 0.026, corpusPos.z + 0.022);
+    const ovaryPos = new THREE.Vector3(cx + side * 0.095 * scaleFactor, corpusPos.y - 0.022, corpusPos.z - 0.048);
+    const infundibPos = new THREE.Vector3(cx + side * 0.112 * scaleFactor, corpusPos.y - 0.014, corpusPos.z - 0.044);
+
     const tubeCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.036, 0.066, 0.052),
-      pOff(side * 0.078, 0.072, 0.036),
-      pOff(side * 0.118, 0.054, 0.008),
-      pOff(side * 0.132, 0.026, -0.018),
+      cornuPt,
+      new THREE.Vector3(cx + side * 0.068 * scaleFactor, corpusPos.y + 0.034, corpusPos.z + 0.008),
+      new THREE.Vector3(cx + side * 0.104 * scaleFactor, corpusPos.y + 0.016, corpusPos.z - 0.022),
+      infundibPos,
     ]);
-    const tubeGeo = new THREE.TubeGeometry(tubeCurve, 22, 0.0072 * scaleFactor, 10, false);
+    const tubeGeo = new THREE.TubeGeometry(tubeCurve, 22, 0.0068 * scaleFactor, 10, false);
     const tubeMesh = new THREE.Mesh(tubeGeo, uterineMat.clone());
     tubeMesh.updateMatrix();
     registerFemalePelvic(tubeMesh, `Fallopian Tube (${sideLabel})`);
 
     // Flared Infundibulum & Fimbriae
-    const fimbriaeGeo = new THREE.ConeGeometry(0.02 * scaleFactor, 0.028 * scaleFactor, 14, 1, true);
+    const fimbriaeGeo = new THREE.ConeGeometry(0.018 * scaleFactor, 0.025 * scaleFactor, 14, 1, true);
     const fimbriaeMesh = new THREE.Mesh(fimbriaeGeo, cervixMat.clone());
-    fimbriaeMesh.position.copy(pOff(side * 0.132, 0.018, -0.022));
+    fimbriaeMesh.position.copy(infundibPos).add(new THREE.Vector3(0, -0.006, -0.003));
     fimbriaeMesh.rotation.z = side * -0.45;
     fimbriaeMesh.rotation.x = 0.55;
     fimbriaeMesh.updateMatrix();
     registerFemalePelvic(fimbriaeMesh, `Infundibulum & Fimbriae (${sideLabel})`);
 
-    // Ovary (almond-shaped follicular gonad in ovarian fossa)
-    const ovaryGeo = new THREE.SphereGeometry(0.024 * scaleFactor, 18, 14);
-    ovaryGeo.scale(0.82, 1.48, 0.72);
+    // Ovary (almond follicular gonad in ovarian fossa)
+    const ovaryGeo = new THREE.SphereGeometry(0.022 * scaleFactor, 18, 14);
+    ovaryGeo.scale(0.8, 1.46, 0.7);
     const ovaryMesh = new THREE.Mesh(ovaryGeo, ovaryMat.clone());
-    ovaryMesh.position.copy(pOff(side * 0.112, 0.014, -0.022));
+    ovaryMesh.position.copy(ovaryPos);
     ovaryMesh.rotation.z = side * 0.22;
     ovaryMesh.updateMatrix();
     registerFemalePelvic(ovaryMesh, `Ovary & Follicular Cortex (${sideLabel})`);
 
-    // Utero-ovarian ligament
+    // Utero-ovarian Ligament
     const uoCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.038, 0.056, 0.042),
-      pOff(side * 0.076, 0.034, 0.008),
-      pOff(side * 0.104, 0.016, -0.016),
+      cornuPt.clone().add(new THREE.Vector3(0, -0.008, -0.008)),
+      new THREE.Vector3((cornuPt.x + ovaryPos.x) * 0.5, (cornuPt.y + ovaryPos.y) * 0.5, (cornuPt.z + ovaryPos.z) * 0.5),
+      ovaryPos.clone(),
     ]);
     const uoMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(uoCurve, 10, 0.004 * scaleFactor, 8, false),
+      new THREE.TubeGeometry(uoCurve, 10, 0.0036 * scaleFactor, 8, false),
       ligamentMat.clone()
     );
     uoMesh.updateMatrix();
     registerFemalePelvic(uoMesh, `Ligament of Ovary (${sideLabel})`);
 
-    // Curved Broad Ligament peritoneal drape (Cylinder arc instead of rigid flat plane)
+    // Suspensory (Infundibulopelvic) Ligament ascending over pelvic brim
+    const suspCurve = new THREE.CatmullRomCurve3([
+      ovaryPos.clone().add(new THREE.Vector3(side * 0.006, 0.012, 0)),
+      new THREE.Vector3(cx + side * 0.118 * scaleFactor, ovaryPos.y + 0.095, ovaryPos.z + 0.012),
+      new THREE.Vector3(cx + side * 0.095 * scaleFactor, ovaryPos.y + 0.21, ovaryPos.z + 0.024),
+    ]);
+    const suspMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(suspCurve, 12, 0.0045 * scaleFactor, 8, false),
+      ligamentMat.clone()
+    );
+    suspMesh.updateMatrix();
+    registerFemalePelvic(suspMesh, `Suspensory Ligament of Ovary (${sideLabel})`);
+
+    // Curved Broad Ligament peritoneal fold
     const broadGeo = new THREE.CylinderGeometry(
-      0.088 * scaleFactor,
-      0.095 * scaleFactor,
-      0.075 * scaleFactor,
+      0.08 * scaleFactor,
+      0.086 * scaleFactor,
+      0.07 * scaleFactor,
       12,
       1,
       true,
       side === 1 ? 0 : Math.PI,
-      Math.PI * 0.42
+      Math.PI * 0.4
     );
     const broadMesh = new THREE.Mesh(broadGeo, ligamentMat.clone());
-    broadMesh.position.copy(pOff(side * 0.036, 0.012, 0.012));
+    broadMesh.position.set(cx + side * 0.03 * scaleFactor, (corpusPos.y + cervixPos.y) * 0.5, corpusPos.z - 0.018);
     broadMesh.rotation.y = side === 1 ? Math.PI * 0.35 : -Math.PI * 0.35;
     broadMesh.updateMatrix();
     registerFemalePelvic(broadMesh, `Broad Ligament of Uterus (${sideLabel})`);
 
-    // Round Ligament of Uterus coursing to inguinal canal
+    // Round Ligament of Uterus coursing from cornua through inguinal canal to labia majora
     const roundCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.038, 0.058, 0.054),
-      pOff(side * 0.098, 0.042, 0.082),
-      pOff(side * 0.155, 0.002, 0.105),
+      cornuPt.clone().add(new THREE.Vector3(0, -0.004, 0.006)),
+      new THREE.Vector3(cx + side * 0.108 * scaleFactor, corpusPos.y - 0.018, pubisFrontZ - 0.015),
+      new THREE.Vector3(cx + side * 0.056 * scaleFactor, pubisTopY - 0.02, pubisFrontZ + 0.012),
+      new THREE.Vector3(cx + side * 0.028 * scaleFactor, subpubicY + 0.008, pubisFrontZ + 0.012),
     ]);
     const roundMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(roundCurve, 14, 0.0042 * scaleFactor, 8, false),
+      new THREE.TubeGeometry(roundCurve, 16, 0.0038 * scaleFactor, 8, false),
       ligamentMat.clone()
     );
     roundMesh.updateMatrix();
     registerFemalePelvic(roundMesh, `Round Ligament of Uterus (${sideLabel})`);
 
-    // Uterosacral Ligament anchoring cervix posteriorly toward sacrum
+    // Uterosacral Ligament anchoring cervix posteriorly to Z-Anatomy Sacrum
     const uterosacralCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.02, -0.032, -0.012),
-      pOff(side * 0.046, -0.018, -0.058),
-      pOff(side * 0.054, 0.005, -0.098),
+      cervixPos.clone().add(new THREE.Vector3(side * 0.018 * scaleFactor, 0.004, -0.006)),
+      new THREE.Vector3(cx + side * 0.044 * scaleFactor, (cervixPos.y + coccyxY) * 0.5 + 0.03, (cervixPos.z + sacrumFrontZ) * 0.5),
+      new THREE.Vector3(cx + side * 0.052 * scaleFactor, coccyxY + 0.095, sacrumFrontZ),
     ]);
     const uterosacralMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(uterosacralCurve, 10, 0.004 * scaleFactor, 8, false),
+      new THREE.TubeGeometry(uterosacralCurve, 12, 0.0038 * scaleFactor, 8, false),
       ligamentMat.clone()
     );
     uterosacralMesh.updateMatrix();
     registerFemalePelvic(uterosacralMesh, `Uterosacral Ligament (${sideLabel})`);
 
-    // Uterine Artery (Red) crossing over ureter to ascend uterine margin
+    // Uterine Artery (Red) arising directly from Z-Anatomy Internal Iliac Anterior Division (y~0.515)
     const arteryCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.12, -0.042, -0.05),
-      pOff(side * 0.068, -0.038, -0.01),
-      pOff(side * 0.042, -0.02, 0.018),
-      pOff(side * 0.046, 0.048, 0.042),
+      new THREE.Vector3(cx + side * 0.074, 0.515, -0.045),
+      new THREE.Vector3(cx + side * 0.088, 0.378, -0.058),
+      new THREE.Vector3(cx + side * 0.044, cervixPos.y + 0.014, cervixPos.z + 0.008),
+      new THREE.Vector3(cx + side * 0.036 * scaleFactor, corpusPos.y + 0.02, corpusPos.z + 0.014),
     ]);
     const arteryMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(arteryCurve, 16, 0.0046 * scaleFactor, 8, false),
+      new THREE.TubeGeometry(arteryCurve, 18, 0.0042 * scaleFactor, 8, false),
       arteryMat.clone()
     );
     arteryMesh.updateMatrix();
-    registerFemalePelvic(arteryMesh, `Uterine Artery (${sideLabel})`, "female_reproductive", true);
+    registerFemalePelvic(arteryMesh, `Uterine Artery (${sideLabel})`, "female_reproductive", { isVesselOrNerve: true });
 
-    // Uterovaginal / Ovarian Vein (Blue)
+    // Ovarian Artery (Red) descending retroperitoneally from L2 Aorta into Ovary
+    const ovarianArtCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx + side * 0.018, 0.86, 0.008),
+      new THREE.Vector3(cx + side * 0.085, 0.68, -0.025),
+      new THREE.Vector3(cx + side * 0.112, 0.50, -0.048),
+      ovaryPos.clone(),
+    ]);
+    const ovarianArtMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(ovarianArtCurve, 18, 0.0036 * scaleFactor, 8, false),
+      arteryMat.clone()
+    );
+    ovarianArtMesh.updateMatrix();
+    registerFemalePelvic(ovarianArtMesh, `Ovarian Artery (${sideLabel})`, "female_reproductive", { isVesselOrNerve: true });
+
+    // Ovarian & Uterine Venous Plexus (Blue) draining to IVC (right) / Left Renal Vein (left)
     const veinCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.05, 0.036, 0.028),
-      pOff(side * 0.088, 0.022, -0.018),
-      pOff(side * 0.118, 0.085, -0.038),
-      pOff(side * 0.105, 0.18, -0.045),
+      new THREE.Vector3(cx + side * 0.04 * scaleFactor, corpusPos.y + 0.008, corpusPos.z + 0.006),
+      ovaryPos.clone().add(new THREE.Vector3(side * 0.006, 0.015, 0.006)),
+      new THREE.Vector3(cx + side * 0.118, 0.54, -0.042),
+      new THREE.Vector3(cx + side * 0.068, 0.78, -0.008),
+      new THREE.Vector3(side === -1 ? cx - 0.024 : cx + 0.048, side === -1 ? 0.88 : 0.94, 0.012),
     ]);
     const veinMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(veinCurve, 16, 0.0046 * scaleFactor, 8, false),
+      new THREE.TubeGeometry(veinCurve, 20, 0.004 * scaleFactor, 8, false),
       veinMat.clone()
     );
     veinMesh.updateMatrix();
-    registerFemalePelvic(veinMesh, `Ovarian & Uterine Venous Plexus (${sideLabel})`, "female_reproductive", true);
+    registerFemalePelvic(veinMesh, `Ovarian & Uterine Venous Plexus (${sideLabel})`, "female_reproductive", { isVesselOrNerve: true });
 
-    // Bulb of Vestibule & Crus of Clitoris flanking introitus
+    // Crus of Clitoris anchored along Z-Anatomy Ischiopubic Ramus
+    const crusCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx + side * 0.006 * scaleFactor, subpubicY - 0.008, subpubicArchZ - 0.006),
+      new THREE.Vector3(cx + side * 0.025 * scaleFactor, subpubicY - 0.028, subpubicArchZ - 0.038),
+      new THREE.Vector3(cx + side * 0.044 * scaleFactor, subpubicY - 0.056, subpubicArchZ - 0.078),
+    ]);
+    const crusMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(crusCurve, 12, 0.0062 * scaleFactor, 8, false),
+      erectileFemaleMat.clone()
+    );
+    crusMesh.updateMatrix();
+    registerFemalePelvic(crusMesh, `Crus of Clitoris (${sideLabel})`, "female_external_genitalia");
+
+    // Bulb of Vestibule flanking the Vaginal Introitus & Urethra
     const bulbCurve = new THREE.CatmullRomCurve3([
-      pOff(side * 0.008, -0.145, 0.078),
-      pOff(side * 0.026, -0.158, 0.056),
-      pOff(side * 0.03, -0.165, 0.025),
+      new THREE.Vector3(cx + side * 0.008 * scaleFactor, clitoralGlansPos.y - 0.004, clitoralGlansPos.z - 0.01),
+      new THREE.Vector3(cx + side * 0.024 * scaleFactor, urethralMeatusPos.y, urethralMeatusPos.z - 0.012),
+      new THREE.Vector3(cx + side * 0.024 * scaleFactor, introitusPos.y + 0.004, introitusPos.z - 0.022),
     ]);
     const bulbMesh = new THREE.Mesh(
-      new THREE.TubeGeometry(bulbCurve, 12, 0.011 * scaleFactor, 10, false),
+      new THREE.TubeGeometry(bulbCurve, 12, 0.0105 * scaleFactor, 10, false),
       erectileFemaleMat.clone()
     );
     bulbMesh.updateMatrix();
-    registerFemalePelvic(bulbMesh, `Vestibular Bulb & Clitoral Crus (${sideLabel})`);
+    registerFemalePelvic(bulbMesh, `Vestibular Bulb (${sideLabel})`, "female_external_genitalia");
+
+    // Greater Vestibular (Bartholin's) Gland posterolateral to introitus
+    const bartholinMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0072 * scaleFactor, 12, 10),
+      glandMat.clone()
+    );
+    bartholinMesh.position.set(cx + side * 0.022 * scaleFactor, introitusPos.y + 0.003, introitusPos.z - 0.018);
+    bartholinMesh.updateMatrix();
+    registerFemalePelvic(bartholinMesh, `Greater Vestibular (Bartholin's) Gland (${sideLabel})`, "female_external_genitalia");
+
+    // Labium Minus (inner mucosal fold framing vestibule -> posterior fourchette)
+    const labMinorCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx + side * 0.008 * scaleFactor, clitoralGlansPos.y - 0.002, clitoralGlansPos.z - 0.004),
+      new THREE.Vector3(cx + side * 0.015 * scaleFactor, urethralMeatusPos.y - 0.008, urethralMeatusPos.z - 0.006),
+      new THREE.Vector3(cx + side * 0.014 * scaleFactor, introitusPos.y - 0.004, introitusPos.z - 0.006),
+      new THREE.Vector3(cx + side * 0.004 * scaleFactor, introitusPos.y - 0.005, introitusPos.z - 0.032),
+    ]);
+    const labMinorMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(labMinorCurve, 16, 0.005 * scaleFactor, 10, false),
+      labiaMinoraMat.clone()
+    );
+    labMinorMesh.updateMatrix();
+    registerFemalePelvic(labMinorMesh, `Labium Minus (${sideLabel})`, "female_external_genitalia");
+
+    // Labium Majus (outer cutaneous fold framing pudendal cleft)
+    const labMajorCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cx + side * 0.022 * scaleFactor, subpubicY + 0.014, pubisFrontZ + 0.012),
+      new THREE.Vector3(cx + side * 0.032 * scaleFactor, urethralMeatusPos.y + 0.008, urethralMeatusPos.z + 0.014),
+      new THREE.Vector3(cx + side * 0.029 * scaleFactor, introitusPos.y - 0.006, introitusPos.z - 0.006),
+      new THREE.Vector3(cx + side * 0.014 * scaleFactor, introitusPos.y - 0.006, introitusPos.z - 0.044),
+    ]);
+    const labMajorGeo = new THREE.TubeGeometry(labMajorCurve, 18, 0.0125 * scaleFactor, 12, false);
+    const labMajorMesh = new THREE.Mesh(labMajorGeo, cutaneousVulvaMat.clone());
+    labMajorMesh.updateMatrix();
+    registerFemalePelvic(labMajorMesh, `Labium Majus (${sideLabel})`, "female_external_genitalia", { skinToneSync: true });
 
     // Levator Ani Pelvic Floor Muscular Sling
     const levatorGeo = new THREE.CylinderGeometry(
-      0.128 * scaleFactor,
-      0.052 * scaleFactor,
-      0.115 * scaleFactor,
+      0.118 * scaleFactor,
+      0.048 * scaleFactor,
+      0.105 * scaleFactor,
       16,
       1,
       true,
@@ -3199,8 +3474,8 @@ export function buildFemaleReproductiveSupplement(
       Math.PI
     );
     const levatorMesh = new THREE.Mesh(levatorGeo, pelvicMuscleMat.clone());
-    levatorMesh.position.copy(pOff(side * 0.056, -0.112, 0.006));
-    levatorMesh.rotation.z = side * 0.36;
+    levatorMesh.position.set(cx + side * 0.052 * scaleFactor, bladderMinY - 0.012, bladderCenterZ - 0.02);
+    levatorMesh.rotation.z = side * 0.38;
     levatorMesh.rotation.y = side === -1 ? Math.PI * 0.5 : -Math.PI * 0.5;
     levatorMesh.updateMatrix();
     registerFemalePelvic(levatorMesh, `Levator Ani Pelvic Floor (${sideLabel})`, "pelvic_floor");

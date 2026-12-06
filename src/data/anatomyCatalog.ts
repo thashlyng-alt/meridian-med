@@ -18,6 +18,7 @@ export type CameraPreset =
   | "thorax"
   | "abdomen"
   | "pelvis"
+  | "perineum"
   | "upper_limb"
   | "lower_limb";
 
@@ -122,6 +123,13 @@ export const GRAYS_PRACTICAL_PRESETS: Array<{
     region: "pelvis",
     prompt:
       "Gray's Anatomy for Students Ch. 5 Pelvis & Perineum: Levator ani pelvic diaphragm, ureteric constrictions, uterine artery/vas deferens crossing ureter ('water under bridge'), obturator neurovascular canal.",
+  },
+  {
+    id: "female_pelvis_perineum",
+    label: "Ch.5 Female Genitalia & Perineum",
+    region: "pelvis",
+    prompt:
+      "Gray's Anatomy for Students Ch. 5 Pelvis & Perineum: Anteverted uterus, Fallopian tubes, ovaries & suspensory ligaments, broad/round/uterosacral ligaments, vaginal fornices & Pouch of Douglas, plus vulva (mons pubis, labia majora/minora, clitoral body/glans/crura, vestibular bulbs, Bartholin glands, perineal body) and pudendal neurovascular supply.",
   },
 ];
 
@@ -518,21 +526,39 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
   },
   female_reproductive: {
     id: "female_reproductive",
-    name: "Uterus, Fallopian Tubes, Ovaries & Female Pelvis",
+    name: "Uterus, Fallopian Tubes, Ovaries & Vaginal Canal",
     pinLabel: "Uterus & Ovaries",
     system: "renal",
     systemLabel: "Genitourinary & Pelvis",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Female Reproductive Organs",
+    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Female Internal Genitalia",
     surfaceAnatomy:
       "Anteverted & anteflexed uterus sits posterosuperior to bladder; uterine fundus palpated suprapubic in pregnancy >12 weeks; adnexa assessed on bimanual exam in lateral fornices.",
     relations:
       "Uterus flanked by broad ligaments; Fallopian tubes (isthmus, ampulla, fimbriae) open into peritoneal cavity near ovaries in ovarian fossa; rectouterine pouch of Douglas is the most dependent peritoneal space.",
     bloodSupply:
-      "Uterine artery (internal iliac) crosses OVER ureter ('water under the bridge') near internal os; ovarian artery branches directly off abdominal aorta (L2); left ovarian vein drains to left renal vein, right to IVC.",
+      "Uterine artery (anterior division internal iliac) crosses OVER ureter ('water under the bridge') near internal os; ovarian artery branches directly off abdominal aorta (L2); left ovarian vein drains to left renal vein, right to IVC.",
     clinicalPearl:
       "In the Clinic: Uterine artery ligation during hysterectomy risks accidental ureteral injury at the crossover point; Culdocentesis / transvaginal ultrasound drains blood/fluid from the Pouch of Douglas via posterior vaginal fornix; ectopic pregnancy most commonly lodges in the ampulla of the Fallopian tube.",
     anchor: [0.0, 0.39, -0.06],
+  },
+  female_external_genitalia: {
+    id: "female_external_genitalia",
+    name: "Vulva, Clitoris, Labia, Vestibular Bulbs & Perineal Body",
+    pinLabel: "Female Genitalia",
+    system: "renal",
+    systemLabel: "Genitourinary & Pelvis",
+    graysRegion: "pelvis",
+    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Female External Genitalia",
+    surfaceAnatomy:
+      "Mons pubis overlies the pubic symphysis; paired labia majora enclose the pudendal cleft; labia minora bifurcate anteriorly to form the clitoral prepuce (hood) & frenulum around the glans clitoridis and join posteriorly at the fourchette. Within the vestibule sit the external urethral orifice (~2.5 cm below clitoris) and vaginal introitus.",
+    relations:
+      "Crura of clitoris attach to ischiopubic rami below the inferior pubic arch; paired vestibular bulbs flank the vaginal orifice deep to bulbospongiosus with Bartholin (greater vestibular) glands posterolaterally; perineal body separates vaginal introitus from the anal canal.",
+    bloodSupply:
+      "Internal pudendal artery & superficial/deep external pudendal branches; sensory innervation via ilioinguinal & genitofemoral nerves (anterior 1/3) and pudendal nerve S2–S4 (posterior 2/3 & dorsal nerve of clitoris).",
+    clinicalPearl:
+      "In the Clinic: Bartholin gland duct obstruction produces a painful cystic swelling posterolateral to the lower vaginal vestibule; pudendal nerve block at the ischial spine anesthetizes the perineum; perineal body rupture during childbirth predisposes to pelvic organ prolapse.",
+    anchor: [0.0, 0.25, 0.06],
   },
   male_reproductive: {
     id: "male_reproductive",

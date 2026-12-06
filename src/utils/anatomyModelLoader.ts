@@ -40,6 +40,8 @@ export interface AnatomyLandmarks {
   headBox?: THREE.Box3;
   thoraxBox?: THREE.Box3;
   pelvisBox?: THREE.Box3;
+  pubisBox?: THREE.Box3;
+  sacrumBox?: THREE.Box3;
   bladderBox?: THREE.Box3;
   leftArmBox?: THREE.Box3;
   rightArmBox?: THREE.Box3;
@@ -153,7 +155,7 @@ function openCacheDb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function getCachedGlb(key: string): Promise<ArrayBuffer | null> {
+export async function getCachedGlb(key: string): Promise<ArrayBuffer | null> {
   const db = await openCacheDb();
   if (!db) return null;
   return new Promise((resolve) => {
@@ -171,7 +173,7 @@ async function getCachedGlb(key: string): Promise<ArrayBuffer | null> {
   });
 }
 
-async function putCachedGlb(key: string, data: ArrayBuffer): Promise<void> {
+export async function putCachedGlb(key: string, data: ArrayBuffer): Promise<void> {
   const db = await openCacheDb();
   if (!db) return;
   return new Promise((resolve) => {
@@ -184,6 +186,38 @@ async function putCachedGlb(key: string, data: ArrayBuffer): Promise<void> {
       resolve();
     }
   });
+}
+
+export async function getOfflineAtlasCacheSummary(
+  manifestUrl = "/models/manifest.json"
+): Promise<{ cachedPacks: number; totalPacks: number; cachedBytes: number }> {
+  const manifest = await fetchAnatomyManifest(manifestUrl);
+  if (!manifest || !Array.isArray(manifest.packs)) {
+    return { cachedPacks: 0, totalPacks: 0, cachedBytes: 0 };
+  }
+  let cachedPacks = 0;
+  let cachedBytes = 0;
+  for (const pack of manifest.packs) {
+    const cacheKey = `${manifest.version}:${pack.id}:${pack.url}`;
+    const idbBuf = await getCachedGlb(cacheKey);
+    if (idbBuf && idbBuf.byteLength > 0) {
+      cachedPacks++;
+      cachedBytes += idbBuf.byteLength;
+      continue;
+    }
+    if (typeof caches !== "undefined") {
+      try {
+        const cachedResp = await caches.match(pack.url);
+        if (cachedResp?.ok) {
+          cachedPacks++;
+          cachedBytes += pack.sizeBytes || 0;
+        }
+      } catch {
+        /* ignore cache probe errors */
+      }
+    }
+  }
+  return { cachedPacks, totalPacks: manifest.packs.length, cachedBytes };
 }
 
 export async function clearGlbModelCache(): Promise<void> {
@@ -393,10 +427,13 @@ export function inferSystemAndCatalogId(
   if (/\b(ureter|bladder|urethra|detrusor|trigone)\b/.test(hay)) {
     return { system: "renal", structureId: "ureters_bladder", isVesselOrNerve: false, isHeart: false };
   }
-  if (/\b(uterus|uterine|ovary|ovarian|fallopian|cervix|vagina|clitoris|vulva|labium|broad ligament)\b/.test(hay)) {
+  if (/\b(mons pubis|labia majora|labia minora|labium|clitor|prepuce|vestibul|bartholin|introitus|fourchette|vulva|perineal body)\b/.test(hay)) {
+    return { system: "renal", structureId: "female_external_genitalia", isVesselOrNerve: false, isHeart: false };
+  }
+  if (/\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|salpinx|cervix|vagina|vaginal|broad ligament|round ligament|uterosacral|suspensory ligament)\b/.test(hay)) {
     return { system: "renal", structureId: "female_reproductive", isVesselOrNerve: false, isHeart: false };
   }
-  if (/\b(testis|testicle|prostate|penis|scrotum|seminal|vas deferens|epididym)\b/.test(hay)) {
+  if (/\b(testis|testes|testicle|testicular|prostate|prostatic|penis|penile|scrotum|seminal|vas deferens|ductus deferens|epididym|spermatic)\b/.test(hay)) {
     return { system: "renal", structureId: "male_reproductive", isVesselOrNerve: false, isHeart: false };
   }
   if (/\b(levator ani|pelvic floor|perine|coccygeus)\b/.test(hay)) {
@@ -715,13 +752,17 @@ function createRichZAnatomyMaterial(
   }
 
   // Renal & Pelvic/Reproductive
-  const isFemaleGen = /\b(uterus|uterine|ovary|ovarian|vagina|fallopian|cervix)\b/.test(lower);
+  const isFemaleGen = /\b(uterus|uterine|ovary|ovarian|vagina|fallopian|cervix|clitor|vestibular|bartholin|labia|labium|vulva|prepuce|introitus|mons pubis)\b/.test(lower);
   const isAdrenal = /\b(adrenal|suprarenal)\b/.test(lower);
-  const isPelvicMuscle = /\b(levator ani|pelvic floor|coccygeus|sphincter)\b/.test(lower);
+  const isPelvicMuscle = /\b(levator ani|pelvic floor|coccygeus|sphincter|perineal body)\b/.test(lower);
   const color = isFemaleGen
     ? /\b(ovary|ovarian)\b/.test(lower)
-      ? 0xdfa038
-      : 0xc44b6d
+      ? 0xf4dce2
+      : /\b(labia minora|prepuce|clitor|vestibular|introitus)\b/.test(lower)
+      ? 0xc65373
+      : /\b(labia majora|mons pubis)\b/.test(lower)
+      ? 0xdda480
+      : 0xc94263
     : isAdrenal
     ? 0xdf9416
     : isPelvicMuscle
@@ -820,9 +861,8 @@ function collectAncestorNames(obj: THREE.Object3D): string[] {
 export async function fetchAnatomyManifest(
   manifestUrl = "/models/manifest.json"
 ): Promise<AnatomyManifest | null> {
-  try {
-    const resp = await fetch(manifestUrl, { cache: "no-cache" });
-    if (!resp.ok) return null;
+  const parseManifestResp = async (resp: Response | null | undefined) => {
+    if (!resp || !resp.ok) return null;
     const ct = resp.headers.get("content-type") || "";
     if (!ct.includes("json")) return null;
     const data = (await resp.json()) as AnatomyManifest;
@@ -830,9 +870,24 @@ export async function fetchAnatomyManifest(
       return null;
     }
     return data;
+  };
+  try {
+    const resp = await fetch(manifestUrl, { cache: "no-cache" });
+    const parsed = await parseManifestResp(resp);
+    if (parsed) return parsed;
   } catch {
-    return null;
+    /* network unavailable; fall back to CacheStorage */
   }
+  if (typeof caches !== "undefined") {
+    try {
+      const cached = await caches.match(manifestUrl);
+      const parsed = await parseManifestResp(cached);
+      if (parsed) return parsed;
+    } catch {
+      /* ignore cache errors */
+    }
+  }
+  return null;
 }
 
 function createConfiguredGltfLoader(dracoPath = DEFAULT_DRACO_PATH) {
@@ -870,10 +925,10 @@ function parseFbxArrayBuffer(buffer: ArrayBuffer): THREE.Group {
 }
 
 const MALE_ONLY_MESH_PATTERN =
-  /\b(testis|testes|testicle|prostate|prostatic|penis|penile|glans penis|corpus cavernosum|corpus spongiosum|scrotum|scrotal|epididym|vas deferens|ductus deferens|seminal vesicle|seminal gland|ejaculatory duct|spermatic cord|cremaster)\b/i;
+  /\b(testis|testes|testicle|testicular|pampiniform|prostate|prostatic|penis|penile|glans penis|corpus cavernosum|corpus spongiosum|scrotum|scrotal|epididym|vas deferens|ductus deferens|seminal vesicle|seminal gland|ejaculatory duct|spermatic cord|cremaster|bulbospongios)\b/i;
 
 const FEMALE_ONLY_MESH_PATTERN =
-  /\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|salpinx|cervix|vagina|vaginal|clitoris|clitoral|vulva|labium|labia|broad ligament|round ligament of uterus|ovarian ligament|mammary|breast|areola|nipple|lactiferous)\b/i;
+  /\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|salpinx|cervix|vagina|vaginal|clitoris|clitoral|prepuce|vulva|labium|labia|mons pubis|vestibular|bartholin|introitus|fourchette|perineal body|broad ligament|round ligament of uterus|ovarian ligament|suspensory ligament|uterosacral|mammary|breast|areola|nipple|lactiferous)\b/i;
 
 function inferMeshSex(
   rawName: string,
@@ -1065,8 +1120,13 @@ function ingestLoadedScenes(
             landmarks.headBox = expandOptionalBox(landmarks.headBox, geo.boundingBox);
           } else if (/\b(rib|sternum|manubrium|xiphoid|clavicle)\b/.test(lower)) {
             landmarks.thoraxBox = expandOptionalBox(landmarks.thoraxBox, geo.boundingBox);
-          } else if (/\b(hip bone|ilium|ischium|pubis|sacrum|coccyx|pelvis)\b/.test(lower)) {
+          } else if (/\b(hip bone|ilium|ischium|pubis|pubic|sacrum|coccyx|pelvis)\b/.test(lower)) {
             landmarks.pelvisBox = expandOptionalBox(landmarks.pelvisBox, geo.boundingBox);
+            if (/\b(pubic symphysis|inferior pubic ligament|superior pubic ligament|interpubic disc|pubic crest)\b/.test(lower)) {
+              landmarks.pubisBox = expandOptionalBox(landmarks.pubisBox, geo.boundingBox);
+            } else if (/\b(sacrum|coccyx)\b/.test(lower)) {
+              landmarks.sacrumBox = expandOptionalBox(landmarks.sacrumBox, geo.boundingBox);
+            }
           } else if (/\b(humerus|radius|ulna|scaphoid|lunate|metacarpal|carpal)\b/.test(lower)) {
             if (meshCenter.x >= 0) {
               landmarks.leftArmBox = expandOptionalBox(landmarks.leftArmBox, geo.boundingBox);
@@ -1181,9 +1241,17 @@ export async function loadManifestGlbPacks(
     const cacheKey = `${manifest.version}:${pack.id}:${pack.url}`;
     let buffer = await getCachedGlb(cacheKey);
     if (!buffer) {
-      const resp = await fetch(pack.url);
-      if (!resp.ok) {
-        throw new Error(`Failed to fetch ${pack.url} (${resp.status})`);
+      let resp: Response | null = null;
+      try {
+        resp = await fetch(pack.url);
+      } catch {
+        resp = null;
+      }
+      if ((!resp || !resp.ok) && typeof caches !== "undefined") {
+        resp = (await caches.match(pack.url)) || resp;
+      }
+      if (!resp || !resp.ok) {
+        throw new Error(`Failed to fetch ${pack.url} (${resp?.status ?? "offline"})`);
       }
       buffer = await resp.arrayBuffer();
       void putCachedGlb(cacheKey, buffer);

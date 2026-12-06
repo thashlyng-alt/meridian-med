@@ -2679,6 +2679,214 @@ Styles required:
     }
   });
 
+  // 5. Turbo Pack: One-click Lecture/Notes -> Summary + Cheat Sheet + Cloze + Quiz + Flashcards + Audio Script
+  app.post("/api/ai/turbo-pack", async (req, res) => {
+    const {
+      topic = "",
+      notes = "",
+      track = "uct_clinical",
+      profile,
+    } = req.body ?? {};
+
+    if (!String(topic).trim() && !String(notes).trim()) {
+      res.status(400).json({ error: "Please provide a topic or drop/paste lecture notes." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    try {
+      const ai = getAiClient();
+      const prompt = `Create a unified Turbo AI-style Medical Study Pack for ${studentName} (${track}, UCT MBChB + SA STG/EML + AMBOSS standard).
+TOPIC: ${topic || "High-Yield Medical Topic"}
+NOTES / SOURCE TEXT:
+${String(notes || "").slice(0, 14000)}
+
+Produce ALL of the following in one crisp JSON bundle:
+1. title: Clear study pack title.
+2. topic: Concise 2-4 word medical discipline/topic tag.
+3. executiveSummary: 2-3 punchy sentences capturing the core mechanism, diagnostic trigger, and management priority.
+4. cheatSheet: 3-4 structured sections (heading, 3-5 high-yield bullets, and keyNumbers like diagnostic cutoffs/doses).
+5. clozeCards: 6 fill-in-the-blank memory items where "promptWithBlank" replaces ONE crucial term/drug/number with "____" and "answer" is that exact 1-4 word answer.
+6. questions: 4 clinical Single-Best-Answer (SBA) MCQs with 5 plausible options (0-4 correctIndex), whyDistractorsWrong, clinicalPearl, and topicTag.
+7. flashcards: 6 Active Recall cards (front, back, clinicalPearl, highYieldTag).
+8. podcastScript: 6 conversational study-podcast turns alternating between "Dr. Sam" and "Alex" walking through the highest-yield exam points naturally.
+
+Use clean Unicode symbols (SpO₂, K⁺, HCO₃⁻, ≥, ≤).`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              executiveSummary: { type: Type.STRING },
+              cheatSheet: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    heading: { type: Type.STRING },
+                    bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    keyNumbers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  },
+                  required: ["heading", "bullets", "keyNumbers"],
+                },
+              },
+              clozeCards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    promptWithBlank: { type: Type.STRING },
+                    answer: { type: Type.STRING },
+                    hint: { type: Type.STRING },
+                    clinicalPearl: { type: Type.STRING },
+                  },
+                  required: ["promptWithBlank", "answer", "hint", "clinicalPearl"],
+                },
+              },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    stem: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                    whyDistractorsWrong: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    clinicalPearl: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                  },
+                  required: ["stem", "options", "correctIndex", "explanation", "clinicalPearl", "topicTag"],
+                },
+              },
+              flashcards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    clinicalPearl: { type: Type.STRING },
+                    highYieldTag: { type: Type.STRING },
+                  },
+                  required: ["front", "back", "clinicalPearl", "highYieldTag"],
+                },
+              },
+              podcastScript: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    speaker: { type: Type.STRING },
+                    line: { type: Type.STRING },
+                  },
+                  required: ["speaker", "line"],
+                },
+              },
+            },
+            required: [
+              "title",
+              "topic",
+              "executiveSummary",
+              "cheatSheet",
+              "clozeCards",
+              "questions",
+              "flashcards",
+              "podcastScript",
+            ],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 6. Thea-style Smart Study: Adaptive Memorize & Cloze Mastery Set
+  app.post("/api/ai/smart-study", async (req, res) => {
+    const {
+      topic = "",
+      notes = "",
+      count = 8,
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    if (!String(topic).trim() && !String(notes).trim()) {
+      res.status(400).json({ error: "Please provide a topic or study notes for Smart Study." });
+      return;
+    }
+
+    const safeCount = Math.min(Math.max(Number(count) || 8, 4), 12);
+    try {
+      const ai = getAiClient();
+      const prompt = `Build an adaptive Smart Study & Memorize drill set (${safeCount} items) for ${track} medical students.
+TOPIC: ${topic || "Clinical Medicine"}
+NOTES:
+${String(notes || "").slice(0, 8000)}
+
+Rules for each item:
+- "promptWithBlank": A crisp clinical/pathophysiological statement with ONE high-yield term, drug, threshold, or anatomical structure replaced by "____".
+- "answer": Exact concise 1-4 word missing term.
+- "distractors": Exactly 3 plausible medical distractors (different from "answer") so the student can also play Quick Choice mode.
+- "hint": A short clue (e.g., mechanism or first-letter hint) without giving away the answer directly.
+- "explanation": 1-2 sentence high-yield explanation.
+- "topicTag": Short subtopic tag (2-4 words).
+Use clean Unicode (SpO₂, K⁺, HCO₃⁻, ≥, ≤).`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    promptWithBlank: { type: Type.STRING },
+                    answer: { type: Type.STRING },
+                    distractors: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    hint: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                  },
+                  required: [
+                    "promptWithBlank",
+                    "answer",
+                    "distractors",
+                    "hint",
+                    "explanation",
+                    "topicTag",
+                  ],
+                },
+              },
+            },
+            required: ["title", "topic", "items"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Production and Vite Dev Serving
 
   if (process.env.NODE_ENV !== "production") {

@@ -59,6 +59,16 @@ export default defineConfig(() => {
               },
             },
             {
+              // Draco WASM/JS decoders for 3D GLB decompression offline
+              urlPattern: /\/draco\/.*\.(wasm|js)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'anatomy-draco-cache',
+                expiration: { maxEntries: 12, maxAgeSeconds: 60 * 60 * 24 * 180 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {

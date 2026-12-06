@@ -30,7 +30,8 @@ interface CommandPaletteModalProps {
   darkMode: boolean;
   track: ExamTrack;
   onSelectView: (view: WorkspaceView) => void;
-  onOpenAnatomySystem: (sys: BodySystemId) => void;
+  onOpenAnatomySystem: (sys: BodySystemId, structureId?: string) => void;
+  onOpenStudyLabTab?: (tab: "quiz" | "teach_back" | "socratic" | "mnemonic" | "focus_stats") => void;
   onNewNotebookChat: () => void;
   onToggleDarkMode: () => void;
   onOpenToolkit: () => void;
@@ -57,6 +58,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   track,
   onSelectView,
   onOpenAnatomySystem,
+  onOpenStudyLabTab,
   onNewNotebookChat,
   onToggleDarkMode,
   onOpenToolkit,
@@ -141,7 +143,47 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           onOpenProfile();
           onClose();
         },
-      }
+      },
+      ...(onOpenStudyLabTab
+        ? ([
+            {
+              id: "act-studylab-quiz",
+              group: "Quick Actions" as const,
+              title: "Study Lab: Generate or Practice Quiz",
+              subtitle: "SBA MCQs, weak spots & offline quiz library",
+              keywords: "quiz mcq study lab test weak spots",
+              icon: Search,
+              run: () => {
+                onOpenStudyLabTab("quiz");
+                onClose();
+              },
+            },
+            {
+              id: "act-studylab-teach",
+              group: "Quick Actions" as const,
+              title: "Study Lab: Teach-Back Memory Test",
+              subtitle: "Explain from memory & get graded out of 100",
+              keywords: "teach back memory explain recall study lab",
+              icon: Search,
+              run: () => {
+                onOpenStudyLabTab("teach_back");
+                onClose();
+              },
+            },
+            {
+              id: "act-studylab-pomo",
+              group: "Quick Actions" as const,
+              title: "Study Lab: Pomodoro Timer & 7-Day Stats",
+              subtitle: "25-minute focus timer, streak & weak spots",
+              keywords: "pomodoro timer focus stats streak study lab",
+              icon: Search,
+              run: () => {
+                onOpenStudyLabTab("focus_stats");
+                onClose();
+              },
+            },
+          ] as PaletteCommand[])
+        : [])
     );
 
     (Object.keys(TRACK_LABELS) as ExamTrack[]).forEach((tKey) => {
@@ -169,7 +211,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: `${s.name} ${s.pinLabel} ${s.systemLabel} ${s.graysRegion} anatomy 3d`,
         icon: Box,
         run: () => {
-          onOpenAnatomySystem(s.system);
+          onOpenAnatomySystem(s.system, s.id);
           onClose();
         },
       });
@@ -183,6 +225,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     track,
     onSelectView,
     onOpenAnatomySystem,
+    onOpenStudyLabTab,
     onNewNotebookChat,
     onToggleDarkMode,
     onOpenToolkit,

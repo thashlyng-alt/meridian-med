@@ -102,7 +102,8 @@ interface NotebookWorkspaceProps {
   onSendMessage: (
     text: string,
     attachment?: AttachmentPayload,
-    overrideMode?: TutorMode
+    overrideMode?: TutorMode,
+    contextDirective?: string
   ) => void;
   onSaveCardsToRecall: (
     title: string,
@@ -187,6 +188,51 @@ const QUICK_CLINICAL_CHIPS = [
   "SA STG / EML Treatment Regimen",
   "Differential Diagnosis Comparison Table",
   "Summarize Ashraaf Surgical Principles",
+];
+
+type LearningLensId =
+  | "standard"
+  | "feynman"
+  | "mechanism"
+  | "ward_pitch"
+  | "exam_traps";
+
+const LEARNING_LENSES: Array<{
+  id: LearningLensId;
+  label: string;
+  directive?: string;
+}> = [
+  { id: "standard", label: "Standard AMBOSS" },
+  {
+    id: "feynman",
+    label: "Feynman Simple",
+    directive:
+      "LEARNING LENS — FEYNMAN SIMPLE: Explain using crystal-clear plain-English intuition, everyday clinical analogies, and zero unnecessary jargon before tying back to key exam terms.",
+  },
+  {
+    id: "mechanism",
+    label: "Deep Mechanism",
+    directive:
+      "LEARNING LENS — DEEP MECHANISM: Emphasize first-principles cellular physiology, receptor pathways, biochemical cascades, and why each sign or lab change occurs.",
+  },
+  {
+    id: "ward_pitch",
+    label: "60s Ward Pitch",
+    directive:
+      "LEARNING LENS — 60s WARD ROUND PITCH: Be ultra-concise, scannable, and practical for groote schuur ward presentation — Lead with 1-line assessment, critical investigations, and SA STG first-line plan.",
+  },
+  {
+    id: "exam_traps",
+    label: "Examiner Traps",
+    directive:
+      "LEARNING LENS — BOARD EXAMINER TRAPS: Focus sharply on look-alike differentials, classic exam distractors, contraindications, and subtle next-best-step pivots.",
+  },
+];
+
+const FOLLOWUP_SUGGESTIONS = [
+  "Contrast the top differentials in a comparison table",
+  "What are the SA STG contraindications & drug traps here?",
+  "Give me 1 vivid mnemonic + 1 clinical vignette to test me",
 ];
 
 const STUDIO_FOCUS_CHIPS = [
@@ -502,6 +548,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   >({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
+  const [learningLens, setLearningLens] = useState<LearningLensId>("standard");
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
@@ -793,13 +840,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   };
 
+  const activeLensDirective =
+    LEARNING_LENSES.find((l) => l.id === learningLens)?.directive;
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = input.trim();
     if ((!trimmed && !attachment) || isStreaming) return;
     onSendMessage(
       trimmed || "Explain this uploaded material clearly.",
-      attachment
+      attachment,
+      undefined,
+      activeLensDirective
     );
     setInput("");
     setAttachment(undefined);
@@ -2626,7 +2678,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
               ) : (
                 <div className="space-y-6">
-                  {messages.map((msg) => {
+                  {messages.map((msg, msgIdx) => {
                     if (msg.role === "user") {
                       return (
                         <div key={msg.id} className="flex justify-end">
@@ -2655,6 +2707,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                         </div>
                       );
                     }
+
+                    const isLatestCompletedAssistant =
+                      msgIdx === messages.length - 1 && !msg.isStreaming && Boolean(msg.content);
 
                     return (
                       <div key={msg.id} className="flex items-start gap-3">
@@ -2697,77 +2752,150 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               msg.content,
                               msg.id
                             );
+                            const snippet = msg.content.slice(0, 700);
                             return (
-                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(msg.content);
-                                    setCopiedId(msg.id);
-                                    setTimeout(() => setCopiedId(null), 1500);
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                                >
-                                  {copiedId === msg.id ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                  {copiedId === msg.id ? "Copied" : "Copy"}
-                                </button>
-
-                                {embeddedArtifact ? (
+                              <div className="space-y-2 pt-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <button
-                                    type="button"
-                                    onClick={() => openInteractiveArtifact(embeddedArtifact)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-xs transition cursor-pointer"
-                                  >
-                                    <Code2 className="w-3.5 h-3.5" />
-                                    Open Interactive Artifact
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={studioLoading}
                                     onClick={() => {
-                                      setStudioFocus(msg.content.slice(0, 120));
-                                      void handleGenerateStudio("interactive_artifact", [
-                                        {
-                                          id: `msg-${msg.id}`,
-                                          title: "Study Buddy Answer",
-                                          kind: "studio_saved",
-                                          systemTag: "all",
-                                          content: msg.content,
-                                          selected: true,
-                                          addedAt: Date.now(),
-                                        },
-                                      ]);
+                                      navigator.clipboard.writeText(msg.content);
+                                      setCopiedId(msg.id);
+                                      setTimeout(() => setCopiedId(null), 1500);
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-violet-500/10 hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 border border-violet-500/25 transition cursor-pointer disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
-                                    <Code2 className="w-3.5 h-3.5" />
-                                    Visualize as Interactive Canvas
+                                    {copiedId === msg.id ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                    {copiedId === msg.id ? "Copied" : "Copy"}
                                   </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isStreaming}
+                                    onClick={() =>
+                                      onSendMessage(
+                                        `Rewrite your previous explanation using the Feynman technique so it's crystal-clear and intuitive:\n\n"${snippet}..."`,
+                                        undefined,
+                                        "synthesis",
+                                        LEARNING_LENSES.find((l) => l.id === "feynman")?.directive
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                  >
+                                    Explain Simpler
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isStreaming}
+                                    onClick={() =>
+                                      onSendMessage(
+                                        `Test me with 3 rapid-fire clinical questions (single-best-answer) based on your last response. Wait for my answers before revealing keys.`,
+                                        undefined,
+                                        "drill",
+                                        activeLensDirective
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                  >
+                                    <HelpCircle className="w-3.5 h-3.5" />
+                                    Test Me (3 Qs)
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isStreaming}
+                                    onClick={() =>
+                                      onSendMessage(
+                                        `Condense your previous answer into a crisp 60-second Groote Schuur ward-round pitch with the essential SA STG plan.`,
+                                        undefined,
+                                        "synthesis",
+                                        LEARNING_LENSES.find((l) => l.id === "ward_pitch")?.directive
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                  >
+                                    60s Ward Summary
+                                  </button>
+
+                                  {embeddedArtifact ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => openInteractiveArtifact(embeddedArtifact)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      <Code2 className="w-3.5 h-3.5" />
+                                      Open Interactive Artifact
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={studioLoading}
+                                      onClick={() => {
+                                        setStudioFocus(msg.content.slice(0, 120));
+                                        void handleGenerateStudio("interactive_artifact", [
+                                          {
+                                            id: `msg-${msg.id}`,
+                                            title: "Study Buddy Answer",
+                                            kind: "studio_saved",
+                                            systemTag: "all",
+                                            content: msg.content,
+                                            selected: true,
+                                            addedAt: Date.now(),
+                                          },
+                                        ]);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-violet-500/10 hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 border border-violet-500/25 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Code2 className="w-3.5 h-3.5" />
+                                      Visualize as Interactive Canvas
+                                    </button>
+                                  )}
+
+                                  <button
+                                    onClick={() =>
+                                      handleGenerateMatrixFromMessage(msg.content)
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    <BookOpen className="w-3.5 h-3.5" />
+                                    Comparison Table
+                                  </button>
+
+                                  <button
+                                    onClick={() =>
+                                      handleExtractCardsFromMessage(msg.content)
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    <Layers className="w-3.5 h-3.5" />
+                                    Save as Flashcards
+                                  </button>
+                                </div>
+
+                                {isLatestCompletedAssistant && (
+                                  <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] text-[#5F6368] dark:text-slate-400 mr-1">
+                                      Next step:
+                                    </span>
+                                    {FOLLOWUP_SUGGESTIONS.map((sugg) => (
+                                      <button
+                                        key={sugg}
+                                        type="button"
+                                        disabled={isStreaming}
+                                        onClick={() =>
+                                          onSendMessage(sugg, undefined, "synthesis", activeLensDirective)
+                                        }
+                                        className="px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-white/10 bg-white dark:bg-white/5 hover:border-[#0B57D0] dark:hover:border-cyan-400 text-[11px] text-[#0B57D0] dark:text-cyan-300 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                      >
+                                        {sugg}
+                                      </button>
+                                    ))}
+                                  </div>
                                 )}
-
-                                <button
-                                  onClick={() =>
-                                    handleGenerateMatrixFromMessage(msg.content)
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                                >
-                                  <BookOpen className="w-3.5 h-3.5" />
-                                  Comparison Table
-                                </button>
-
-                                <button
-                                  onClick={() =>
-                                    handleExtractCardsFromMessage(msg.content)
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                                >
-                                  <Layers className="w-3.5 h-3.5" />
-                                  Save as Flashcards
-                                </button>
                               </div>
                             );
                           })()}
@@ -2925,7 +3053,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </form>
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#5F6368] dark:text-slate-400">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Tutor Mode"
                     value={mode}
@@ -2948,6 +3076,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     {Object.entries(TRACK_LABELS).map(([k, v]) => (
                       <option key={k} value={k} className="dark:bg-[#11151F]">
                         {v.short}
+                      </option>
+                    ))}
+                  </select>
+                  <span aria-hidden="true">·</span>
+                  <select
+                    aria-label="Claude Learning Lens"
+                    value={learningLens}
+                    onChange={(e) => setLearningLens(e.target.value as LearningLensId)}
+                    className="bg-transparent font-medium text-[#0B57D0] dark:text-cyan-400 outline-none cursor-pointer"
+                  >
+                    {LEARNING_LENSES.map((lens) => (
+                      <option key={lens.id} value={lens.id} className="dark:bg-[#11151F]">
+                        Lens: {lens.label}
                       </option>
                     ))}
                   </select>

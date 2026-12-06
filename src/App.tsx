@@ -25,6 +25,10 @@ import {
   HardDriveDownload,
   WifiOff,
   ShieldAlert,
+  Pill,
+  Scan,
+  Calculator,
+  Clock,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -52,9 +56,18 @@ import type {
   SavedQuiz,
   StudyStats,
   AskLaterItem,
+  TeachBackResult,
+  SavedMnemonicSet,
 } from "./types";
-import { StudyLabView } from "./components/StudyLabView";
+import { StudyLabView, type StudyLabTab } from "./components/StudyLabView";
 import { OfflineHubView } from "./components/OfflineHubView";
+import { ECGAnalyzerView } from "./components/ECGAnalyzerView";
+import { PharmacologyMatrix } from "./components/PharmacologyMatrix";
+import { RadiologyViewer } from "./components/RadiologyViewer";
+import { MedicalCalculatorsView } from "./components/MedicalCalculatorsView";
+import { AmbossQbankView } from "./components/AmbossQbankView";
+import { DifferentialMatrixView } from "./components/DifferentialMatrixView";
+import { UWorldExamBuilderView } from "./components/UWorldExamBuilderView";
 
 import {
   DEFAULT_USER_PROFILE,
@@ -118,6 +131,8 @@ const STORAGE_KEYS = {
   quizzes: "meridian_quizzes_v1",
   studyStats: "meridian_study_stats_v1",
   askLaterQueue: "meridian_ask_later_queue_v1",
+  teachBackHistory: "meridian_teach_back_history_v1",
+  savedMnemonics: "meridian_saved_mnemonics_v1",
   disclaimerAccepted: "meridian_disclaimer_accepted_v1",
 };
 
@@ -141,6 +156,8 @@ registerSyncKeys([
   STORAGE_KEYS.quizzes,
   STORAGE_KEYS.studyStats,
   STORAGE_KEYS.askLaterQueue,
+  STORAGE_KEYS.teachBackHistory,
+  STORAGE_KEYS.savedMnemonics,
 ]);
 
 
@@ -199,6 +216,13 @@ const V6_NEW_VIEWS: WorkspaceView[] = [
   "ward_log",
   "study_lab",
   "offline_backup",
+  "ecg_lab",
+  "pharmacology",
+  "radiology",
+  "calculators",
+  "amboss_qbank",
+  "differential_matrix",
+  "uworld_exam",
 ];
 
 
@@ -362,6 +386,13 @@ export default function App() {
   const [thinkingDepth, setThinkingDepth] = useState<ThinkingDepth>("balanced");
   const [systemFocus, setSystemFocus] = useState<BodySystemId>("all");
   const [atlasSystem, setAtlasSystem] = useState<BodySystemId>("all");
+  const [atlasStructureJump, setAtlasStructureJump] = useState<{
+    structureId: string;
+    timestamp: number;
+  } | null>(null);
+  const [studyLabInitialTab, setStudyLabInitialTab] = useState<StudyLabTab | undefined>(
+    undefined
+  );
   const [tailoredAtlasContext, setTailoredAtlasContext] =
     useState<TailoredLabContext | null>(null);
 
@@ -428,6 +459,12 @@ export default function App() {
   const [askLaterQueue, setAskLaterQueue] = useState<AskLaterItem[]>(() =>
     loadFromStorage(STORAGE_KEYS.askLaterQueue, [])
   );
+  const [teachBackHistory, setTeachBackHistory] = useState<TeachBackResult[]>(() =>
+    loadFromStorage(STORAGE_KEYS.teachBackHistory, [])
+  );
+  const [savedMnemonics, setSavedMnemonics] = useState<SavedMnemonicSet[]>(() =>
+    loadFromStorage(STORAGE_KEYS.savedMnemonics, [])
+  );
   const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(() =>
     !loadFromStorage<boolean>(STORAGE_KEYS.disclaimerAccepted, false)
   );
@@ -449,6 +486,7 @@ export default function App() {
 
     for (const item of pendingItems) {
       try {
+        let processed = false;
         if (item.type === "quiz") {
           const resp = await fetch("/api/ai/quiz-lab", {
             method: "POST",
@@ -456,7 +494,7 @@ export default function App() {
             body: JSON.stringify(item.payload),
           });
           const data = await resp.json();
-          if (resp.ok && data.questions) {
+          if (resp.ok && Array.isArray(data.questions)) {
             const newQuiz: SavedQuiz = {
               id: `quiz-queued-${Date.now()}`,
               title: data.title || `${item.payload?.topic || "Clinical"} Practice Quiz`,
@@ -470,10 +508,50 @@ export default function App() {
               })),
             };
             setQuizzes((prev) => [newQuiz, ...prev]);
+            processed = true;
+          }
+        } else if (item.type === "teach_back") {
+          const resp = await fetch("/api/ai/teach-back", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          const data = await resp.json();
+          if (resp.ok && typeof data.score === "number") {
+            const evaluated: TeachBackResult = {
+              ...data,
+              id: `tb-queued-${Date.now()}`,
+              topic: data.topic || item.payload?.topic || "Clinical Concept",
+              assessedAt: Date.now(),
+            };
+            setTeachBackHistory((prev) => [evaluated, ...prev].slice(0, 30));
+            processed = true;
+          }
+        } else if (item.type === "mnemonic") {
+          const resp = await fetch("/api/ai/mnemonic-maker", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          const data = await resp.json();
+          if (resp.ok && Array.isArray(data.mnemonics) && data.mnemonics.length > 0) {
+            const now = Date.now();
+            const setItem: SavedMnemonicSet = {
+              id: `mnset-queued-${now}`,
+              topic: data.topic || item.payload?.topic || "High-Yield Mnemonic",
+              createdAt: now,
+              items: data.mnemonics.map((m: any, idx: number) => ({
+                ...m,
+                id: `mn-q-${now}-${idx}`,
+              })),
+            };
+            setSavedMnemonics((prev) => [setItem, ...prev].slice(0, 40));
+            processed = true;
           }
         }
-        // Remove item from queue upon success
-        setAskLaterQueue((prev) => prev.filter((i) => i.id !== item.id));
+        if (processed) {
+          setAskLaterQueue((prev) => prev.filter((i) => i.id !== item.id));
+        }
       } catch {
         // Leave in queue for next reconnect attempt
       }
@@ -517,6 +595,14 @@ export default function App() {
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.askLaterQueue, askLaterQueue);
   }, [askLaterQueue]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.teachBackHistory, teachBackHistory);
+  }, [teachBackHistory]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.savedMnemonics, savedMnemonics);
+  }, [savedMnemonics]);
 
 
   useEffect(() => {
@@ -703,6 +789,16 @@ export default function App() {
       key: STORAGE_KEYS.askLaterQueue,
       value: askLaterQueue,
       apply: (v) => Array.isArray(v) && setAskLaterQueue(v),
+    },
+    {
+      key: STORAGE_KEYS.teachBackHistory,
+      value: teachBackHistory,
+      apply: (v) => Array.isArray(v) && setTeachBackHistory(v),
+    },
+    {
+      key: STORAGE_KEYS.savedMnemonics,
+      value: savedMnemonics,
+      apply: (v) => Array.isArray(v) && setSavedMnemonics(v),
     },
   ]);
 
@@ -1326,6 +1422,8 @@ export default function App() {
       quizzes,
       studyStats,
       askLaterQueue,
+      teachBackHistory,
+      savedMnemonics,
       sessions: sessions.slice(0, 15),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -1375,6 +1473,8 @@ export default function App() {
     if (Array.isArray(parsed.quizzes)) setQuizzes(parsed.quizzes);
     if (parsed.studyStats && typeof parsed.studyStats === "object") setStudyStats(parsed.studyStats);
     if (Array.isArray(parsed.askLaterQueue)) setAskLaterQueue(parsed.askLaterQueue);
+    if (Array.isArray(parsed.teachBackHistory)) setTeachBackHistory(parsed.teachBackHistory);
+    if (Array.isArray(parsed.savedMnemonics)) setSavedMnemonics(parsed.savedMnemonics);
     if (Array.isArray(parsed.sessions) && parsed.sessions.length > 0) {
       setSessions(parsed.sessions);
       setActiveSessionId(parsed.sessions[0].id);
@@ -1482,6 +1582,48 @@ export default function App() {
         shortLabel: "Offline Hub",
         icon: isOnline ? HardDriveDownload : WifiOff,
         badge: askLaterQueue.length || undefined,
+      },
+      ecg_lab: {
+        id: "ecg_lab",
+        label: "ECG & Rhythm Lab",
+        shortLabel: "ECG Lab",
+        icon: Activity,
+      },
+      pharmacology: {
+        id: "pharmacology",
+        label: "Pharmacology Matrix",
+        shortLabel: "Pharm",
+        icon: Pill,
+      },
+      radiology: {
+        id: "radiology",
+        label: "Radiology & Imaging Lab",
+        shortLabel: "Radiology",
+        icon: Scan,
+      },
+      calculators: {
+        id: "calculators",
+        label: "Clinical Calculators",
+        shortLabel: "Calculators",
+        icon: Calculator,
+      },
+      amboss_qbank: {
+        id: "amboss_qbank",
+        label: "AMBOSS Qbank Simulator",
+        shortLabel: "AMBOSS Qbank",
+        icon: BookOpen,
+      },
+      differential_matrix: {
+        id: "differential_matrix",
+        label: "Differential Diagnosis Matrix",
+        shortLabel: "Differentials",
+        icon: Stethoscope,
+      },
+      uworld_exam: {
+        id: "uworld_exam",
+        label: "UWorld Qbank & Timed Exam",
+        shortLabel: "UWorld Exam",
+        icon: Clock,
       },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
@@ -1870,6 +2012,7 @@ export default function App() {
           {activeView === "anatomy" && (
             <AnatomyAtlas3D
               initialSystem={atlasSystem}
+              initialStructureJump={atlasStructureJump}
               darkMode={darkMode}
               sources={sources}
               cases={cases}
@@ -2031,6 +2174,24 @@ export default function App() {
                   },
                 ])
               }
+              initialTab={studyLabInitialTab}
+              teachBackHistory={teachBackHistory}
+              onSaveTeachBack={(res) =>
+                setTeachBackHistory((prev) => [res, ...prev.filter((r) => r.id !== res.id)].slice(0, 30))
+              }
+              onDeleteTeachBack={(id) =>
+                setTeachBackHistory((prev) => prev.filter((r) => r.id !== id))
+              }
+              savedMnemonics={savedMnemonics}
+              onSaveMnemonicSet={(setItem) =>
+                setSavedMnemonics((prev) => [setItem, ...prev.filter((m) => m.id !== setItem.id)].slice(0, 40))
+              }
+              onDeleteMnemonicSet={(id) =>
+                setSavedMnemonics((prev) => prev.filter((m) => m.id !== id))
+              }
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
             />
           )}
 
@@ -2053,8 +2214,26 @@ export default function App() {
               flashcardsCount={decks.reduce((acc, d) => acc + d.cards.length, 0)}
               casesCount={cases.length}
               sourcesCount={sources.length}
+              teachBackCount={teachBackHistory.length}
+              mnemonicsCount={savedMnemonics.length}
+              syncStatus={sync.status}
+              lastSyncedAt={sync.lastSyncedAt}
             />
           )}
+
+          {activeView === "ecg_lab" && <ECGAnalyzerView />}
+
+          {activeView === "pharmacology" && <PharmacologyMatrix />}
+
+          {activeView === "radiology" && <RadiologyViewer />}
+
+          {activeView === "calculators" && <MedicalCalculatorsView />}
+
+          {activeView === "amboss_qbank" && <AmbossQbankView />}
+
+          {activeView === "differential_matrix" && <DifferentialMatrixView />}
+
+          {activeView === "uworld_exam" && <UWorldExamBuilderView />}
         </main>
       </div>
 
@@ -2128,9 +2307,16 @@ export default function App() {
         darkMode={darkMode}
         track={track}
         onSelectView={(v) => setActiveView(v)}
-        onOpenAnatomySystem={(sys) => {
+        onOpenAnatomySystem={(sys, structureId) => {
           setAtlasSystem(sys);
+          if (structureId) {
+            setAtlasStructureJump({ structureId, timestamp: Date.now() });
+          }
           setActiveView("anatomy");
+        }}
+        onOpenStudyLabTab={(tab) => {
+          setStudyLabInitialTab(tab);
+          setActiveView("study_lab");
         }}
         onNewNotebookChat={handleNewSession}
         onToggleDarkMode={() => setDarkMode((d) => !d)}

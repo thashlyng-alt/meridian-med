@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import type { AskLaterItem, SavedQuiz, StudyStats } from "../types";
 import { FileDropzone } from "./FileDropzone";
+import { getOfflineAtlasCacheSummary, putCachedGlb } from "../utils/anatomyModelLoader";
 
 interface OfflineHubViewProps {
   isOnline: boolean;
@@ -38,12 +39,15 @@ interface OfflineHubViewProps {
   flashcardsCount: number;
   casesCount: number;
   sourcesCount: number;
+  teachBackCount?: number;
+  mnemonicsCount?: number;
+  syncStatus?: string;
+  lastSyncedAt?: number | null;
 }
 
 export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
   isOnline,
   quizzes,
-  onSaveQuiz,
   studyStats,
   askLaterQueue,
   onClearQueue,
@@ -54,19 +58,33 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
   flashcardsCount,
   casesCount,
   sourcesCount,
+  teachBackCount = 0,
+  mnemonicsCount = 0,
+  syncStatus,
+  lastSyncedAt,
 }) => {
   const [isPersisted, setIsPersisted] = useState<boolean | null>(null);
   const [persistChecking, setPersistChecking] = useState(false);
   const [isDownloadingAnatomy, setIsDownloadingAnatomy] = useState(false);
   const [anatomyDownloadStatus, setAnatomyDownloadStatus] = useState<string | null>(null);
+  const [atlasCacheInfo, setAtlasCacheInfo] = useState<{
+    cachedPacks: number;
+    totalPacks: number;
+    cachedBytes: number;
+  }>({ cachedPacks: 0, totalPacks: 0, cachedBytes: 0 });
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
   const [restoreStatus, setRestoreStatus] = useState<string | null>(null);
 
-  // Check browser persistent storage
+  const refreshAtlasCacheInfo = () => {
+    void getOfflineAtlasCacheSummary().then(setAtlasCacheInfo).catch(() => {});
+  };
+
+  // Check browser persistent storage and 3D atlas cache readiness
   useEffect(() => {
     if (navigator.storage && navigator.storage.persisted) {
       navigator.storage.persisted().then(setIsPersisted).catch(() => setIsPersisted(false));
     }
+    refreshAtlasCacheInfo();
   }, []);
 
   const handleRequestPersistence = async () => {
@@ -82,7 +100,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
     }
   };
 
-  // Pre-cache 3D Anatomy Atlas GLB packs, Draco decoders, and app shell
+  // Pre-cache 3D Anatomy Atlas GLB packs (both CacheStorage & IndexedDB), Draco decoders, and app shell
   const handleDownloadAnatomyOffline = async () => {
     setIsDownloadingAnatomy(true);
     setAnatomyDownloadStatus("Pre-caching 3D geometry and anatomy atlas...");
@@ -100,14 +118,18 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         if (manifestResp?.ok) {
           await modelCache.put("/models/manifest.json", manifestResp.clone());
           const manifest = await manifestResp.json();
-          const packs: Array<{ url: string; label?: string }> = Array.isArray(manifest.packs) ? manifest.packs : [];
+          const version = manifest.version || "1.2.0";
+          const packs: Array<{ id: string; url: string; label?: string }> = Array.isArray(manifest.packs)
+            ? manifest.packs
+            : [];
           for (let i = 0; i < packs.length; i++) {
             const p = packs[i];
             setAnatomyDownloadStatus(`Caching 3D pack ${i + 1}/${packs.length}: ${p.label || p.url}...`);
             const r = await fetch(p.url);
             if (r.ok) {
               await modelCache.put(p.url, r.clone());
-              await r.arrayBuffer();
+              const buf = await r.arrayBuffer();
+              await putCachedGlb(`${version}:${p.id}:${p.url}`, buf);
             }
           }
         }
@@ -120,7 +142,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         }
       }
       localStorage.setItem("meridian_anatomy_offline_cached", "true");
-      setAnatomyDownloadStatus("Complete: 3D Atlas is saved locally and fully operational with no data.");
+      refreshAtlasCacheInfo();
+      setAnatomyDownloadStatus("Complete: All 3D GLB packs & Draco decoders are saved locally for offline study.");
     } catch (err: any) {
       setAnatomyDownloadStatus("Error pre-caching 3D atlas: " + (err.message || "Unknown"));
     } finally {
@@ -151,20 +174,25 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               {isOnline ? <Wifi className="w-6 h-6" /> : <WifiOff className="w-6 h-6" />}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-bold">Offline & Sync Hub</h1>
-                <span className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
+                <span className={`text-xs font-semibold ${
                   isOnline
-                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                    ? "text-emerald-700 dark:text-emerald-300"
+                    : "text-amber-700 dark:text-amber-300"
                 }`}>
-                  {isOnline ? "Online & Synced" : "Offline Mode Active"}
+                  · {isOnline ? (syncStatus === "synced" ? "Online & Cloud Synced" : "Online Ready") : "Offline Mode Active"}
                 </span>
+                {lastSyncedAt && (
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                    · Last sync {new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
                 {isOnline
-                  ? "All notes, flashcards, and quizzes sync in real-time across your logged-in devices via Firestore."
-                  : "Working locally without internet. All revisions and MCQs remain cached. AI requests will queue in Ask-Later."}
+                  ? "Notes, flashcards, quizzes, teach-back evaluations, mnemonics, and focus stats sync across signed-in devices via Firestore."
+                  : "Working locally without internet. Saved quizzes, mnemonics, flashcards, cases, and cached 3D packs stay ready."}
               </p>
             </div>
           </div>
@@ -174,7 +202,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
             <button
               onClick={handleRequestPersistence}
               disabled={isPersisted === true || persistChecking}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
                 isPersisted
                   ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 cursor-default"
                   : "border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
@@ -195,17 +223,27 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               Offline Readiness Checklist
             </h2>
             <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-              These core medical resources are stored locally on your device for reliable offline ward and library study.
+              Synced study tools stored on this device for reliable offline ward and library revision.
             </p>
 
             <div className="space-y-2.5 pt-1">
               {[
                 {
-                  label: "App Shell & Progressive Web App",
-                  desc: "Service worker cached for instant loading without network",
-                  icon: Database,
-                  status: "Ready",
-                  ready: true,
+                  label: "3D Anatomy Atlas Packs",
+                  desc:
+                    atlasCacheInfo.totalPacks > 0
+                      ? `${atlasCacheInfo.cachedPacks}/${atlasCacheInfo.totalPacks} GLB packs cached (${(
+                          atlasCacheInfo.cachedBytes /
+                          (1024 * 1024)
+                        ).toFixed(1)} MB)`
+                      : "Pre-cache all male & female Z-Anatomy packs for offline use",
+                  icon: Box,
+                  status:
+                    atlasCacheInfo.totalPacks > 0 &&
+                    atlasCacheInfo.cachedPacks >= atlasCacheInfo.totalPacks
+                      ? "All Cached"
+                      : `${atlasCacheInfo.cachedPacks}/${atlasCacheInfo.totalPacks || 8}`,
+                  ready: atlasCacheInfo.cachedPacks > 0,
                 },
                 {
                   label: "Flashcard Decks & Active Recall",
@@ -215,15 +253,15 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   ready: flashcardsCount > 0,
                 },
                 {
-                  label: "Study Lab Quizzes & MCQs",
-                  desc: `${quizzes.length} saved practice quizzes available offline`,
+                  label: "Study Lab Quizzes, Teach-Backs & Mnemonics",
+                  desc: `${quizzes.length} quizzes · ${teachBackCount} evaluations · ${mnemonicsCount} mnemonic sets · ${studyStats.currentStreakDays}d streak`,
                   icon: HelpCircle,
-                  status: `${quizzes.length} Quizzes`,
-                  ready: quizzes.length > 0,
+                  status: `${quizzes.length + teachBackCount + mnemonicsCount} Saved`,
+                  ready: quizzes.length > 0 || teachBackCount > 0 || mnemonicsCount > 0,
                 },
                 {
                   label: "Clinical Cases & Learning Objectives",
-                  desc: `${casesCount} UCT cases with patient vignettes & STG plans`,
+                  desc: `${casesCount} cases with patient vignettes & management plans`,
                   icon: FolderKanban,
                   status: `${casesCount} Cases`,
                   ready: casesCount > 0,
@@ -242,14 +280,22 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     key={idx}
                     className="p-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex items-center justify-between gap-3 text-xs"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <Icon className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
-                      <div>
-                        <span className="font-semibold block">{item.label}</span>
-                        <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{item.desc}</span>
+                      <div className="min-w-0">
+                        <span className="font-semibold block truncate">{item.label}</span>
+                        <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] block truncate">
+                          {item.desc}
+                        </span>
                       </div>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 shrink-0">
+                    <span
+                      className={`text-xs font-semibold tabular-nums whitespace-nowrap shrink-0 ${
+                        item.ready
+                          ? "text-emerald-700 dark:text-emerald-300"
+                          : "text-amber-700 dark:text-amber-300"
+                      }`}
+                    >
                       {item.status}
                     </span>
                   </div>
@@ -266,16 +312,21 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 <h2 className="text-sm font-bold">Download Anatomy for Offline</h2>
               </div>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
-                Save the complete 3D Anatomy Atlas directly to your device storage. This allows rotating, slicing, and dissecting male and female reproductive, cardiovascular, neuro, musculoskeletal, and organ systems even when in basement wards or in transit with zero reception.
+                Save all Z-Anatomy 3D GLB system packs, Draco WebAssembly decoders, and procedural male/female pelvic geometry directly to IndexedDB and CacheStorage so 3D dissection works with zero mobile data.
               </p>
 
               <div className="p-3.5 rounded-xl bg-[#E8F0FE]/70 dark:bg-[#004A77]/20 border border-[#A8C7FA]/40 text-xs space-y-1.5">
                 <div className="font-semibold text-[#041E49] dark:text-[#C2E7FF] flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
-                  Self-Contained Procedural Geometry & PBR Textures
+                  Full Z-Anatomy GLB + Female Reproductive Atlas (~12 MB)
                 </div>
-                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                  Procedural reproductive, visceral, cardiovascular, and musculoskeletal models are generated dynamically client-side with Three.js and require under 1.5 MB of disk space.
+                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                  {atlasCacheInfo.totalPacks > 0
+                    ? `Currently cached on this device: ${atlasCacheInfo.cachedPacks} of ${atlasCacheInfo.totalPacks} packs (${(
+                        atlasCacheInfo.cachedBytes /
+                        (1024 * 1024)
+                      ).toFixed(1)} MB).`
+                    : "Includes skeletal, muscular, cardiovascular, nervous, respiratory, digestive, renal, and female pelvic models."}
                 </p>
               </div>
             </div>

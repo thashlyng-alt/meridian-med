@@ -12,7 +12,15 @@ export type WorkspaceView =
   | "diagnostics_lab"
   | "ward_log"
   | "study_lab"
-  | "offline_backup";
+  | "offline_backup"
+  | "ecg_lab"
+  | "pharmacology"
+  | "radiology"
+  | "calculators"
+  | "amboss_qbank"
+  | "differential_matrix"
+  | "uworld_exam";
+
 
 
 export type WorkspacePresetId =
@@ -468,6 +476,7 @@ export interface SavedQuiz {
 }
 
 export interface TeachBackResult {
+  id?: string;
   topic: string;
   score: number;
   keyAccuracies: string[];
@@ -497,6 +506,13 @@ export interface MnemonicItem {
   memoryTrick: string;
 }
 
+export interface SavedMnemonicSet {
+  id: string;
+  topic: string;
+  createdAt: number;
+  items: MnemonicItem[];
+}
+
 export interface StudyDayStat {
   date: string; // YYYY-MM-DD
   studyMinutes: number;
@@ -514,11 +530,69 @@ export interface StudyStats {
 
 export interface AskLaterItem {
   id: string;
-  type: "quiz" | "teach_back" | "mnemonic" | "socratic";
+  type: "quiz" | "teach_back" | "mnemonic" | "socratic" | "turbo_pack" | "smart_study";
   payload: any;
   queuedAt: number;
   status: "pending" | "processing" | "completed" | "failed";
   error?: string;
   result?: any;
+}
+
+export interface TurboCheatSection {
+  heading: string;
+  bullets: string[];
+  keyNumbers: string[];
+}
+
+export interface TurboClozeCard {
+  id: string;
+  promptWithBlank: string;
+  answer: string;
+  hint: string;
+  clinicalPearl: string;
+}
+
+export interface TurboPodcastTurn {
+  speaker: string;
+  line: string;
+}
+
+export interface TurboStudyPack {
+  id: string;
+  title: string;
+  topic: string;
+  track: ExamTrack;
+  createdAt: number;
+  executiveSummary: string;
+  cheatSheet: TurboCheatSection[];
+  clozeCards: TurboClozeCard[];
+  questions: QuizQuestion[];
+  flashcards: Array<{
+    front: string;
+    back: string;
+    clinicalPearl: string;
+    highYieldTag: string;
+  }>;
+  podcastScript: TurboPodcastTurn[];
+}
+
+export interface SmartStudyItem {
+  id: string;
+  promptWithBlank: string;
+  answer: string;
+  distractors: string[];
+  hint: string;
+  explanation: string;
+  topicTag: string;
+}
+
+export interface SmartStudySet {
+  id: string;
+  title: string;
+  topic: string;
+  track: ExamTrack;
+  createdAt: number;
+  items: SmartStudyItem[];
+  lastMasteryPct?: number;
 }
 
