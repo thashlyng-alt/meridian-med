@@ -1276,13 +1276,9 @@ const hiddenKeysRef = useRef<string[]>(hiddenKeys);
     }
   }, [popOutSelected, activeSelectionKey]);
 
-  useEffect(() => {
+useEffect(() => {
     autoSpotlightRef.current = autoSpotlight;
     if (autoSpotlight) setGhostOthers(true);
-    requestRenderFnRef.current?.(true);
-  }, [autoSpotlight]);
-      setGhostOthers(true);
-    }
     requestRenderFnRef.current?.(true);
   }, [autoSpotlight]);
   useEffect(() => {
