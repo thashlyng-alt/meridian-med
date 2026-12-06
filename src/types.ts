@@ -1,0 +1,432 @@
+export type WorkspaceView =
+  | "notebook"
+  | "cases"
+  | "courses"
+  | "resources_vault"
+  | "anatomy"
+  | "planner"
+  | "recall"
+  | "arcade"
+  | "audio_briefing"
+  | "osce_sim"
+  | "diagnostics_lab"
+  | "ward_log"
+  | "study_lab"
+  | "offline_hub";
+
+export type WorkspacePresetId =
+  | "custom"
+  | "preclin_anatomy"
+  | "clinical_ward"
+  | "badr_osce"
+  | "exam_crunch";
+
+export type NotebookLayoutMode =
+  | "three_pane"
+  | "focus_chat"
+  | "sources_chat"
+  | "chat_studio"
+  | "swapped_studio";
+
+export type TutorMode = "synthesis" | "socratic" | "drill" | "planner";
+
+export type ExamTrack =
+  | "uct_preclin"
+  | "uct_clinical"
+  | "uct_final"
+  | "amboss_intl";
+
+export type ThinkingDepth = "balanced" | "deep";
+
+export type BodySystemId =
+  | "all"
+  | "skeletal"
+  | "muscular"
+  | "cardiovascular"
+  | "respiratory"
+  | "nervous"
+  | "digestive"
+  | "renal"
+  | "lymphatic"
+  | "integumentary";
+
+export type CourseId =
+  | "ihs"
+  | "badr_core"
+  | "badr_clinical"
+  | "badr_family"
+  | "badr_isixhosa"
+  | "badr_afrikaans";
+
+export type SpecificTermPeriod =
+  | "term1"
+  | "term2"
+  | "term3"
+  | "term4"
+  | "midyear_exam"
+  | "final_exam";
+
+export type TermPeriod = "all" | SpecificTermPeriod;
+
+export type CourseResourceKind =
+  | "lecture_notes"
+  | "learning_objectives"
+  | "resource"
+  | "case_notes";
+
+export type TutorPersona =
+  | "study_buddy"
+  | "amboss_attending"
+  | "socratic_registrar"
+  | "mnemonic_coach";
+
+export type AccentTheme = "gemini" | "uct_navy" | "sage" | "coral";
+
+export interface CustomQuickPrompt {
+  id: string;
+  label: string;
+  prompt: string;
+}
+
+export interface UserProfile {
+  preferredName: string;
+  salutation: string;
+  institution: string;
+  yearLabel: string;
+  tutorPersona: TutorPersona;
+  customInstructions: string;
+  accentTheme: AccentTheme;
+  visibleViews: WorkspaceView[];
+  defaultView?: WorkspaceView;
+  courseOrder?: CourseId[];
+  activeWorkspacePreset?: WorkspacePresetId;
+  notebookLayout?: NotebookLayoutMode;
+  quickPrompts: CustomQuickPrompt[];
+}
+
+export interface CaseObjective {
+  id: string;
+  text: string;
+  mastered: boolean;
+}
+
+export interface ClinicalCase {
+  id: string;
+  title: string;
+  blockWeek: string;
+  systemTag: Exclude<BodySystemId, "all">;
+  courseId?: CourseId | "biomedical";
+  termPeriod?: SpecificTermPeriod;
+  priority: "high" | "medium" | "standard";
+  pinned?: boolean;
+  order?: number;
+  patientVignette: string;
+  learningObjectives: CaseObjective[];
+  slideSummaries: string[];
+  teachingPlan: string;
+  examPrepStrategy: string;
+  ambossPearls: string[];
+  uctContext: string;
+  createdAt: number;
+}
+
+export interface CourseUpload {
+  id: string;
+  courseId: CourseId;
+  kind?: CourseResourceKind;
+  termPeriod?: SpecificTermPeriod;
+  title: string;
+  content: string;
+  addedAt: number;
+}
+
+export interface SourceGuideResult {
+  title: string;
+  summary: string;
+  keyTopics: string[];
+  suggestedQuestions: string[];
+}
+
+export interface TailoredLabContext {
+  id: string;
+  title: string;
+  text: string;
+  systemTag?: BodySystemId;
+  targetId?: string;
+  timestamp: number;
+}
+
+export interface LanguagePhrase {
+  id: string;
+  language: "isixhosa" | "afrikaans";
+  category: "Greeting & Rapport" | "Pain & Symptoms" | "TB / Respiratory" | "Exam & Consent";
+  phrase: string;
+  phoneticGuide: string;
+  english: string;
+  clinicalTip: string;
+}
+
+export interface OsceChecklistStation {
+  id: string;
+  courseId: "badr_clinical" | "badr_family";
+  title: string;
+  durationMinutes: number;
+  scenario: string;
+  steps: string[];
+  examinerPearls: string[];
+}
+
+export interface NotebookSource {
+  id: string;
+  title: string;
+  kind: "lecture_notes" | "timetable" | "syllabus" | "case_excerpt" | "studio_saved";
+  systemTag: BodySystemId;
+  content: string;
+  selected: boolean;
+  pinned?: boolean;
+  order?: number;
+  addedAt: number;
+}
+
+export interface AttachmentPayload {
+  name: string;
+  mimeType: string;
+  data: string;
+  previewUrl?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  reasoning?: string;
+  thinkingStartedAt?: number;
+  thinkingDurationMs?: number;
+  isReasoningComplete?: boolean;
+  mode?: TutorMode;
+  createdAt: number;
+  attachment?: AttachmentPayload;
+  isStreaming?: boolean;
+  error?: string;
+}
+
+export interface StudySession {
+  id: string;
+  title: string;
+  track: ExamTrack;
+  mode: TutorMode;
+  updatedAt: number;
+  messages: ChatMessage[];
+}
+
+export type StudyTaskCategory =
+  | "lecture_review"
+  | "recall"
+  | "qbank"
+  | "anatomy_lab"
+  | "rest";
+
+export interface StudyTask {
+  id: string;
+  title: string;
+  category: StudyTaskCategory;
+  dayLabel: string;
+  suggestedTime: string;
+  durationMinutes: number;
+  completed: boolean;
+  gentleTip?: string;
+  syncedToGoogle?: boolean;
+}
+
+export interface ExamMilestone {
+  id: string;
+  name: string;
+  date: string;
+  track: ExamTrack;
+}
+
+export interface Flashcard {
+  id: string;
+  front: string;
+  back: string;
+  clinicalPearl: string;
+  highYieldTag: string;
+  intervalDays: number;
+  easeFactor: number;
+  reviews: number;
+  nextReviewAt: number;
+}
+
+export interface FlashcardDeck {
+  id: string;
+  title: string;
+  specialty: string;
+  createdAt: number;
+  cards: Flashcard[];
+}
+
+export interface WeakSpotTopic {
+  id: string;
+  topic: string;
+  source: "recall" | "quiz" | "arcade" | "crossword" | "anatomy";
+  detail: string;
+  missCount: number;
+  lastSeenAt: number;
+  resolved?: boolean;
+}
+
+export type StudioOutput =
+  | {
+      kind: "study_guide";
+      title: string;
+      overview: string;
+      keyConcepts: Array<{ term: string; explanation: string }>;
+      examTraps: string[];
+    }
+  | {
+      kind: "slides";
+      title: string;
+      subtitle: string;
+      slides: Array<{
+        title: string;
+        bullets: string[];
+        clinicalCallout: string;
+        speakerNotes: string;
+      }>;
+    }
+  | {
+      kind: "video_overview";
+      title: string;
+      durationLabel: string;
+      scenes: Array<{
+        title: string;
+        visualHeadline: string;
+        visualPoints: string[];
+        narration: string;
+        highlightTag: string;
+      }>;
+    }
+  | {
+      kind: "briefing";
+      title: string;
+      summary: string;
+      diagnostics: string[];
+      managementSA: string[];
+      redFlags: string[];
+    }
+  | {
+      kind: "faq";
+      title: string;
+      items: Array<{
+        question: string;
+        answer: string;
+        examinerTip: string;
+      }>;
+    }
+  | {
+      kind: "timeline";
+      title: string;
+      subtitle: string;
+      steps: Array<{
+        stage: string;
+        mechanism: string;
+        clinicalCorrelate: string;
+      }>;
+    }
+  | {
+      kind: "audio_overview";
+      title: string;
+      estimatedMinutes: number;
+      turns: Array<{ speaker: string; line: string }>;
+    }
+  | {
+      kind: "mind_map";
+      centralTopic: string;
+      branches: Array<{
+        title: string;
+        nodes: string[];
+        clinicalLink: string;
+      }>;
+    }
+  | {
+      kind: "quiz";
+      title: string;
+      questions: Array<{
+        stem: string;
+        options: string[];
+        correctIndex: number;
+        explanation: string;
+      }>;
+    }
+  | {
+      kind: "matrix";
+      title: string;
+      subtitle: string;
+      columns: string[];
+      rows: string[][];
+      keyTakeaway: string;
+    };
+
+export type ResourceCategory =
+  | "ashraaf_basic_science"
+  | "past_paper"
+  | "past_paper_summary"
+  | "lecture_notes"
+  | "clinical_guideline"
+  | "other";
+
+export interface ResourceVaultItem {
+  id: string;
+  title: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: ResourceCategory;
+  subjectTag: string;
+  examYear?: string;
+  paperType?: string;
+  numPages?: number;
+  bookmarks?: Array<{ title: string; pageNumber: number }>;
+  previewText: string;
+  aiSummary?: string;
+  keyTopics?: string[];
+  blueprintNotes?: string;
+  hasIndexedDbBlob?: boolean;
+  googleDriveFileId?: string;
+  googleDriveWebLink?: string;
+  addedAt: number;
+}
+
+export interface TailoredExamQuestion {
+  id: string;
+  type: "mcq" | "saq";
+  stem: string;
+  options?: string[];
+  correctIndex?: number;
+  marks: number;
+  modelAnswer: string;
+  explanation: string;
+  examinerTip: string;
+  sourceRef: string;
+  topic?: string;
+}
+
+export interface TailoredExamPaper {
+  id: string;
+  title: string;
+  focusTopics: string;
+  format: "mcq" | "saq" | "mixed";
+  difficulty: string;
+  durationMinutes?: number;
+  createdAt: number;
+  sourceTitles: string[];
+  questions: TailoredExamQuestion[];
+  lastScore?: {
+    earned: number;
+    total: number;
+    attemptedAt: number;
+    durationSeconds?: number;
+    flaggedCount?: number;
+    topicBreakdown?: Array<{ topic: string; earned: number; total: number }>;
+  };
+}
