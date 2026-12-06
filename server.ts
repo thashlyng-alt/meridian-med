@@ -1539,6 +1539,35 @@ async function startServer() {
           },
         });
         outputPayload = { kind: "quiz", ...safeParseJson(response.text) };
+      } else if (action === "interactive_artifact") {
+        const response = await ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Create a Claude-style Interactive Medical Artifact (self-contained HTML/CSS/SVG/vanilla-JS widget) for medical student ${studentName} (${track}):${focusClause}
+
+Ground the interactive tool, clinical calculator, pathophysiology diagram, or decision-tree simulator directly in these notes/topic:
+${sourceSummary}
+
+STRICT REQUIREMENTS for htmlCode:
+1. Return clean HTML fragment or full body content with inline <style> and vanilla <script> (NO external CDNs, NO external images, NO fetch calls).
+2. Adapt automatically to both Light and Dark mode by using CSS variables provided by the host shell:
+   var(--bg), var(--surface), var(--text), var(--muted), var(--border), var(--accent), var(--accent-soft).
+3. Make it genuinely interactive (clickable stages, live score/formula calculations, toggleable clinical pearls, or interactive inline <svg> diagram nodes that show explanations on click).
+4. Include clear South African STG / clinical exam pearls where applicable.`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                artifactType: { type: Type.STRING },
+                summary: { type: Type.STRING },
+                htmlCode: { type: Type.STRING },
+              },
+              required: ["title", "artifactType", "summary", "htmlCode"],
+            },
+          },
+        });
+        outputPayload = { kind: "interactive_artifact", ...safeParseJson(response.text) };
       } else {
         // default study_guide
         const response = await ai.models.generateContent({

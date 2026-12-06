@@ -514,7 +514,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     bloodSupply: "Internal iliac branches; Nerve to Levator Ani (S4) & Pudendal (S2–S4).",
     clinicalPearl:
       "In the Clinic: Pelvic floor stretch/tear during childbirth predisposes to stress urinary incontinence and pelvic organ prolapse.",
-    anchor: [-0.09, -0.07, 0.03],
+    anchor: [-0.09, 0.25, 0.01],
   },
   female_reproductive: {
     id: "female_reproductive",
@@ -532,7 +532,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
       "Uterine artery (internal iliac) crosses OVER ureter ('water under the bridge') near internal os; ovarian artery branches directly off abdominal aorta (L2); left ovarian vein drains to left renal vein, right to IVC.",
     clinicalPearl:
       "In the Clinic: Uterine artery ligation during hysterectomy risks accidental ureteral injury at the crossover point; Culdocentesis / transvaginal ultrasound drains blood/fluid from the Pouch of Douglas via posterior vaginal fornix; ectopic pregnancy most commonly lodges in the ampulla of the Fallopian tube.",
-    anchor: [0.0, -0.065, 0.045],
+    anchor: [0.0, 0.39, -0.06],
   },
   male_reproductive: {
     id: "male_reproductive",
@@ -550,7 +550,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
       "Inferior vesical and middle rectal arteries; Prostatic venous plexus (Santorini) communicates freely with Batson's vertebral venous plexus; Testicular arteries arise from aorta (L2); Pampiniform plexus drains into testicular veins (left to left renal vein, right to IVC).",
     clinicalPearl:
       "In the Clinic: Batson's valveless vertebral venous plexus enables retrograde metastasis of prostate cancer to lumbar vertebrae (osteoblastic lesions); Left testicular vein joins left renal vein at 90° angle — high resistance causes preferential left varicocele ('bag of worms'); Benign Prostatic Hyperplasia (BPH) arises in the transition zone, compressing the urethra.",
-    anchor: [0.0, -0.135, 0.055],
+    anchor: [0.0, 0.25, 0.03],
   },
 
   // SKELETAL SYSTEM

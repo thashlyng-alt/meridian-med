@@ -82,28 +82,44 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
     }
   };
 
-  // Pre-cache 3D Anatomy Atlas procedural structures and assets
+  // Pre-cache 3D Anatomy Atlas GLB packs, Draco decoders, and app shell
   const handleDownloadAnatomyOffline = async () => {
     setIsDownloadingAnatomy(true);
     setAnatomyDownloadStatus("Pre-caching 3D geometry and anatomy atlas...");
     try {
-      // Simulate/trigger caching in CacheStorage
       if ("caches" in window) {
-        const cache = await caches.open("meridian-anatomy-atlas-v1");
-        // Pre-cache core asset urls
-        const urlsToCache = [
-          "/",
-          "/index.html",
-        ];
+        const appCache = await caches.open("meridian-anatomy-atlas-v1");
+        const modelCache = await caches.open("anatomy-models-cache");
         try {
-          await cache.addAll(urlsToCache);
+          await appCache.addAll(["/", "/index.html"]);
         } catch {
           // ignore single url fetch error
         }
+
+        const manifestResp = await fetch("/models/manifest.json", { cache: "no-store" }).catch(() => null);
+        if (manifestResp?.ok) {
+          await modelCache.put("/models/manifest.json", manifestResp.clone());
+          const manifest = await manifestResp.json();
+          const packs: Array<{ url: string; label?: string }> = Array.isArray(manifest.packs) ? manifest.packs : [];
+          for (let i = 0; i < packs.length; i++) {
+            const p = packs[i];
+            setAnatomyDownloadStatus(`Caching 3D pack ${i + 1}/${packs.length}: ${p.label || p.url}...`);
+            const r = await fetch(p.url);
+            if (r.ok) {
+              await modelCache.put(p.url, r.clone());
+              await r.arrayBuffer();
+            }
+          }
+        }
+
+        for (const f of ["draco_decoder.wasm", "draco_decoder.js", "draco_wasm_wrapper.js"]) {
+          const r = await fetch(`/draco/${f}`).catch(() => null);
+          if (r?.ok) {
+            await appCache.put(`/draco/${f}`, r.clone());
+          }
+        }
       }
-      // Save offline flag in localStorage
       localStorage.setItem("meridian_anatomy_offline_cached", "true");
-      await new Promise((r) => setTimeout(r, 1200));
       setAnatomyDownloadStatus("Complete: 3D Atlas is saved locally and fully operational with no data.");
     } catch (err: any) {
       setAnatomyDownloadStatus("Error pre-caching 3D atlas: " + (err.message || "Unknown"));

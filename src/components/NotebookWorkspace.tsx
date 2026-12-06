@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Code2,
   Copy,
   FileCheck2,
   FileText,
@@ -75,9 +76,11 @@ import { cleanMedicalMarkdown } from "../utils/markdownClean";
 import { extractAnyFile } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
 import { GeminiSpark } from "./GeminiSpark";
+import { ArtifactStudioPanel, type ArtifactItem } from "./ArtifactStudioPanel";
 
 interface NotebookWorkspaceProps {
   profile: UserProfile;
+  darkMode?: boolean;
   sources: NotebookSource[];
   messages: ChatMessage[];
   mode: TutorMode;
@@ -207,7 +210,29 @@ const STUDIO_KIND_META: Record<
   timeline: { label: "Timeline", badgeCls: "bg-cyan-500/15 text-cyan-400" },
   quiz: { label: "MCQ Quiz", badgeCls: "bg-amber-500/15 text-amber-400" },
   matrix: { label: "Compare Table", badgeCls: "bg-purple-500/15 text-purple-400" },
+  interactive_artifact: { label: "Interactive Canvas", badgeCls: "bg-violet-500/15 text-violet-400" },
 };
+
+function extractInteractiveArtifactFromMarkdown(
+  content: string,
+  msgId: string
+): ArtifactItem | null {
+  const match = /```(html|svg)\s*\n([\s\S]*?)```/i.exec(content);
+  if (!match) return null;
+  const lang = match[1].toLowerCase();
+  const code = match[2].trim();
+  if (!code || code.length < 30) return null;
+  const headingMatch = /^#+\s+(.+)$/m.exec(content);
+  return {
+    id: `chat-art-${msgId}`,
+    title: headingMatch
+      ? headingMatch[1].replace(/[*`]/g, "").trim().slice(0, 60)
+      : `Interactive ${lang.toUpperCase()} Visual`,
+    artifactType: lang === "svg" ? "SVG Diagram" : "Interactive Canvas",
+    code,
+    createdAt: Date.now(),
+  };
+}
 
 const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
   msg,
@@ -425,6 +450,12 @@ function formatStudioOutputToMarkdown(out: StudioOutput): {
       content: `# ${out.title}\n\n${header}\n${sep}\n${rows}\n\n**Takeaway:** ${out.keyTakeaway}`,
     };
   }
+  if (out.kind === "interactive_artifact") {
+    return {
+      title: `Artifact: ${out.title}`,
+      content: `# ${out.title} (${out.artifactType})\n\n${out.summary}\n\n\`\`\`html\n${out.htmlCode}\n\`\`\``,
+    };
+  }
   return {
     title: `Quiz: ${out.title}`,
     content: `# ${out.title}\n\n${out.questions
@@ -438,6 +469,7 @@ function formatStudioOutputToMarkdown(out: StudioOutput): {
 
 export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   profile,
+  darkMode = false,
   sources,
   messages,
   mode,
@@ -501,6 +533,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     studioLibrary[0]?.id ?? null
   );
   const [studioExpanded, setStudioExpanded] = useState(false);
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactItems, setArtifactItems] = useState<ArtifactItem[]>([]);
+  const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
 
   const [studioFocus, setStudioFocus] = useState("");
   const [studioLoadingLabel, setStudioLoadingLabel] = useState<string | null>(null);
@@ -695,6 +730,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     setIsPlayingVideo(false);
   };
 
+  const openInteractiveArtifact = (item: ArtifactItem) => {
+    setArtifactItems((prev) => {
+      const exists = prev.find((a) => a.id === item.id);
+      if (exists) return prev;
+      return [item, ...prev].slice(0, 12);
+    });
+    setActiveArtifactId(item.id);
+    setArtifactOpen(true);
+  };
+
   const saveStudioEntry = (output: StudioOutput, focusLabel?: string) => {
     const entry: SavedStudioEntry = {
       id: `studio-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -709,6 +754,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     setShowSpeakerNotes(false);
     setVideoSceneIndex(0);
     stopAllSpeech();
+    if (output.kind === "interactive_artifact") {
+      openInteractiveArtifact({
+        id: entry.id,
+        title: output.title,
+        artifactType: output.artifactType,
+        summary: output.summary,
+        code: output.htmlCode,
+        createdAt: entry.createdAt,
+      });
+    }
   };
 
   const handleSelectStudioEntry = (entry: SavedStudioEntry) => {
@@ -995,7 +1050,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       | "mind_map"
       | "quiz"
       | "faq"
-      | "timeline",
+      | "timeline"
+      | "interactive_artifact",
     overrideSources?: NotebookSource[]
   ) => {
     const activeSrcs = overrideSources && overrideSources.length > 0
@@ -1015,6 +1071,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       quiz: "MCQ Quiz",
       faq: "Viva FAQ",
       timeline: "Cascade Timeline",
+      interactive_artifact: "Interactive Canvas",
     };
 
     setStudioLoadingLabel(labelMap[action]);
@@ -2003,6 +2060,42 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       );
     }
 
+    if (out.kind === "interactive_artifact") {
+      return (
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold mb-1">
+                {out.artifactType}
+              </span>
+              <h3 className="font-display text-sm font-semibold dark:text-white">
+                {out.title}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                openInteractiveArtifact({
+                  id: activeStudioId || `art-${Date.now()}`,
+                  title: out.title,
+                  artifactType: out.artifactType,
+                  summary: out.summary,
+                  code: out.htmlCode,
+                })
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:bg-violet-700"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              Open Split Canvas
+            </button>
+          </div>
+          <p className="text-xs text-[#444746] dark:text-slate-300 leading-relaxed">
+            {out.summary}
+          </p>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-2">
@@ -2187,7 +2280,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-start gap-2 ${
                         src.selected
                           ? "bg-[#F0F4F9] dark:bg-cyan-500/10 border-[#D2DBE8] dark:border-cyan-500/30"
-                          : "bg-white dark:bg-white/3 border-[#E9EEF6] dark:border-white/5 opacity-65 hover:opacity-100"
+                          : "bg-white dark:bg-white/[0.03] border-[#E9EEF6] dark:border-white/5 opacity-65 hover:opacity-100"
                       }`}
                     >
                       <span className="mt-0.5 text-[#0B57D0] dark:text-cyan-400 shrink-0">
@@ -2548,8 +2641,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     className="max-h-48 rounded-2xl border border-[#DDE3EA] dark:border-white/10 object-contain"
                                   />
                                 ) : (
-                                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/10 text-xs text-slate-200">
-                                    <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/10 text-xs text-[#1F1F1F] dark:text-slate-200">
+                                    <FileText className="w-3.5 h-3.5 text-[#0B57D0] dark:text-cyan-400" />
                                     {msg.attachment.name}
                                   </div>
                                 )}
@@ -2599,45 +2692,85 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                             </div>
                           ) : null}
 
-                          {!msg.isStreaming && msg.content && (
-                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                              <button
-                                onClick={() => {
-                                  navigator.clipboard.writeText(msg.content);
-                                  setCopiedId(msg.id);
-                                  setTimeout(() => setCopiedId(null), 1500);
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                              >
-                                {copiedId === msg.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          {!msg.isStreaming && msg.content && (() => {
+                            const embeddedArtifact = extractInteractiveArtifactFromMarkdown(
+                              msg.content,
+                              msg.id
+                            );
+                            return (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                <button
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(msg.content);
+                                    setCopiedId(msg.id);
+                                    setTimeout(() => setCopiedId(null), 1500);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                                >
+                                  {copiedId === msg.id ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  {copiedId === msg.id ? "Copied" : "Copy"}
+                                </button>
+
+                                {embeddedArtifact ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openInteractiveArtifact(embeddedArtifact)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-xs transition cursor-pointer"
+                                  >
+                                    <Code2 className="w-3.5 h-3.5" />
+                                    Open Interactive Artifact
+                                  </button>
                                 ) : (
-                                  <Copy className="w-3.5 h-3.5" />
+                                  <button
+                                    type="button"
+                                    disabled={studioLoading}
+                                    onClick={() => {
+                                      setStudioFocus(msg.content.slice(0, 120));
+                                      void handleGenerateStudio("interactive_artifact", [
+                                        {
+                                          id: `msg-${msg.id}`,
+                                          title: "Study Buddy Answer",
+                                          kind: "studio_saved",
+                                          systemTag: "all",
+                                          content: msg.content,
+                                          selected: true,
+                                          addedAt: Date.now(),
+                                        },
+                                      ]);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-violet-500/10 hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 border border-violet-500/25 transition cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Code2 className="w-3.5 h-3.5" />
+                                    Visualize as Interactive Canvas
+                                  </button>
                                 )}
-                                {copiedId === msg.id ? "Copied" : "Copy"}
-                              </button>
 
-                              <button
-                                onClick={() =>
-                                  handleGenerateMatrixFromMessage(msg.content)
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                              >
-                                <BookOpen className="w-3.5 h-3.5" />
-                                Comparison Table
-                              </button>
+                                <button
+                                  onClick={() =>
+                                    handleGenerateMatrixFromMessage(msg.content)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  Comparison Table
+                                </button>
 
-                              <button
-                                onClick={() =>
-                                  handleExtractCardsFromMessage(msg.content)
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
-                              >
-                                <Layers className="w-3.5 h-3.5" />
-                                Save as Flashcards
-                              </button>
-                            </div>
-                          )}
+                                <button
+                                  onClick={() =>
+                                    handleExtractCardsFromMessage(msg.content)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition cursor-pointer"
+                                >
+                                  <Layers className="w-3.5 h-3.5" />
+                                  Save as Flashcards
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -3042,14 +3175,23 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               <button
                 onClick={handleGenerateStudioMatrix}
                 disabled={studioLoading}
-                className="col-span-2 p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-violet-500/10 border border-transparent dark:border-white/10 hover:border-violet-500/30 flex items-center gap-2.5 transition-all disabled:opacity-50 cursor-pointer"
+                className="p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-violet-500/10 border border-transparent dark:border-white/10 hover:border-violet-500/30 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
               >
-                <Table2 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
-                <div className="text-left">
-                  <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
-                    Comparison Matrix Table
-                  </p>
-                </div>
+                <Table2 className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
+                  Compare Matrix
+                </p>
+              </button>
+
+              <button
+                onClick={() => handleGenerateStudio("interactive_artifact")}
+                disabled={studioLoading}
+                className="p-2.5 rounded-2xl bg-gradient-to-br from-violet-500/10 to-cyan-500/10 hover:from-violet-500/20 hover:to-cyan-500/20 border border-violet-500/25 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+              >
+                <Code2 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+                <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
+                  Interactive Canvas
+                </p>
               </button>
             </div>
 
@@ -3059,9 +3201,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
             )}
 
-            {/* Shimmer Loading Card */}
+            {/* Loading Card */}
             {studioLoading && (
-              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 border border-cyan-500/30 space-y-2.5 animate-pulse">
+              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 border border-cyan-500/30 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Building {studioLoadingLabel}...</span>
@@ -3098,7 +3240,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                         className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-all cursor-pointer ${
                           isSelected
                             ? "bg-cyan-500/10 border-cyan-500/40"
-                            : "bg-white dark:bg-white/3 border-[#E9EEF6] dark:border-white/5 hover:border-cyan-500/25"
+                            : "bg-white dark:bg-white/[0.03] border-[#E9EEF6] dark:border-white/5 hover:border-cyan-500/25"
                         }`}
                       >
                         <div className="min-w-0 flex-1">
@@ -3145,6 +3287,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             ) : null}
           </div>
         </section>
+
+        {/* ===================== CLAUDE-STYLE INTERACTIVE ARTIFACT CANVAS ===================== */}
+        {artifactOpen && artifactItems.length > 0 && (
+          <div className="fixed inset-0 z-40 lg:static lg:z-auto flex bg-black/40 lg:bg-transparent p-3 lg:p-0">
+            <ArtifactStudioPanel
+              isOpen={artifactOpen}
+              onClose={() => setArtifactOpen(false)}
+              artifacts={artifactItems}
+              activeId={activeArtifactId}
+              onSelectArtifact={setActiveArtifactId}
+              darkMode={darkMode}
+            />
+          </div>
+        )}
       </div>
 
       {/* Expanded Fullscreen Studio Reader Modal (NotebookLM Style) */}

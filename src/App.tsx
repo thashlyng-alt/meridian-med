@@ -10,13 +10,13 @@ import {
   GraduationCap,
   Headphones,
   Hospital,
-  Images,
   Layers,
   Menu,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Search,
   SlidersHorizontal,
   Stethoscope,
   Sun,
@@ -89,12 +89,12 @@ import {
   type ShiftEntry,
 } from "./components/WardLogView";
 import { ResourcesVaultView } from "./components/ResourcesVaultView";
-import { MediaOrganizerView } from "./components/MediaOrganizerView";
 import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
 import { AIBridge } from "./components/AIBridge";
 import { ClinicalToolkitModal } from "./components/ClinicalToolkitModal";
+import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
 const STORAGE_KEYS = {
@@ -189,13 +189,14 @@ function stripHeavyAttachments(list: StudySession[]): StudySession[] {
   }));
 }
 
+const REMOVED_VIEWS = new Set(["microscope", "media_organizer", "offline_hub"]);
+
 const V6_NEW_VIEWS: WorkspaceView[] = [
   "resources_vault",
   "audio_briefing",
   "osce_sim",
   "diagnostics_lab",
   "ward_log",
-  "media_organizer",
   "study_lab",
   "offline_backup",
 ];
@@ -209,7 +210,7 @@ function mergeMissingViewsOnce(
     scope === "local"
       ? "meridian_med_v6_local_migrated"
       : "meridian_med_v6_cloud_migrated";
-  const next = views.filter((v): v is WorkspaceView => (v as string) !== "microscope");
+  const next = views.filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string));
   try {
     if (!localStorage.getItem(flagKey)) {
       V6_NEW_VIEWS.forEach((vid) => {
@@ -309,7 +310,7 @@ export default function App() {
     );
     let views =
       Array.isArray(saved.visibleViews) && saved.visibleViews.length >= 2
-        ? [...saved.visibleViews].filter((v): v is WorkspaceView => (v as string) !== "microscope")
+        ? [...saved.visibleViews].filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string))
         : [...DEFAULT_USER_PROFILE.visibleViews];
     if (views.length < 2) views = [...DEFAULT_USER_PROFILE.visibleViews];
     try {
@@ -323,7 +324,7 @@ export default function App() {
     }
     views = mergeMissingViewsOnce(views, "local");
     const safeDefaultView =
-      saved.defaultView && (saved.defaultView as string) !== "microscope"
+      saved.defaultView && !REMOVED_VIEWS.has(saved.defaultView as string)
         ? saved.defaultView
         : DEFAULT_USER_PROFILE.defaultView;
     return {
@@ -436,6 +437,7 @@ export default function App() {
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   const syncedSessions = useMemo(() => stripHeavyAttachments(sessions), [sessions]);
 
@@ -492,6 +494,17 @@ export default function App() {
       window.removeEventListener("offline", handleOffline);
     };
   }, [handleProcessAskLaterQueue]);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
 
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.quizzes, quizzes);
@@ -628,7 +641,7 @@ export default function App() {
               ? mergeMissingViewsOnce(v.visibleViews as WorkspaceView[], "cloud")
               : prev.visibleViews,
           defaultView:
-            v.defaultView && (v.defaultView as string) !== "microscope"
+            v.defaultView && !REMOVED_VIEWS.has(v.defaultView as string)
               ? v.defaultView
               : prev.defaultView,
           courseOrder:
@@ -1330,7 +1343,21 @@ export default function App() {
 
   const handleImportWorkspace = (jsonText: string) => {
     const parsed = JSON.parse(jsonText);
-    if (parsed.profile) setProfile({ ...DEFAULT_USER_PROFILE, ...parsed.profile });
+    if (parsed.profile) {
+      const cleanedViews = Array.isArray(parsed.profile.visibleViews)
+        ? parsed.profile.visibleViews.filter((v: string) => !REMOVED_VIEWS.has(v))
+        : DEFAULT_USER_PROFILE.visibleViews;
+      const cleanedDefault =
+        parsed.profile.defaultView && !REMOVED_VIEWS.has(parsed.profile.defaultView)
+          ? parsed.profile.defaultView
+          : DEFAULT_USER_PROFILE.defaultView;
+      setProfile({
+        ...DEFAULT_USER_PROFILE,
+        ...parsed.profile,
+        visibleViews: cleanedViews.length >= 2 ? cleanedViews : DEFAULT_USER_PROFILE.visibleViews,
+        defaultView: cleanedDefault,
+      });
+    }
     if (parsed.track) setTrack(normalizeTrack(parsed.track));
     if (Array.isArray(parsed.cases)) setCases(parsed.cases);
     if (Array.isArray(parsed.courseUploads)) setCourseUploads(parsed.courseUploads);
@@ -1442,12 +1469,6 @@ export default function App() {
         shortLabel: "WardLog",
         icon: Hospital,
       },
-      media_organizer: {
-        id: "media_organizer",
-        label: "Media Organizer",
-        shortLabel: "Media",
-        icon: Images,
-      },
       study_lab: {
         id: "study_lab",
         label: "Study Lab",
@@ -1484,7 +1505,7 @@ export default function App() {
       <div className="shrink-0 space-y-3 pb-2 border-b border-[#DDE3EA] dark:border-[#333537]">
         <button
           onClick={handleNewSession}
-          className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-[#E4EBF5] dark:bg-[#282A2C] hover:bg-[#D7E1F0] dark:hover:bg-[#333537] text-sm font-medium transition-colors whitespace-nowrap shadow-2xs"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#E4EBF5] dark:bg-[#282A2C] hover:bg-[#D7E1F0] dark:hover:bg-[#333537] text-sm font-medium transition-colors whitespace-nowrap shadow-2xs"
         >
           <Plus className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
           New Notebook Chat
@@ -1523,9 +1544,9 @@ export default function App() {
                 setActiveView(item.id);
                 setMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2 rounded-full text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                 active
-                  ? "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF]"
+                  ? "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] shadow-2xs"
                   : "text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C]"
               }`}
             >
@@ -1545,7 +1566,7 @@ export default function App() {
 
       {/* Scrollable Notebook History Section */}
       <div className="mt-3 flex-1 min-h-[160px] flex flex-col">
-        <p className="px-3.5 mb-1.5 text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+        <p className="px-3 mb-1.5 text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
           Notebook History
         </p>
         <div className="space-y-0.5 pr-1">
@@ -1570,7 +1591,7 @@ export default function App() {
                     setMobileMenuOpen(false);
                   }
                 }}
-                className={`group flex items-center justify-between gap-2 px-3.5 py-2 rounded-full text-xs cursor-pointer transition-colors ${
+                className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
                   isSelected
                     ? "bg-[#E4EBF5] dark:bg-[#282A2C] font-medium"
                     : "text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5]/70 dark:hover:bg-[#282A2C]/60"
@@ -1660,8 +1681,8 @@ export default function App() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full print:h-auto print:overflow-visible print:block">
-        {/* Clean NotebookLM-style Top Bar */}
-        <header className="h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-6 border-b border-[#E6EBF3] dark:border-[#24272C] bg-[#F7F9FC] dark:bg-[#131518] transition-colors print:hidden">
+        {/* Clean Meridian Med Top Bar */}
+        <header className="h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-[#E6EBF3] dark:border-[#24272C] bg-[#F7F9FC]/90 dark:bg-[#131518]/90 backdrop-blur-md transition-colors print:hidden">
           <div className="flex items-center gap-3 shrink-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -1688,7 +1709,7 @@ export default function App() {
                 alt="Meridian Med"
                 className="w-7 h-7 rounded-lg shrink-0"
               />
-              Meridian Med
+              <span>Meridian Med</span>
             </span>
           </div>
 
@@ -1709,6 +1730,19 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              title="Command Palette (Ctrl/Cmd + K)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#2E323B] bg-white/80 dark:bg-[#1E2025]/80 hover:bg-[#EEF3FA] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <span className="hidden xl:inline">Jump</span>
+              <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[#F0F4F9] dark:bg-[#131518] border border-[#DDE3EA] dark:border-[#343842] text-[10px] font-mono">
+                ⌘K
+              </kbd>
+            </button>
+
             <SyncButton
               user={sync.user}
               status={sync.status}
@@ -1756,6 +1790,7 @@ export default function App() {
               thinkingDepth={thinkingDepth}
               systemFocus={systemFocus}
               isStreaming={isStreaming}
+              darkMode={darkMode}
               notebookLayout={profile.notebookLayout || "three_pane"}
               onNotebookLayoutChange={(layout: NotebookLayoutMode) =>
                 setProfile((p) => ({ ...p, notebookLayout: layout }))
@@ -1969,10 +2004,6 @@ export default function App() {
             />
           )}
 
-          {activeView === "media_organizer" && (
-            <MediaOrganizerView profile={profile} />
-          )}
-
           {activeView === "study_lab" && (
             <StudyLabView
               profile={profile}
@@ -2088,6 +2119,26 @@ export default function App() {
         decks={decks}
         profile={profile}
       />
+
+      <CommandPaletteModal
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        navItems={navItems}
+        activeView={activeView}
+        darkMode={darkMode}
+        track={track}
+        onSelectView={(v) => setActiveView(v)}
+        onOpenAnatomySystem={(sys) => {
+          setAtlasSystem(sys);
+          setActiveView("anatomy");
+        }}
+        onNewNotebookChat={handleNewSession}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onOpenToolkit={() => setToolkitOpen(true)}
+        onOpenProfile={() => setShowProfileModal(true)}
+        onChangeTrack={(t) => setTrack(t)}
+      />
+
       <div className="print:hidden">
         <OfflineIndicator />
       </div>

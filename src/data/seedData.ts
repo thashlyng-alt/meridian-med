@@ -269,9 +269,9 @@ export const BODY_SYSTEMS: BodySystemMeta[] = [
   },
   {
     id: "renal",
-    name: "Renal & Urinary",
-    shortName: "Renal",
-    tagline: "Kidneys · Nephrons · Acid-base",
+    name: "Renal & Reproductive",
+    shortName: "Renal / Repro",
+    tagline: "Kidneys · Bladder · Male & Female Repro",
     accentBg: "bg-emerald-50 dark:bg-emerald-950/35",
     accentText: "text-emerald-700 dark:text-emerald-300",
     swatchHex: "#2F9E77",

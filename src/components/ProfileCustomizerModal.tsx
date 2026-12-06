@@ -66,8 +66,6 @@ const ALL_VIEW_OPTIONS: Array<{ id: WorkspaceView; label: string }> = [
   { id: "arcade", label: "MedArcade & De-Stress" },
   { id: "diagnostics_lab", label: "Diagnostics, ECG & CXR Lab" },
   { id: "ward_log", label: "WardLog & Procedural Competencies" },
-  { id: "study_lab", label: "Study Lab (Quiz, Teach-back, Socratic, Focus)" },
-  { id: "offline_hub", label: "Offline & Backup" },
   { id: "audio_briefing", label: "Audio Briefings" },
   { id: "osce_sim", label: "OSCE Simulator" },
   { id: "study_lab", label: "Study Lab (Quiz, Teach-Back, Socratic, Mnemonics)" },

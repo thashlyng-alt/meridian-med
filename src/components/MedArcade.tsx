@@ -1276,8 +1276,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     ecgAnswered === null
                       ? "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500"
                       : ECG_RHYTHMS[ecgIdx].isShockable
-                      ? "bg-emerald-50 border-emerald-500 text-emerald-800"
-                      : "bg-red-50 border-red-400 text-red-700"
+                      ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
+                      : "bg-red-50 dark:bg-red-950/60 border-red-400 text-red-700 dark:text-red-200"
                   }`}
                 >
                   YES — Shockable (VF / Pulseless VT)
@@ -1297,8 +1297,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     ecgAnswered === null
                       ? "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500"
                       : !ECG_RHYTHMS[ecgIdx].isShockable
-                      ? "bg-emerald-50 border-emerald-500 text-emerald-800"
-                      : "bg-red-50 border-red-400 text-red-700"
+                      ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
+                      : "bg-red-50 dark:bg-red-950/60 border-red-400 text-red-700 dark:text-red-200"
                   }`}
                 >
                   NO — Non-Shockable (Asystole / PEA)

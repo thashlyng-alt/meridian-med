@@ -35,6 +35,18 @@ export interface RigNormalizationTransform {
   offset: THREE.Vector3;
 }
 
+export interface AnatomyLandmarks {
+  bodyBox: THREE.Box3;
+  headBox?: THREE.Box3;
+  thoraxBox?: THREE.Box3;
+  pelvisBox?: THREE.Box3;
+  bladderBox?: THREE.Box3;
+  leftArmBox?: THREE.Box3;
+  rightArmBox?: THREE.Box3;
+  leftLegBox?: THREE.Box3;
+  rightLegBox?: THREE.Box3;
+}
+
 export interface LoadedGlbAnatomy {
   packIds: string[];
   attribution?: string;
@@ -48,6 +60,7 @@ export interface LoadedGlbAnatomy {
   pathologyCount: number;
   detectedSystems: ConcreteSystemId[];
   rigTransform?: RigNormalizationTransform;
+  landmarks?: AnatomyLandmarks;
   disposables: Array<{ dispose: () => void }>;
 }
 
@@ -77,7 +90,8 @@ const JUNK_MESH_KEYWORDS = [
 
 function isZAnatomyAnnotationLine(rawName: string, geo?: THREE.BufferGeometry): boolean {
   const trimmed = (rawName || "").trim();
-  // Z-Anatomy Blender exports encode 3D pointer/leader lines and label anchors as .j, .i, .t
+  // Filter corrupted placeholder nodes & Z-Anatomy 3D pointer/leader lines (.j, .i, .t)
+  if (!trimmed || /^\?+$/i.test(trimmed) || /^\?x(\.[lr])?$/i.test(trimmed)) return true;
   if (/\.(j|i|t)(\.\d+)?$/i.test(trimmed)) return true;
   if (/(^|[_\-\s])(label|pointer|text|caption)([_\-\s.]|\d|$)/i.test(trimmed)) return true;
 
@@ -274,10 +288,11 @@ export function inferSystemAndCatalogId(
     };
   }
 
+  const isCardiacPacemakerNode = /\b(sa|av|sinuatrial|sinoatrial|atrioventricular)\s+node\b/.test(hay);
   if (
-    /\b(lymph|thoracic duct|cisterna chyli|thymus|tonsil|adenoid|peyer|waldeyer|chyle|lymphoid)\b/.test(
-      hay
-    )
+    !isCardiacPacemakerNode &&
+    (/\b(lymph|thoracic duct|cisterna chyli|thymus|tonsil|adenoid|peyer|waldeyer|chyle|lymphoid)\b/.test(hay) ||
+      (/\bnode(s)?\b/.test(hay) && systemHint === "cardiovascular"))
   ) {
     return {
       system: "lymphatic",
@@ -312,7 +327,7 @@ export function inferSystemAndCatalogId(
   if (/\b(cerebell|vermis|folia)\b/.test(hay)) {
     return { system: "nervous", structureId: "cerebellum", isVesselOrNerve: false, isHeart: false };
   }
-  if (/\b(willis|dural|sagittal sinus|cavernous sinus|transverse sinus|mening|falx|tentorium)\b/.test(hay)) {
+  if (/\b(willis|dural|mening|falx|tentorium)\b/.test(hay)) {
     return { system: "nervous", structureId: "circle_of_willis", isVesselOrNerve: true, isHeart: false };
   }
   if (/\b(brachial plexus|median nerve|ulnar nerve|radial nerve|axillary nerve|musculocutaneous)\b/.test(hay)) {
@@ -321,26 +336,31 @@ export function inferSystemAndCatalogId(
   if (/\b(sciatic|tibial nerve|fibular nerve|peroneal|pudendal|femoral nerve|obturator nerve|lumbosacral)\b/.test(hay)) {
     return { system: "nervous", structureId: "sciatic_nerve", isVesselOrNerve: true, isHeart: false };
   }
-  if (/\b(brainstem|pons|medulla|midbrain|spinal|cord|vagus|phrenic|cranial nerve|nerve|plexus|gangli|sympathetic)\b/.test(hay)) {
+  if (/\b(brainstem|pons|medulla|midbrain|spinal|cord|vagus|phrenic|cranial nerve|nerve|plexus|gangli|sympathetic)\b/.test(hay) && !/\bvenous plexus\b/.test(hay)) {
     return { system: "nervous", structureId: "brainstem_cord", isVesselOrNerve: true, isHeart: false };
   }
 
-  if (/\b(valve|mitral|tricuspid|aortic valve|pulmonary valve|sa node|av node|purkinje|bundle of his)\b/.test(hay)) {
+  if (/\b(valve|leaflet|cusp|mitral|tricuspid|aortic valve|pulmonary valve|sa node|av node|purkinje|bundle of his)\b/.test(hay)) {
     return { system: "cardiovascular", structureId: "cardiac_valves", isVesselOrNerve: false, isHeart: true };
   }
-  if (/\b(heart|myocard|atrium|ventricle|pericard|coronary|auricle)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "heart", isVesselOrNerve: false, isHeart: true };
-  }
-  if (/\b(intercostal)\b/.test(hay) && /\b(arter|vein|vessel)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "intercostal_van", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(femoral|saphenous|popliteal|tibial|iliac|dorsalis pedis)\b/.test(hay) && /\b(arter|vein|vessel)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "femoral_triangle", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(vena cava|jugular|subclavian vein|brachiocephalic vein|azygos|pulmonary vein|vein|venous)\b/.test(hay)) {
+  const hayIsVein =
+    /\b(veins?|venae|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital)\b/.test(
+      hay
+    ) && !/\b(arter(y|ies)?|aort|arteriol|carotid sinus|aortic sinus)\b/.test(hay);
+
+  if (hayIsVein) {
     return { system: "cardiovascular", structureId: "vena_cava", isVesselOrNerve: true, isHeart: false };
   }
-  if (/\b(aorta|carotid|subclavian|brachial|radial artery|ulnar artery|celiac|mesenteric|renal artery|artery|arterial|trunk|pulmonary)\b/.test(hay)) {
+  if (/\b(heart|myocard|atrium|ventricle|pericard|coronary|auricle)\b/.test(hay)) {
+    return { system: "cardiovascular", structureId: "heart", isVesselOrNerve: false, isHeart: !/\bcoronary\b/.test(hay) };
+  }
+  if (/\b(intercostal)\b/.test(hay) && /\b(arter(y|ies)?|veins?|vessel)\b/.test(hay)) {
+    return { system: "cardiovascular", structureId: "intercostal_van", isVesselOrNerve: true, isHeart: false };
+  }
+  if (/\b(femoral|saphenous|popliteal|tibial|iliac|dorsalis pedis)\b/.test(hay) && /\b(arter(y|ies)?|veins?|vessel)\b/.test(hay)) {
+    return { system: "cardiovascular", structureId: "femoral_triangle", isVesselOrNerve: true, isHeart: false };
+  }
+  if (/\b(aort(a|ic)?|carotid|subclavian|brachial|radial artery|ulnar artery|celiac|coeliac|mesenteric|renal artery|arter(y|ies)?|arterial|arteriol|trunk|palmar arch|plantar arch|carpal anastomosis|patellar anastomosis|pulmonary)\b/.test(hay)) {
     return { system: "cardiovascular", structureId: "aorta", isVesselOrNerve: true, isHeart: false };
   }
 
@@ -566,7 +586,10 @@ function createRichZAnatomyMaterial(
   }
 
   if (system === "cardiovascular") {
-    const isLymph = /\b(lymph|thoracic duct|cisterna chyli|node|thymus)\b/.test(lower);
+    const isCardiacPacemaker = /\b(sa|av|sinuatrial|sinoatrial|atrioventricular)\s+node\b/.test(lower);
+    const isLymph =
+      !isCardiacPacemaker &&
+      /\b(lymph|thoracic duct|cisterna chyli|node|nodes|thymus|tonsil)\b/.test(lower);
     if (isLymph) {
       return new THREE.MeshStandardMaterial({
         color: 0x1fa855,
@@ -574,28 +597,39 @@ function createRichZAnatomyMaterial(
         metalness: 0.06,
       });
     }
-    const isPericard = /\b(pericard|chordae|papillary|septum)\b/.test(lower);
-    if (isPericard) {
+    const isPericardOrValve = /\b(pericard|chordae|papillary|septum|valve|leaflet|cusp)\b/.test(lower);
+    if (isPericardOrValve) {
       return new THREE.MeshStandardMaterial({
-        color: 0xd6b092,
-        roughness: 0.38,
+        color: 0xdcb89a,
+        roughness: 0.36,
         metalness: 0.04,
       });
     }
-    const isVein = /\b(vein|venous|vena cava|saphenous|jugular|azygos|hemiazygos|sinus|brachiocephalic)\b/.test(
+    const isExplicitArtery = /\b(arter(y|ies)?|aort(a|ic)?|arteriol|carotid sinus|aortic sinus|trunk)\b/.test(
       lower
     );
-    if (isVein && !/\b(arter|aorta)\b/.test(lower)) {
+    const isVein =
+      (/\b(veins?|venae|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital)\b/.test(
+        lower
+      ) ||
+        /\bportal\b/.test(lower)) &&
+      !isExplicitArtery;
+    if (isVein) {
       return new THREE.MeshStandardMaterial({
-        color: 0x1456c8,
+        color: 0x1659d8,
         roughness: 0.25,
-        metalness: 0.1,
+        metalness: 0.08,
       });
     }
-    const isHeart = /\b(heart|myocard|atrium|ventricle|auricle)\b/.test(lower);
+    const isCoronaryArtery = /\b(coronary artery|interventricular branch|circumflex branch|marginal branch)\b/.test(
+      lower
+    );
+    const isHeartChamber =
+      !isCoronaryArtery &&
+      /\b(heart|myocard|atrium|ventricle|auricle)\b/.test(lower);
     return new THREE.MeshStandardMaterial({
-      color: isHeart ? 0xb51c29 : 0xdc1e2e,
-      roughness: isHeart ? 0.3 : 0.24,
+      color: isHeartChamber ? 0xa91c28 : 0xdc1e2e,
+      roughness: isHeartChamber ? 0.32 : 0.24,
       metalness: 0.08,
     });
   }
@@ -835,6 +869,32 @@ function parseFbxArrayBuffer(buffer: ArrayBuffer): THREE.Group {
   return loader.parse(buffer, "");
 }
 
+const MALE_ONLY_MESH_PATTERN =
+  /\b(testis|testes|testicle|prostate|prostatic|penis|penile|glans penis|corpus cavernosum|corpus spongiosum|scrotum|scrotal|epididym|vas deferens|ductus deferens|seminal vesicle|seminal gland|ejaculatory duct|spermatic cord|cremaster)\b/i;
+
+const FEMALE_ONLY_MESH_PATTERN =
+  /\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|salpinx|cervix|vagina|vaginal|clitoris|clitoral|vulva|labium|labia|broad ligament|round ligament of uterus|ovarian ligament|mammary|breast|areola|nipple|lactiferous)\b/i;
+
+function inferMeshSex(
+  rawName: string,
+  ancestors: string[],
+  _packSex?: BiologicalSex
+): BiologicalSex | undefined {
+  const hay = `${rawName} ${ancestors.join(" ")}`.toLowerCase();
+  if (MALE_ONLY_MESH_PATTERN.test(hay)) return "male";
+  if (FEMALE_ONLY_MESH_PATTERN.test(hay)) return "female";
+  return undefined;
+}
+
+function expandOptionalBox(
+  current: THREE.Box3 | undefined,
+  box: THREE.Box3
+): THREE.Box3 {
+  if (!current) return box.clone();
+  current.union(box);
+  return current;
+}
+
 function ingestLoadedScenes(
   items: Array<{
     root: THREE.Object3D;
@@ -874,6 +934,10 @@ function ingestLoadedScenes(
 
   let meshCount = 0;
   let pathologyCount = 0;
+  const loadedCanonicalMeshes = new Set<string>();
+  const landmarks: AnatomyLandmarks = {
+    bodyBox: new THREE.Box3(),
+  };
 
   for (const { root, packId, systemHint, sex, category } of items) {
     root.updateMatrixWorld(true);
@@ -929,7 +993,45 @@ function ingestLoadedScenes(
       const isPathologyMesh =
         packIsPathology ||
         PATHOLOGY_NAME_PATTERN.test(`${rawName} ${ancestors.join(" ")}`);
-      const displayName = cleanAnatomicalMeshName(rawName);
+      const displayName0 = cleanAnatomicalMeshName(rawName);
+      let meshSex = inferMeshSex(rawName, ancestors, sex);
+      let displayName = displayName0;
+
+      // The GLB Urethra mesh in renal.glb / female_pelvis.glb is the long anterior male penile+prostatic urethra;
+      // tag it male-only so Female ♀ mode cleanly uses the anatomically accurate short Female Urethra.
+      const canonicalName = displayName0.toLowerCase();
+      if (
+        canonicalName === "urethra" &&
+        geo.boundingBox &&
+        (geo.boundingBox.max.z > 0.06 || geo.boundingBox.min.y < 0.22)
+      ) {
+        meshSex = "male";
+        displayName = "Male Urethra (Prostatic, Membranous & Spongy)";
+      }
+
+      // Deduplicate overlapping gallbladder/urinary structures across digestive, renal & female_pelvis packs
+      const isSharedVisceralOverlap =
+        !isPathologyMesh &&
+        meshSex === undefined &&
+        (packId === "renal" || packId === "female_pelvis") &&
+        /\b(gallbladder|kidney|suprarenal|adrenal|ureter|bladder|urethra|renal pelvis|renal calyx)\b/.test(
+          canonicalName
+        );
+      if (isSharedVisceralOverlap) {
+        if (loadedCanonicalMeshes.has(canonicalName)) {
+          geo.dispose();
+          continue;
+        }
+        loadedCanonicalMeshes.add(canonicalName);
+      } else if (packId === "digestive" && canonicalName.includes("gallbladder")) {
+        loadedCanonicalMeshes.add(canonicalName);
+      } else if (canonicalName === "urethra" || displayName.startsWith("Male Urethra")) {
+        if (loadedCanonicalMeshes.has("male_urethra_glb")) {
+          geo.dispose();
+          continue;
+        }
+        loadedCanonicalMeshes.add("male_urethra_glb");
+      }
 
       const srcMat = Array.isArray(mesh.material)
         ? mesh.material[0]
@@ -954,11 +1056,42 @@ function ingestLoadedScenes(
         geo.boundingBox.getCenter(meshCenter);
       }
 
+      // Collect anatomical landmarks from clean shared skeletal & bladder meshes
+      if (geo.boundingBox && !isPathologyMesh && !attachmentType) {
+        landmarks.bodyBox.union(geo.boundingBox);
+        const lower = `${rawName} ${displayName}`.toLowerCase();
+        if (system === "skeletal") {
+          if (/\b(skull|cranium|frontal bone|parietal|temporal|occipital|mandible|maxilla|zygomatic|nasal)\b/.test(lower)) {
+            landmarks.headBox = expandOptionalBox(landmarks.headBox, geo.boundingBox);
+          } else if (/\b(rib|sternum|manubrium|xiphoid|clavicle)\b/.test(lower)) {
+            landmarks.thoraxBox = expandOptionalBox(landmarks.thoraxBox, geo.boundingBox);
+          } else if (/\b(hip bone|ilium|ischium|pubis|sacrum|coccyx|pelvis)\b/.test(lower)) {
+            landmarks.pelvisBox = expandOptionalBox(landmarks.pelvisBox, geo.boundingBox);
+          } else if (/\b(humerus|radius|ulna|scaphoid|lunate|metacarpal|carpal)\b/.test(lower)) {
+            if (meshCenter.x >= 0) {
+              landmarks.leftArmBox = expandOptionalBox(landmarks.leftArmBox, geo.boundingBox);
+            } else {
+              landmarks.rightArmBox = expandOptionalBox(landmarks.rightArmBox, geo.boundingBox);
+            }
+          } else if (/\b(femur|patella|tibia|fibula|calcaneus|talus|metatarsal|tarsal)\b/.test(lower)) {
+            if (meshCenter.x >= 0) {
+              landmarks.leftLegBox = expandOptionalBox(landmarks.leftLegBox, geo.boundingBox);
+            } else {
+              landmarks.rightLegBox = expandOptionalBox(landmarks.rightLegBox, geo.boundingBox);
+            }
+          }
+        } else if (/\b(urinary bladder|bladder)\b/.test(lower) && !/\bgallbladder\b/.test(lower)) {
+          landmarks.bladderBox = expandOptionalBox(landmarks.bladderBox, geo.boundingBox);
+        }
+      }
+
       part.userData.structureId = structureId;
       part.userData.meshDisplayName = displayName;
       part.userData.rawMeshName = rawName;
       part.userData.system = system;
-      part.userData.sex = sex || "male";
+      if (meshSex) {
+        part.userData.sex = meshSex;
+      }
       part.userData.meshCenter = meshCenter;
       part.userData.packId = packId;
       if (isPathologyMesh) {
@@ -980,7 +1113,7 @@ function ingestLoadedScenes(
         clickables.push(part);
         pathologyGroup.add(part);
         pathologyCount += 1;
-      } else if (packId === "female_pelvis" || sex === "female") {
+      } else if (meshSex === "female" && system === "renal") {
         clickables.push(part);
         femalePelvisGroup.add(part);
       } else {
@@ -1018,6 +1151,7 @@ function ingestLoadedScenes(
     pathologyCount,
     detectedSystems: Array.from(detectedSet),
     rigTransform,
+    landmarks: landmarks.bodyBox.isEmpty() ? undefined : landmarks,
     disposables,
   };
 }

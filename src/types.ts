@@ -11,7 +11,6 @@ export type WorkspaceView =
   | "osce_sim"
   | "diagnostics_lab"
   | "ward_log"
-  | "media_organizer"
   | "study_lab"
   | "offline_backup";
 
@@ -367,6 +366,13 @@ export type StudioOutput =
       columns: string[];
       rows: string[][];
       keyTakeaway: string;
+    }
+  | {
+      kind: "interactive_artifact";
+      title: string;
+      artifactType: string;
+      summary: string;
+      htmlCode: string;
     };
 
 export type ResourceCategory =

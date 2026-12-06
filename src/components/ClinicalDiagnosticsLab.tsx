@@ -793,7 +793,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
             <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
                 <div className="flex items-center gap-2">
-                  <Activity className="w-5 h-5 text-rose-600 animate-pulse" />
+                  <Activity className="w-5 h-5 text-rose-600 dark:text-rose-400" />
                   <div>
                     <h2 className="text-base font-bold">{selectedEcg.name}</h2>
                     <span className="text-xs font-mono text-[#5F6368] dark:text-[#9AA0A6]">
