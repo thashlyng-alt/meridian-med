@@ -314,18 +314,139 @@ export const BODY_SYSTEMS: BodySystemMeta[] = [
   },
 ];
 
-export const TERM_PERIODS: Array<{
-  id: SpecificTermPeriod;
-  short: string;
-  label: string;
-}> = [
-  { id: "term1", short: "Term 1", label: "Term 1 · Foundation Block" },
-  { id: "term2", short: "Term 2", label: "Term 2 · Core Systems" },
-  { id: "midyear_exam", short: "Mid-Year", label: "Mid-Year Assessment" },
-  { id: "term3", short: "Term 3", label: "Term 3 · Clinical Integration" },
-  { id: "term4", short: "Term 4", label: "Term 4 · Consolidation" },
-  { id: "final_exam", short: "Finals & OSCE", label: "Final MBChB & OSCEs" },
-];
+{
+    id: "case-uct-sem5-14",
+    title: "Case 14: Anaemia (Microcytic, Macrocytic & Normocytic)",
+    blockWeek: "Sem 5 · Case 14",
+    systemTag: "cardiovascular",
+    courseId: "biomedical",
+    termPeriod: "sem5",
+    priority: "high",
+    patientVignette:
+      "A 32-year-old female presents with progressive fatigue, exertional dyspnea, restless legs, and pica (craving ice). FBC shows Hb 8.2 g/dL, MCV 68 fL, MCH 22 pg, RDW elevated at 18.2%. Peripheral blood smear confirms microcytic hypochromic red cells with pencil/cigar cells.",
+    learningObjectives: [
+      { id: "c14-1", text: "Classify anaemias based on MCV (<80 fL microcytic, 80-100 normocytic, >100 macrocytic) and reticulocyte production index.", mastered: false },
+      { id: "c14-2", text: "Differentiate iron deficiency anaemia (low ferritin, high TIBC) from anaemia of chronic disease (normal/high ferritin, low TIBC).", mastered: false },
+      { id: "c14-3", text: "Outline SA STG oral ferrous sulphate / fumarate dosing and indications for IV iron sucrose or transfusion.", mastered: false },
+    ],
+    slideSummaries: [
+      "Serum ferritin < 30 mcg/L is the single most sensitive and specific test for iron deficiency.",
+      "In adults, iron deficiency without an obvious source is gastrointestinal bleeding until proven otherwise.",
+    ],
+    teachingPlan: "1. Work through microcytic algorithmic approach (TAILS: Thalassaemia, ACD, Iron deficiency, Lead, Sideroblastic).\n2. Review NHLS laboratory iron panel cutoffs.\n3. Link to 3D vascular system and splenic reticuloendothelial filtering.",
+    examPrepStrategy: "UCT Sem 5 exams frequently contrast Iron Deficiency (high RDW, low ferritin) with Beta-Thalassaemia Trait (normal RDW, Mentzer index < 13).",
+    ambossPearls: [
+      "Mentzer index = MCV / RBC count; < 13 suggests thalassaemia trait, > 13 suggests iron deficiency anaemia.",
+    ],
+    uctContext: "High burden of nutritional iron deficiency and anaemia of chronic disease linked to HIV and TB in South African public clinics.",
+    createdAt: Date.now() - 86400000 * 4,
+  },
+  {
+    id: "case-uct-sem5-15",
+    title: "Case 15: Leukaemias & Myeloproliferative Disorders",
+    blockWeek: "Sem 5 · Case 15",
+    systemTag: "cardiovascular",
+    courseId: "biomedical",
+    termPeriod: "sem5",
+    priority: "high",
+    patientVignette:
+      "A 52-year-old male presents with persistent fever, bleeding gums, petechial rash over the lower limbs, and severe lethargy. FBC reveals Hb 7.1 g/dL, Platelets 22 x 10^9/L, and WCC 68 x 10^9/L. Bone marrow aspirate shows >20% myeloblasts containing Auer rods.",
+    learningObjectives: [
+      { id: "c15-1", text: "Distinguish AML (Auer rods, MPO+) from ALL (TdT+, common in children) and understand emergency management of tumour lysis syndrome.", mastered: false },
+      { id: "c15-2", text: "Identify the Philadelphia chromosome t(9;22) BCR-ABL fusion protein in CML and targeted therapy with tyrosine kinase inhibitors (Imatinib).", mastered: false },
+    ],
+    slideSummaries: [
+      "Auer rods are pathognomonic for Acute Myeloid Leukaemia (AML).",
+      "Acute Promyelocytic Leukaemia (APL, M3 variant, t(15;17)) carries high risk of DIC; emergency treatment is all-trans retinoic acid (ATRA).",
+    ],
+    teachingPlan: "1. Review bone marrow cell lineages.\n2. Contrast acute leukaemias (blast arrest >20%) with chronic leukaemias (differentiated proliferation).\n3. Master tumour lysis syndrome prophylaxis (hydration, Rasburicase / Allopurinol).",
+    examPrepStrategy: "Classic MCQ buzzwords: Smudge cells = CLL; Auer rods = AML; Philadelphia chromosome = CML; Reed-Sternberg cells = Hodgkin Lymphoma.",
+    ambossPearls: [
+      "Tumour lysis syndrome produces hyperuricaemia, hyperkalaemia, hyperphosphataemia, and hypocalcaemia.",
+    ],
+    uctContext: "Prompt referral from primary level to Tertiary Hematology Unit (GSH G-floor) for flow cytometry and induction chemotherapy.",
+    createdAt: Date.now() - 86400000 * 3,
+  },
+  {
+    id: "case-uct-sem5-16",
+    title: "Case 16: Diabetes Mellitus Type 1 & DKA",
+    blockWeek: "Sem 5 · Case 16",
+    systemTag: "digestive",
+    courseId: "biomedical",
+    termPeriod: "sem5",
+    priority: "high",
+    patientVignette:
+      "A 17-year-old male presents to the Emergency Unit with 2 days of nausea, abdominal pain, deep rapid breathing (Kussmaul respirations), and fruity breath odour. Blood glucose is 26.4 mmol/L, arterial pH is 7.18, serum bicarbonate is 9 mmol/L, and urine ketones are 4+.",
+    learningObjectives: [
+      { id: "c16-1", text: "Explain autoimmune destruction of pancreatic beta cells by anti-GAD65 and anti-islet cell antibodies.", mastered: false },
+      { id: "c16-2", text: "Master the South African STG protocol for DKA fluid resuscitation, potassium replacement, and fixed-rate insulin infusion.", mastered: false },
+    ],
+    slideSummaries: [
+      "DKA criteria: Glucose > 11 mmol/L, venous pH < 7.3 or HCO3 < 15 mmol/L, and ketonaemia > 3.0 mmol/L or ketonuria >= 2+.",
+      "Never give insulin bolus in paediatric/adolescent DKA; start insulin only after 1 hour of fluid resuscitation to reduce cerebral oedema risk.",
+    ],
+    teachingPlan: "1. Trace ketoacidosis pathophysiology (lipolysis -> FFA -> hepatic ketogenesis of beta-hydroxybutyrate & acetoacetate).\n2. Calculate anion gap and Winter's formula.\n3. Drill potassium replacement rules before starting insulin.",
+    examPrepStrategy: "High-yield trap: If K+ < 3.5 mmol/L, hold insulin and infuse potassium first to prevent fatal cardiac arrhythmias.",
+    ambossPearls: [
+      "Switch IV fluids from 0.9% NaCl to 5% or 10% Dextrose once blood glucose drops below 14 mmol/L while continuing insulin infusion.",
+    ],
+    uctContext: "Align with Groote Schuur Acute DKA Flowsheet and SA STG protocols.",
+    createdAt: Date.now() - 86400000 * 2,
+  },
+  {
+    id: "case-uct-sem5-17",
+    title: "Case 17: Diabetes Mellitus Type 2 & Metabolic Syndrome",
+    blockWeek: "Sem 5 · Case 17",
+    systemTag: "digestive",
+    courseId: "biomedical",
+    termPeriod: "sem5",
+    priority: "high",
+    patientVignette:
+      "A 56-year-old obese female presents for routine review. Fasting plasma glucose is 8.6 mmol/L and HbA1c is 8.9%. She has acanthosis nigricans on her neck. Blood pressure is 144/92 mmHg.",
+    learningObjectives: [
+      { id: "c17-1", text: "Contrast peripheral insulin resistance and progressive beta-cell exhaustion with Type 1 autoimmune destruction.", mastered: false },
+      { id: "c17-2", text: "Prescribe first-line Metformin and understand renal cutoffs (stop if eGFR < 30 mL/min due to lactic acidosis risk).", mastered: false },
+    ],
+    slideSummaries: [
+      "Metformin decreases hepatic gluconeogenesis and increases peripheral insulin sensitivity.",
+      "Screen annually for microvascular complications: urine albumin-to-creatinine ratio (ACR), dilated fundoscopy, and monofilament foot testing.",
+    ],
+    teachingPlan: "1. Review diagnostic criteria (Fasting glucose >= 7.0, Random/OGTT >= 11.1, HbA1c >= 6.5%).\n2. Outline stepwise oral hypoglycaemics (Metformin -> Gliclazide -> SGLT2i/GLP-1 RA -> basal insulin).\n3. Differentiate DKA from Hyperosmolar Hyperglycaemic State (HHS).",
+    examPrepStrategy: "UCT exams frequently test HHS management: profound dehydration (deficit 8-10 L), extreme osmolality (>320 mOsm/kg), absence of significant ketoacidosis.",
+    ambossPearls: [
+      "SGLT2 inhibitors (-gliflozins) confer nephroprotection and reduce heart failure hospitalizations, but carry a risk of euglycaemic DKA.",
+    ],
+    uctContext: "Primary health care chronic dispensing unit (CDU) management and dietary counseling in high-carbohydrate local staple diets.",
+    createdAt: Date.now() - 86400000,
+  },
+  {
+    id: "case-uct-sem5-18",
+    title: "Cases 18–22: Intro to Clinical Neurology & Localisation",
+    blockWeek: "Sem 5 · Cases 18–22",
+    systemTag: "nervous",
+    courseId: "biomedical",
+    termPeriod: "sem5",
+    priority: "high",
+    patientVignette:
+      "Clinical neurology case series covering neuroanatomy and bedside localisation: upper vs lower motor neuron lesions, cranial nerve palsies (CN III, VI, VII), visual pathway defects, and acute stroke vascular territories (MCA, ACA, PCA, brainstem).",
+    learningObjectives: [
+      { id: "c18-1", text: "Differentiate Upper Motor Neuron (hyperreflexia, spasticity, Babinski +) from Lower Motor Neuron lesions (wasting, fasciculations, flaccidity).", mastered: false },
+      { id: "c18-2", text: "Localize cranial nerve III, IV, and VI palsies and distinguish Bell's palsy (forehead involved) from stroke (forehead spared).", mastered: false },
+      { id: "c18-3", text: "Interpret visual field defects (bitemporal hemianopia at chiasm, homonymous hemianopia behind chiasm with macular sparing in PCA stroke).", mastered: false },
+    ],
+    slideSummaries: [
+      "Forehead sparing in facial weakness = Upper Motor Neuron lesion (bilateral cortical innervation to upper face).",
+      "Tongue deviates TOWARD the side of a hypoglossal nerve (CN XII) lesion.",
+      "Uvula deviates AWAY from the side of a vagus nerve (CN X) lesion.",
+    ],
+    teachingPlan: "1. Trace corticospinal tract decussation in medullary pyramids.\n2. Practice cranial nerve exam sequence.\n3. Link each case directly to the 3D Brainstem and Cerebrum in the 3D Atlas.",
+    examPrepStrategy: "Top UCT OSCE station: Cranial Nerve Examination and cerebellar testing (DANISH: Dysdiadochokinesia, Ataxia, Nystagmus, Intention tremor, Slurred speech, Hypotonia).",
+    ambossPearls: [
+      "In acute stroke, non-contrast CT head is performed first not to detect ischemia, but to rule out hemorrhage before thrombolysis.",
+    ],
+    uctContext: "High burden of infectious neuro-pathology in Western Cape hospitals: Tuberculous meningitis, Cryptococcal meningitis, and neurocysticercosis.",
+    createdAt: Date.now(),
+  },
 
 export const COURSE_RESOURCE_KINDS: Array<{
   id: CourseResourceKind;
