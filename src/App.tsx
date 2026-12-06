@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -59,34 +59,36 @@ import {
   WORKSPACE_PRESETS,
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
-import { NotebookWorkspace } from "./components/NotebookWorkspace";
-import { CaseOrganizer } from "./components/CaseOrganizer";
-import { CoursesHub } from "./components/CoursesHub";
-import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
-import { StudyPlanner } from "./components/StudyPlanner";
-import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
-import { MedArcade } from "./components/MedArcade";
-import { AudioBriefingStudio } from "./components/AudioBriefingStudio";
-import { OsceSimulatorView } from "./components/OsceSimulatorView";
-import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
   INITIAL_WARD_ENCOUNTERS,
   INITIAL_WARD_PROCEDURES,
   INITIAL_WARD_SHIFTS,
-  WardLogView,
   type PatientEncounter,
   type ProcedureItem,
   type SavedResearchItem,
   type ShiftEntry,
 } from "./components/WardLogView";
-import { ResourcesVaultView } from "./components/ResourcesVaultView";
-import { MediaOrganizerView } from "./components/MediaOrganizerView";
-import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
 import { AIBridge } from "./components/AIBridge";
-import { ClinicalToolkitModal } from "./components/ClinicalToolkitModal";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
+
+// Heavy screens load on demand so the app opens fast
+const NotebookWorkspace = lazy(() => import("./components/NotebookWorkspace").then((m) => ({ default: m.NotebookWorkspace })));
+const CaseOrganizer = lazy(() => import("./components/CaseOrganizer").then((m) => ({ default: m.CaseOrganizer })));
+const CoursesHub = lazy(() => import("./components/CoursesHub").then((m) => ({ default: m.CoursesHub })));
+const AnatomyAtlas3D = lazy(() => import("./components/AnatomyAtlas3D").then((m) => ({ default: m.AnatomyAtlas3D })));
+const StudyPlanner = lazy(() => import("./components/StudyPlanner").then((m) => ({ default: m.StudyPlanner })));
+const ActiveRecallStudio = lazy(() => import("./components/ActiveRecallStudio").then((m) => ({ default: m.ActiveRecallStudio })));
+const MedArcade = lazy(() => import("./components/MedArcade").then((m) => ({ default: m.MedArcade })));
+const AudioBriefingStudio = lazy(() => import("./components/AudioBriefingStudio").then((m) => ({ default: m.AudioBriefingStudio })));
+const OsceSimulatorView = lazy(() => import("./components/OsceSimulatorView").then((m) => ({ default: m.OsceSimulatorView })));
+const ClinicalDiagnosticsLab = lazy(() => import("./components/ClinicalDiagnosticsLab").then((m) => ({ default: m.ClinicalDiagnosticsLab })));
+const ResourcesVaultView = lazy(() => import("./components/ResourcesVaultView").then((m) => ({ default: m.ResourcesVaultView })));
+const MediaOrganizerView = lazy(() => import("./components/MediaOrganizerView").then((m) => ({ default: m.MediaOrganizerView })));
+const ProfileCustomizerModal = lazy(() => import("./components/ProfileCustomizerModal").then((m) => ({ default: m.ProfileCustomizerModal })));
+const ClinicalToolkitModal = lazy(() => import("./components/ClinicalToolkitModal").then((m) => ({ default: m.ClinicalToolkitModal })));
+const WardLogView = lazy(() => import("./components/WardLogView").then((m) => ({ default: m.WardLogView })));
 
 const STORAGE_KEYS = {
   sessions: "meridian_med_sessions_v2",
@@ -1597,6 +1599,7 @@ export default function App() {
 
         {/* Active View */}
         <main className="flex-1 flex min-h-0 overflow-hidden print:overflow-visible print:block print:h-auto">
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-sm opacity-60">Loading…</div>}>
           {activeView === "notebook" && activeSession && (
             <NotebookWorkspace
               profile={profile}
@@ -1823,9 +1826,11 @@ export default function App() {
           {activeView === "media_organizer" && (
             <MediaOrganizerView profile={profile} />
           )}
+          </Suspense>
         </main>
       </div>
 
+      <Suspense fallback={null}>
       {showProfileModal && (
         <ProfileCustomizerModal
           profile={profile}
@@ -1840,12 +1845,15 @@ export default function App() {
         />
       )}
 
-      <ClinicalToolkitModal
-        isOpen={toolkitOpen}
-        onClose={() => setToolkitOpen(false)}
-        decks={decks}
-        profile={profile}
-      />
+      {toolkitOpen && (
+        <ClinicalToolkitModal
+          isOpen={toolkitOpen}
+          onClose={() => setToolkitOpen(false)}
+          decks={decks}
+          profile={profile}
+        />
+      )}
+      </Suspense>
       <div className="print:hidden">
         <OfflineIndicator />
       </div>
