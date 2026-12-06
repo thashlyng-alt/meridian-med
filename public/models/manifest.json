@@ -7,28 +7,28 @@
       "label": "Skeletal System",
       "url": "/models/skeletal.glb",
       "systemHint": "skeletal",
-      "sizeBytes": 7790536
+      "sizeBytes": 3739948
     },
     {
       "id": "muscular",
       "label": "Muscular System",
       "url": "/models/muscular.glb",
       "systemHint": "muscular",
-      "sizeBytes": 4113384
+      "sizeBytes": 2153708
     },
     {
       "id": "cardiovascular",
       "label": "Cardiovascular System",
       "url": "/models/cardiovascular.glb",
       "systemHint": "cardiovascular",
-      "sizeBytes": 6041272
+      "sizeBytes": 2379164
     },
     {
       "id": "nervous",
       "label": "Nervous System",
       "url": "/models/nervous.glb",
       "systemHint": "nervous",
-      "sizeBytes": 4358060
+      "sizeBytes": 2260544
     },
     {
       "id": "respiratory",
