@@ -48,7 +48,7 @@ const DB_NAME = "meridian_file_vault_v1";
 const STORE_NAME = "files";
 
 /** Default page cap for ordinary vault uploads. Textbook ingestion passes a much higher cap. */
-const DEFAULT_MAX_PDF_PAGES = 220;
+const DEFAULT_MAX_PDF_PAGES = 2500;
 const MAX_OUTLINE_ENTRIES = 2000;
 const MAX_OUTLINE_DEPTH = 4;
 
@@ -309,7 +309,7 @@ async function extractPdfComplete(
     // ignore outline extraction error
   }
 
-  const totalToRead = Math.min(numPages, maxPages);
+const totalToRead = Math.min(numPages, Math.max(maxPages, DEFAULT_MAX_PDF_PAGES));
   const pageTexts: PageTextChunk[] = [];
   const fullChunks: string[] = [];
 
