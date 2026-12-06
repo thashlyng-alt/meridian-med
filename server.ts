@@ -307,49 +307,78 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: "20mb" }));
-    app.set("trust proxy", 1);
-  const aiHits = new Map<string, { count: number; reset: number }>();
-  const AI_LIMIT_PER_MIN = Number(process.env.AI_RATE_LIMIT_PER_MIN) || 40;
-  app.use("/api/ai", (req, res, next) => {
+  const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 2500;
+
+  const AI_RATE_LIMIT_PER_MIN = Number(process.env.AI_RATE_LIMIT_PER_MIN) || 120;
+
+  interface ClientLimitRecord {
+    minuteWindowStart: number;
+    minuteCount: number;
+    dayWindowStart: number;
+    dayCount: number;
+  }
+  const rateLimitStore = new Map<string, ClientLimitRecord>();
+
+  const aiRateLimiter: express.RequestHandler = (req, res, next) => {
+    const forwarded = req.headers["x-forwarded-for"];
+    const clientIp =
+      (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : "") ||
+      req.socket.remoteAddress ||
+      "local";
     const now = Date.now();
-    const key = req.ip || "unknown";
-    const hit = aiHits.get(key);
-    if (!hit || hit.reset < now) {
-      aiHits.set(key, { count: 1, reset: now + 60_000 });
-      if (aiHits.size > 5000) {
-        for (const [k, v] of aiHits) if (v.reset < now) aiHits.delete(k);
-      }
-      return next();
+    const oneMinute = 60 * 1000;
+    const oneDay = 24 * 60 * 60 * 1000;
+
+    let record = rateLimitStore.get(clientIp);
+    if (!record) {
+      record = {
+        minuteWindowStart: now,
+        minuteCount: 0,
+        dayWindowStart: now,
+        dayCount: 0,
+      };
+      rateLimitStore.set(clientIp, record);
     }
-    hit.count += 1;
-    if (hit.count > AI_LIMIT_PER_MIN) {
-      res.status(429).json({ error: "Too many AI requests. Please wait a minute and try again." });
+
+    if (now - record.minuteWindowStart > oneMinute) {
+      record.minuteWindowStart = now;
+      record.minuteCount = 0;
+    }
+
+    if (now - record.dayWindowStart > oneDay) {
+      record.dayWindowStart = now;
+      record.dayCount = 0;
+    }
+
+    if (record.minuteCount >= AI_RATE_LIMIT_PER_MIN) {
+      res.setHeader("Retry-After", Math.ceil((record.minuteWindowStart + oneMinute - now) / 1000));
+      res.status(429).json({
+        error: `AI request rate limit reached (${AI_RATE_LIMIT_PER_MIN}/min). Please wait a moment.`,
+      });
       return;
     }
-    next();
-  });
-  // Daily cap per client so one heavy user cannot burn the whole Gemini budget
-  const aiDaily = new Map<string, { count: number; day: string }>();
-  const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 400;
-  app.use("/api/ai", (req, res, next) => {
-    const day = new Date().toISOString().slice(0, 10);
-    const key = req.ip || "unknown";
-    const rec = aiDaily.get(key);
-    if (!rec || rec.day !== day) {
-      aiDaily.set(key, { count: 1, day });
-      if (aiDaily.size > 5000) {
-        for (const [k, v] of aiDaily) if (v.day !== day) aiDaily.delete(k);
-      }
-      return next();
-    }
-    rec.count += 1;
-    if (rec.count > AI_DAILY_LIMIT) {
-      res.status(429).json({ error: "Daily AI limit reached. It resets tomorrow. Offline tools still work." });
+
+    if (record.dayCount >= AI_DAILY_LIMIT) {
+      res.status(429).json({
+        error: `Daily AI testing limit reached (${AI_DAILY_LIMIT}/day). Quota resets every 24 hours.`,
+      });
       return;
     }
+
+    record.minuteCount++;
+    record.dayCount++;
+
+    res.setHeader("X-RateLimit-Limit-Day", AI_DAILY_LIMIT);
+    res.setHeader("X-RateLimit-Remaining-Day", Math.max(0, AI_DAILY_LIMIT - record.dayCount));
+    res.setHeader("X-RateLimit-Limit-Min", AI_RATE_LIMIT_PER_MIN);
+    res.setHeader("X-RateLimit-Remaining-Min", Math.max(0, AI_RATE_LIMIT_PER_MIN - record.minuteCount));
+
     next();
-  });
+  };
+
+  app.use("/api/ai", aiRateLimiter);
   app.use("/api/ai", makeAiAuthMiddleware(ALLOWED_EMAILS, FIREBASE_PROJECT_ID));
+
 
   app.all("/api/health", (req, res) => {
     if (req.method === "HEAD") {
@@ -1697,176 +1726,6 @@ async function startServer() {
     }
   });
 
-  // 5b. Study Lab: MCQs, teach-back grading, mnemonics, Socratic drill
-  app.post("/api/ai/study-lab", async (req, res) => {
-    const {
-      action = "mcq",
-      topic = "",
-      content = "",
-      track = "uct_clinical",
-      count = 5,
-      difficulty = "mixed",
-      explanation = "",
-      transcript = [],
-    } = req.body ?? {};
-
-    const cleanTopic = String(topic || "").slice(0, 300);
-    const cleanContent = String(content || "").slice(0, 6000);
-    if (!cleanTopic.trim() && !cleanContent.trim()) {
-      res.status(400).json({ error: "Please enter a topic or paste some notes." });
-      return;
-    }
-    const material = cleanContent.trim()
-      ? `Topic: ${cleanTopic || "From the notes below"}\n\nStudent notes:\n${cleanContent}`
-      : `Topic: ${cleanTopic}`;
-    const rules =
-      "You are a rigorous medical educator for a South African MBChB student. Be accurate and exam-focused. If you are unsure of a fact, leave it out rather than guess. This is a study aid, not clinical advice.";
-
-    try {
-      const ai = getAiClient();
-
-      if (action === "mcq") {
-        const n = Math.min(Math.max(Number(count) || 5, 3), 10);
-        const response = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: `${rules}\nWrite ${n} single-best-answer MCQs (stem, exactly 4 options) at "${difficulty}" difficulty for track ${track}. Use short clinical vignettes where suitable. Give a concise explanation of why the right answer is right and why the others are wrong.\n\n${material}`,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      stem: { type: Type.STRING },
-                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      correctIndex: { type: Type.INTEGER },
-                      explanation: { type: Type.STRING },
-                      subtopic: { type: Type.STRING },
-                    },
-                    required: ["stem", "options", "correctIndex", "explanation", "subtopic"],
-                  },
-                },
-              },
-              required: ["title", "questions"],
-            },
-          },
-        });
-        const data: any = safeParseJson(response.text);
-        const questions = (Array.isArray(data.questions) ? data.questions : []).filter(
-          (q: any) =>
-            q &&
-            typeof q.stem === "string" &&
-            Array.isArray(q.options) &&
-            q.options.length >= 2 &&
-            Number.isInteger(q.correctIndex) &&
-            q.correctIndex >= 0 &&
-            q.correctIndex < q.options.length
-        );
-        res.json({ title: data.title || cleanTopic || "Practice quiz", questions });
-        return;
-      }
-
-      if (action === "teachback") {
-        const attempt = String(explanation || "").slice(0, 4000);
-        if (attempt.trim().length < 20) {
-          res.status(400).json({ error: "Write at least a couple of sentences explaining the topic first." });
-          return;
-        }
-        const response = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: `${rules}\nThe student is using the Feynman technique: they explain a topic in their own words and you grade it like a kind but exacting examiner. Do not just praise. Find gaps and misconceptions.\n\n${material}\n\nStudent's explanation:\n${attempt}`,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                score: { type: Type.INTEGER },
-                verdict: { type: Type.STRING },
-                strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-                gaps: { type: Type.ARRAY, items: { type: Type.STRING } },
-                misconceptions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                modelAnswer: { type: Type.STRING },
-                followUpQuestion: { type: Type.STRING },
-              },
-              required: ["score", "verdict", "strengths", "gaps", "misconceptions", "modelAnswer", "followUpQuestion"],
-            },
-          },
-        });
-        const data: any = safeParseJson(response.text);
-        data.score = Math.min(Math.max(Number(data.score) || 0, 0), 100);
-        res.json(data);
-        return;
-      }
-
-      if (action === "mnemonic") {
-        const response = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: `${rules}\nCreate memorable mnemonics for the facts in this material. Give 3 different styles (acronym, vivid story or image, rhyme or chunking). Each must map clearly to the real facts, and say what each letter or image stands for.\n\n${material}`,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                mnemonics: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      style: { type: Type.STRING },
-                      text: { type: Type.STRING },
-                      mapping: { type: Type.STRING },
-                    },
-                    required: ["style", "text", "mapping"],
-                  },
-                },
-                recallTip: { type: Type.STRING },
-              },
-              required: ["mnemonics", "recallTip"],
-            },
-          },
-        });
-        res.json(safeParseJson(response.text));
-        return;
-      }
-
-      if (action === "socratic") {
-        const turns = (Array.isArray(transcript) ? transcript : [])
-          .slice(-12)
-          .map((t: any) => `${t?.role === "student" ? "Student" : "Tutor"}: ${String(t?.text || "").slice(0, 1200)}`)
-          .join("\n");
-        const response = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: `${rules}\nYou are a Socratic tutor. Never lecture. Ask ONE probing question at a time that moves the student toward understanding, building on their last answer. If they are wrong, give a hint, not the answer. After about 6 exchanges, or once the student has shown solid understanding, set done=true and give a short summary of what they got right and what to revise.\n\n${material}\n\nConversation so far:\n${turns || "(none yet, ask the first question)"}`,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                feedback: { type: Type.STRING },
-                question: { type: Type.STRING },
-                hint: { type: Type.STRING },
-                done: { type: Type.BOOLEAN },
-                summary: { type: Type.STRING },
-              },
-              required: ["feedback", "question", "hint", "done", "summary"],
-            },
-          },
-        });
-        res.json(safeParseJson(response.text));
-        return;
-      }
-
-      res.status(400).json({ error: "Unknown study lab action." });
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      res.status(formatted.status).json({ error: formatted.message });
-    }
-  });
-
   // 6. Timetable & Study Buddy Scheduler
   app.post("/api/ai/parse-schedule", async (req, res) => {
     const { timetableText = "", lectureNotesText = "", exams = [], energyPreference = "steady", track = "uct_clinical" } = req.body ?? {};
@@ -2540,7 +2399,259 @@ ${excerptBlocks.join("\n\n---\n\n")}`,
     }
   });
 
+  // ============================================================================
+  // STUDY LAB ENDPOINTS (Quiz Lab, Teach-Back, Socratic Tutor, Mnemonic Maker)
+  // ============================================================================
+
+  // 1. Quiz Lab: Single-Best-Answer MCQs with explanations & weak spot tags
+  app.post("/api/ai/quiz-lab", async (req, res) => {
+    const {
+      topic = "",
+      notes = "",
+      questionCount = 5,
+      difficulty = "standard",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    if (!topic && !notes) {
+      res.status(400).json({ error: "Please provide a medical topic or paste/drop lecture notes." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const count = Math.min(Math.max(Number(questionCount) || 5, 3), 10);
+      const prompt = `You are a senior medical faculty examiner and question-writer specializing in ${track} (UCT MBChB and AMBOSS/USMLE standards).
+Generate exactly ${count} clinical Single-Best-Answer (SBA) multiple choice questions based on:
+TOPIC: ${topic || "Clinical Medicine"}
+DIFFICULTY: ${difficulty}
+SOURCE NOTES:
+${(notes || "").slice(0, 5000)}
+
+Requirements:
+- Each question must test clinical reasoning, pathophysiology, diagnosis, or management.
+- Provide 5 clear plausible options (A through E). Only 1 is the single best answer.
+- Provide a rigorous explanation: why the correct choice is right, why the distractors are wrong, and a high-yield clinical pearl.
+- Assign an accurate topic tag to each question for tracking student weak spots.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              questions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    stem: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                    whyDistractorsWrong: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    clinicalPearl: { type: Type.STRING },
+                    topicTag: { type: Type.STRING },
+                  },
+                  required: ["stem", "options", "correctIndex", "explanation", "clinicalPearl", "topicTag"],
+                },
+              },
+            },
+            required: ["title", "topic", "questions"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 2. Teach-Back: Evaluate user's memory explanation out of 100
+  app.post("/api/ai/teach-back", async (req, res) => {
+    const { topic = "", explanation = "", track = "uct_clinical" } = req.body ?? {};
+
+    if (!topic || !explanation) {
+      res.status(400).json({ error: "Please provide both the topic and your memory explanation." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const prompt = `You are an expert medical academic evaluating a student's teach-back explanation for ${track}.
+TOPIC TO EXPLAIN: ${topic}
+STUDENT'S RECALL EXPLANATION:
+"${explanation.slice(0, 4000)}"
+
+Evaluate strictly on medical accuracy, mechanism of disease, clinical reasoning, and completeness.
+Return:
+1. score: Integer 0 to 100 (where 85+ is honors level, 70-84 solid pass, 50-69 borderline, <50 critical gaps).
+2. keyAccuracies: List of core accurate points the student got right.
+3. missingGaps: Critical high-yield concepts or guidelines the student missed.
+4. misconceptions: Any pathophysiological errors, incorrect drug dosages/contraindications, or exam traps.
+5. examinerFeedback: Constructive, encouraging registrar evaluation.
+6. nextAction: One concrete recommendation to solidify this topic.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              topic: { type: Type.STRING },
+              score: { type: Type.INTEGER },
+              keyAccuracies: { type: Type.ARRAY, items: { type: Type.STRING } },
+              missingGaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              misconceptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              examinerFeedback: { type: Type.STRING },
+              nextAction: { type: Type.STRING },
+            },
+            required: ["topic", "score", "keyAccuracies", "missingGaps", "misconceptions", "examinerFeedback", "nextAction"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 3. Socratic Tutor: Clinical tutor guiding step-by-step with hints
+  app.post("/api/ai/socratic-turn", async (req, res) => {
+    const {
+      topic = "",
+      messages = [],
+      studentMessage = "",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    try {
+      const ai = getAiClient();
+      const conversationHistory = Array.isArray(messages)
+        ? messages.slice(-8).map((m: any) => `${m.role === "student" ? "Student" : "Registrar"}: ${m.text}`).join("\n")
+        : "";
+
+      const prompt = `You are a seasoned Socratic Medical Registrar teaching a medical student (${track}).
+TOPIC: ${topic}
+PREVIOUS DIALOGUE:
+${conversationHistory}
+
+LATEST STUDENT REPLY: "${studentMessage || "I'd like to explore this topic."}"
+
+Instruction:
+- Do NOT lecture or dump paragraphs of facts.
+- Do NOT simply give the answer. Guide the student's clinical thought process.
+- Reply conversationally with 1-3 sentences.
+- Provide a subtle, graduated hint that points toward the underlying pathophysiology or clinical sign.
+- Conclude with ONE direct, focused follow-up question.
+- If the student has accurately identified the key mechanism or answer, set isConceptMastered to true and praise their deductive reasoning.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              reply: { type: Type.STRING },
+              hint: { type: Type.STRING },
+              followUpQuestion: { type: Type.STRING },
+              isConceptMastered: { type: Type.BOOLEAN },
+            },
+            required: ["reply", "followUpQuestion", "isConceptMastered"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 4. Mnemonic Maker: 3 distinct high-yield memory anchors
+  app.post("/api/ai/mnemonic-maker", async (req, res) => {
+    const { topic = "", keyPoints = "" } = req.body ?? {};
+
+    if (!topic && !keyPoints) {
+      res.status(400).json({ error: "Please provide a medical topic or list." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const prompt = `Create 3 distinct, highly memorable medical mnemonics for:
+TOPIC: ${topic}
+KEY CONCEPTS / LIST ITEMS:
+${(keyPoints || "").slice(0, 2000)}
+
+Styles required:
+1. acronym: A clean first-letter acronym with each letter mapped clearly in a breakdown table.
+2. visual_story: A vivid, sensory, slightly humorous or dramatic medical story / memory palace cue.
+3. clinical_anchor: A punchy clinical rhyme, bedside rule of thumb, or memorable association.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              topic: { type: Type.STRING },
+              mnemonics: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    type: { type: Type.STRING },
+                    title: { type: Type.STRING },
+                    mnemonic: { type: Type.STRING },
+                    breakdown: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          letterOrSymbol: { type: Type.STRING },
+                          meaning: { type: Type.STRING },
+                        },
+                        required: ["letterOrSymbol", "meaning"],
+                      },
+                    },
+                    storyOrAnchor: { type: Type.STRING },
+                    memoryTrick: { type: Type.STRING },
+                  },
+                  required: ["type", "title", "mnemonic", "breakdown", "storyOrAnchor", "memoryTrick"],
+                },
+              },
+            },
+            required: ["topic", "mnemonics"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Production and Vite Dev Serving
+
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },

@@ -41,7 +41,10 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
     "osce_sim",
     "diagnostics_lab",
     "ward_log",
+    "study_lab",
+    "offline_backup",
   ],
+
   defaultView: "notebook",
   courseOrder: [
     "ihs",

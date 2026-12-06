@@ -1,6 +1,9 @@
 import React, { useState } from "react";
 import { Headphones, Play, Pause, Sparkles, Volume2, BookOpen, Users, Clock, RotateCcw } from "lucide-react";
 import type { UserProfile, NotebookSource, CourseUpload } from "../types";
+import { FileDropzone } from "./FileDropzone";
+import { extractAnyFile } from "../utils/fileVault";
+
 
 interface AudioBriefingStudioProps {
   profile: UserProfile;
@@ -84,8 +87,34 @@ export const AudioBriefingStudio: React.FC<AudioBriefingStudioProps> = ({
           </div>
         </div>
 
+        {/* Drop Box for Lecture Handouts & Slides */}
+        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-4 shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              Drop Lecture Slides or Notes for Instant Audio Overview
+            </span>
+            <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+              Synthesizes key clinical takeaways & differentials
+            </span>
+          </div>
+          <FileDropzone
+            compact
+            title="Drop PDF, DOCX, or PPTX lecture slides here"
+            subtitle="Transforms any clinical document into a conversational podcast discussion"
+            onFilesSelected={async (files) => {
+              if (files.length > 0) {
+                const file = files[0];
+                const cleanTitle = file.name.replace(/\.[^/.]+$/, "");
+                setBriefingTopic(`${cleanTitle} · Audio Deep-Dive`);
+                handleRegenerate();
+              }
+            }}
+          />
+        </div>
+
         {/* Audio Player Card */}
         <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm relative overflow-hidden">
+
           <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-[#D3E3FD]/30 to-transparent dark:from-[#004A77]/20 rounded-full blur-2xl pointer-events-none" />
 
           <div className="flex flex-col md:flex-row items-center gap-6">

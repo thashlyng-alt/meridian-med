@@ -23,6 +23,9 @@ import {
   Zap,
 } from "lucide-react";
 import type { UserProfile } from "../types";
+import { FileDropzone } from "./FileDropzone";
+import { extractAnyFile } from "../utils/fileVault";
+
 
 interface ClinicalDiagnosticsLabProps {
   profile: UserProfile;
@@ -514,7 +517,35 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
   const [abgCl, setAbgCl] = useState<number>(ABG_PRESETS[0].cl);
   const [abgPo2, setAbgPo2] = useState<number>(ABG_PRESETS[0].po2);
 
+  const [droppedFeedback, setDroppedFeedback] = useState<string | null>(null);
+
+  const handleDiagnosticFileDrop = async (files: File[]) => {
+    if (files.length === 0) return;
+    const file = files[0];
+    const parsed = await extractAnyFile(file, { maxPdfPages: 10 });
+    const text = (parsed.fullText || parsed.previewText).toLowerCase();
+
+    if (text.includes("ph") || text.includes("pco2") || text.includes("hco3") || text.includes("bicarb")) {
+      setActiveTab("abg");
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to ABG Acid-Base Calculator`);
+    } else if (text.includes("cxr") || text.includes("chest x-ray") || text.includes("silhouette") || text.includes("consolidation") || text.includes("pneumothorax")) {
+      setActiveTab("cxr");
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to CXR Systematic Reviewer`);
+    } else if (text.includes("ecg") || text.includes("stemi") || text.includes("fibrillation") || text.includes("lead") || text.includes("qrs")) {
+      setActiveTab("ecg");
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to 12-Lead ECG Rhythm Simulator`);
+    } else if (text.includes("crcl") || text.includes("creatinine") || text.includes("dosage") || text.includes("antibiotic")) {
+      setActiveTab("rx_advisor");
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to SA STG Prescribing Advisor`);
+    } else {
+      setActiveTab("differential");
+      setDiffSearchQuery(file.name.replace(/\.[^/.]+$/, ""));
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to Emergency Differential Solver`);
+    }
+  };
+
   const handleSelectAbgPreset = (preset: AbgPreset) => {
+
     setSelectedAbgPreset(preset);
     setAbgPh(preset.pH);
     setAbgPco2(preset.pco2);
@@ -707,11 +738,29 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
       </div>
 
       {/* Main Body */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {/* Universal Diagnostic Drop Box */}
+        <div className="max-w-5xl mx-auto">
+          <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-3 shadow-xs">
+            <FileDropzone
+              compact
+              title="Drop ECG strip, CXR report, ABG panel, or patient lab PDF here"
+              subtitle="Automatically detects investigation type and routes to the right diagnostic analyzer"
+              onFilesSelected={handleDiagnosticFileDrop}
+            />
+            {droppedFeedback && (
+              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 text-center pt-2">
+                ✓ {droppedFeedback}
+              </p>
+            )}
+          </div>
+        </div>
+
         {/* ================================================================= */}
         {/* TAB 1: 12-LEAD ECG & RHYTHM SIMULATOR                            */}
         {/* ================================================================= */}
         {activeTab === "ecg" && (
+
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Case Selection Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

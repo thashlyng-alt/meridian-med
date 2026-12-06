@@ -1,0 +1,1452 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  GraduationCap,
+  Sparkles,
+  HelpCircle,
+  Brain,
+  MessageSquare,
+  Key,
+  Timer,
+  Play,
+  Pause,
+  RotateCcw,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Lightbulb,
+  Award,
+  ChevronRight,
+  TrendingUp,
+  Flame,
+  Calendar,
+  Volume2,
+  ArrowRight,
+  RefreshCw,
+  Trash2,
+  Shuffle,
+  Eye,
+  Layers,
+  Send,
+  Loader2,
+  BookOpen,
+} from "lucide-react";
+import type {
+  ExamTrack,
+  UserProfile,
+  WeakSpotTopic,
+  SavedQuiz,
+  QuizQuestion,
+  TeachBackResult,
+  SocraticMessage,
+  MnemonicItem,
+  StudyStats,
+  AskLaterItem,
+} from "../types";
+import { FileDropzone } from "./FileDropzone";
+import { extractAnyFile } from "../utils/fileVault";
+
+interface StudyLabViewProps {
+  profile: UserProfile;
+  track: ExamTrack;
+  weakSpots: WeakSpotTopic[];
+  onLogWeakSpot: (topic: string, source: WeakSpotTopic["source"], detail: string) => void;
+  onResolveWeakSpot?: (id: string) => void;
+
+  quizzes: SavedQuiz[];
+  onSaveQuiz: (quiz: SavedQuiz) => void;
+  onDeleteQuiz: (quizId: string) => void;
+  studyStats: StudyStats;
+  onUpdateStudyStats: (updater: (prev: StudyStats) => StudyStats) => void;
+  onQueueAskLater?: (item: Omit<AskLaterItem, "id" | "queuedAt" | "status">) => void;
+}
+
+type StudyLabTab = "quiz" | "teach_back" | "socratic" | "mnemonic" | "focus_stats";
+
+// High-yield pre-seeded sample quizzes for offline immediate readiness
+const SEED_OFFLINE_QUIZ: SavedQuiz = {
+  id: "seed-quiz-cardio-1",
+  title: "Acute Coronary Syndromes & ACS Management",
+  topic: "Cardiology & Emergency Medicine",
+  difficulty: "standard",
+  track: "uct_clinical",
+  createdAt: Date.now() - 3600000,
+  questions: [
+    {
+      id: "q-seed-1",
+      stem: "A 58-year-old diabetic male presents with 45 minutes of substernal crushing chest pressure radiating to the left jaw. ECG reveals 2.5 mm ST-segment elevation in leads V1-V4 with reciprocal depressions in II, III, and aVF. Blood pressure is 135/85 mmHg, HR 82 bpm, SpO2 98% on ambient air. Which immediate initial pharmacotherapy is indicated first?",
+      options: [
+        "Aspirin 300 mg chewed + Ticagrelor 180 mg loading dose",
+        "Supplemental oxygen via non-rebreather mask at 15 L/min",
+        "Intravenous unfractionated heparin bolus before dual antiplatelet therapy",
+        "Sublingual nitroglycerin spray followed by IV beta-blocker",
+        "Immediate recombinant tissue plasminogen activator (tPA) bolus prior to ECG review",
+      ],
+      correctIndex: 0,
+      explanation: "Dual antiplatelet therapy (DAPT) with chewed soluble Aspirin (150-300 mg) and a potent P2Y12 inhibitor (Ticagrelor or Clopidogrel) is paramount initial management for anterior STEMI while arranging primary PCI or fibrinolysis.",
+      whyDistractorsWrong: [
+        "Oxygen is only indicated if SpO2 < 90% or patient in respiratory distress (hyperoxia induces coronary vasoconstriction).",
+        "Anticoagulation is given in tandem or in the cath lab, not before oral antiplatelets.",
+        "Beta-blockers in early acute STEMI carry risk of cardiogenic shock and are deferred until stable.",
+        "Fibrinolysis requires clear confirmation and exclusion of contraindications.",
+      ],
+      clinicalPearl: "Avoid routine supplemental oxygen in normoxic ACS patients; hyperoxemia generates oxygen free radicals and constricts coronary arteries.",
+      topicTag: "Anterior STEMI Pharmacotherapy",
+    },
+    {
+      id: "q-seed-2",
+      stem: "Which coronary artery occlusion is most commonly responsible for ST elevation in leads II, III, and aVF with concomitant bradycardia and AV block?",
+      options: [
+        "Right Coronary Artery (RCA)",
+        "Left Anterior Descending (LAD)",
+        "Left Circumflex Artery (LCx)",
+        "Left Main Coronary Artery (LMCA)",
+        "Obtuse Marginal Artery (OM)",
+      ],
+      correctIndex: 0,
+      explanation: "The RCA supplies the inferior wall of the left ventricle and provides the AV nodal branch in ~90% of individuals (right-dominant circulation). Inferior MI commonly precipitates sinus bradycardia or second/third-degree AV block.",
+      whyDistractorsWrong: [
+        "LAD occlusion leads to anterior/septal STEMI (V1-V4).",
+        "LCx occlusion produces lateral ST elevation (I, aVL, V5-V6) and is posterior descending in only ~10% (left-dominant).",
+        "LMCA occlusion causes profound cardiogenic collapse and diffuse ST depressions with ST elevation in aVR.",
+        "OM branches supply the lateral wall.",
+      ],
+      clinicalPearl: "Inferior STEMI (II, III, aVF) mandates right-sided lead V4R recording to rule out RV infarction prior to giving vasodilators like nitrates.",
+      topicTag: "Coronary Vascular Anatomy",
+    },
+    {
+      id: "q-seed-3",
+      stem: "A 64-year-old female with an acute inferior myocardial infarction is given sublingual nitroglycerin and suddenly becomes pale, diaphoretic, and hypotensive (BP 72/40 mmHg). Clear lung fields are noted bilaterally. What is the immediate treatment of choice?",
+      options: [
+        "Intravenous 0.9% normal saline fluid bolus (500-1000 mL)",
+        "Intravenous furosemide 40 mg bolus",
+        "Intravenous dopamine infusion at 10 mcg/kg/min",
+        "Sublingual second dose of nitroglycerin with morphine",
+        "Immediate placement of transcutaneous pacemaker",
+      ],
+      correctIndex: 0,
+      explanation: "Right ventricular infarction often coexists with inferior STEMI and depends critically on right ventricular preload. Nitrates cause venodilation, precipitously collapsing preload and cardiac output. The immediate therapy is rapid IV isotonic crystalloid fluid resuscitation.",
+      whyDistractorsWrong: [
+        "Furosemide further depletes preload and worsens catastrophic RV shock.",
+        "Inotropes/vasopressors are secondary to volume expansion in preload-dependent RV failure.",
+        "Further nitrates exacerbate the hypotension.",
+        "Pacing is indicated for symptomatic high-grade AV block, not isolated preload-collapse hypotension.",
+      ],
+      clinicalPearl: "Nitrates and diuretics are contraindicated in right ventricular infarction. Volume is the cornerstone.",
+      topicTag: "Right Ventricular Infarction",
+    },
+  ],
+};
+
+export const StudyLabView: React.FC<StudyLabViewProps> = ({
+  profile,
+  track,
+  weakSpots,
+  onLogWeakSpot,
+  onResolveWeakSpot,
+  quizzes,
+  onSaveQuiz,
+  onDeleteQuiz,
+  studyStats,
+  onUpdateStudyStats,
+  onQueueAskLater,
+}) => {
+  const [activeTab, setActiveTab] = useState<StudyLabTab>("quiz");
+
+  // ============================================================================
+  // QUIZ LAB STATE
+  // ============================================================================
+  const [quizTopic, setQuizTopic] = useState("");
+  const [quizNotes, setQuizNotes] = useState("");
+  const [quizCount, setQuizCount] = useState<number>(5);
+  const [quizDifficulty, setQuizDifficulty] = useState<"standard" | "exam_crunch" | "expert">("standard");
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [quizGenError, setQuizGenError] = useState<string | null>(null);
+
+  // Active Quiz Playing State
+  const [activeQuiz, setActiveQuiz] = useState<SavedQuiz>(() => quizzes[0] || SEED_OFFLINE_QUIZ);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const [showExplanation, setShowExplanation] = useState<Record<string, boolean>>({});
+  const [quizFinished, setQuizFinished] = useState(false);
+
+  // ============================================================================
+  // TEACH-BACK STATE
+  // ============================================================================
+  const [tbTopic, setTbTopic] = useState("");
+  const [tbExplanation, setTbExplanation] = useState("");
+  const [isEvaluatingTb, setIsEvaluatingTb] = useState(false);
+  const [tbResult, setTbResult] = useState<TeachBackResult | null>(null);
+  const [tbError, setTbError] = useState<string | null>(null);
+
+  // ============================================================================
+  // SOCRATIC TUTOR STATE
+  // ============================================================================
+  const [socraticTopic, setSocraticTopic] = useState("");
+  const [socraticInput, setSocraticInput] = useState("");
+  const [socraticMessages, setSocraticMessages] = useState<SocraticMessage[]>([
+    {
+      id: "soc-welcome",
+      role: "tutor",
+      text: "Greetings, Doctor. Let's strengthen your clinical reasoning. Tell me what clinical syndrome or pathophysiology case you would like to tackle, or select a high-yield scenario below.",
+      timestamp: Date.now(),
+    },
+  ]);
+  const [isSocraticThinking, setIsSocraticThinking] = useState(false);
+  const [socraticError, setSocraticError] = useState<string | null>(null);
+
+  // ============================================================================
+  // MNEMONIC MAKER STATE
+  // ============================================================================
+  const [mnemonicTopic, setMnemonicTopic] = useState("");
+  const [mnemonicNotes, setMnemonicNotes] = useState("");
+  const [isGeneratingMnemonic, setIsGeneratingMnemonic] = useState(false);
+  const [mnemonicsList, setMnemonicsList] = useState<MnemonicItem[]>([]);
+  const [mnemonicError, setMnemonicError] = useState<string | null>(null);
+
+  // ============================================================================
+  // FOCUS & POMODORO TIMER STATE
+  // ============================================================================
+  const [timerMode, setTimerMode] = useState<"focus" | "shortBreak" | "longBreak">("focus");
+  const [secondsRemaining, setSecondsRemaining] = useState(25 * 60);
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Audio chime using Web Audio API
+  const playChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.3); // A5
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.9);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.9);
+    } catch {
+      // Audio not supported or blocked
+    }
+  };
+
+  useEffect(() => {
+    if (isTimerRunning) {
+      timerIntervalRef.current = setInterval(() => {
+        setSecondsRemaining((prev) => {
+          if (prev <= 1) {
+            clearInterval(timerIntervalRef.current!);
+            setIsTimerRunning(false);
+            playChime();
+            // Record completed pomodoro in stats
+            if (timerMode === "focus") {
+              const today = new Date().toISOString().slice(0, 10);
+              onUpdateStudyStats((prevStats) => {
+                const currentDay = prevStats.dailyHistory[today] || {
+                  date: today,
+                  studyMinutes: 0,
+                  questionsAnswered: 0,
+                  pomodorosCompleted: 0,
+                };
+                return {
+                  ...prevStats,
+                  totalPomodoros: prevStats.totalPomodoros + 1,
+                  dailyHistory: {
+                    ...prevStats.dailyHistory,
+                    [today]: {
+                      ...currentDay,
+                      studyMinutes: currentDay.studyMinutes + 25,
+                      pomodorosCompleted: currentDay.pomodorosCompleted + 1,
+                    },
+                  },
+                };
+              });
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } else {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    }
+    return () => {
+      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    };
+  }, [isTimerRunning, timerMode, onUpdateStudyStats]);
+
+  const switchTimerMode = (mode: "focus" | "shortBreak" | "longBreak") => {
+    setIsTimerRunning(false);
+    setTimerMode(mode);
+    if (mode === "focus") setSecondsRemaining(25 * 60);
+    else if (mode === "shortBreak") setSecondsRemaining(5 * 60);
+    else setSecondsRemaining(15 * 60);
+  };
+
+  // Format mm:ss
+  const formatTimer = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
+
+  // ============================================================================
+  // QUIZ GENERATION HANDLER
+  // ============================================================================
+  const handleGenerateQuiz = async () => {
+    if (!quizTopic.trim() && !quizNotes.trim()) return;
+    setIsGeneratingQuiz(true);
+    setQuizGenError(null);
+
+    // If offline, queue into Ask-Later
+    if (!navigator.onLine && onQueueAskLater) {
+      onQueueAskLater({
+        type: "quiz",
+        payload: {
+          topic: quizTopic,
+          notes: quizNotes,
+          questionCount: quizCount,
+          difficulty: quizDifficulty,
+          track,
+        },
+      });
+      setIsGeneratingQuiz(false);
+      setQuizGenError("You are offline. This quiz has been added to your Ask-Later Queue and will generate automatically when reconnected!");
+      return;
+    }
+
+    try {
+      const resp = await fetch("/api/ai/quiz-lab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: quizTopic,
+          notes: quizNotes,
+          questionCount: quizCount,
+          difficulty: quizDifficulty,
+          track,
+        }),
+      });
+
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Failed to generate quiz.");
+
+      const newQuiz: SavedQuiz = {
+        id: `quiz-${Date.now()}`,
+        title: data.title || `${quizTopic} Practice Quiz`,
+        topic: quizTopic || "Clinical Medicine",
+        difficulty: quizDifficulty,
+        track,
+        createdAt: Date.now(),
+        questions: data.questions.map((q: any, i: number) => ({
+          ...q,
+          id: `q-${Date.now()}-${i}`,
+        })),
+      };
+
+      onSaveQuiz(newQuiz);
+      setActiveQuiz(newQuiz);
+      setCurrentQuestionIndex(0);
+      setSelectedAnswers({});
+      setShowExplanation({});
+      setQuizFinished(false);
+    } catch (err: any) {
+      setQuizGenError(err.message || "Failed to generate quiz.");
+    } finally {
+      setIsGeneratingQuiz(false);
+    }
+  };
+
+  // Answer selection in Quiz
+  const handleSelectOption = (qId: string, optIndex: number, correctIdx: number, topicTag: string, clinicalPearl: string) => {
+    if (selectedAnswers[qId] !== undefined) return; // already answered
+    const nextAnswers = { ...selectedAnswers, [qId]: optIndex };
+    setSelectedAnswers(nextAnswers);
+    setShowExplanation((prev) => ({ ...prev, [qId]: true }));
+
+    const isCorrect = optIndex === correctIdx;
+    if (!isCorrect) {
+      // Automatically log to weak spots!
+      onLogWeakSpot(topicTag || activeQuiz.topic, "quiz", `Missed SBA in Quiz: ${clinicalPearl}`);
+    }
+
+
+    // Update study questions stats
+    const today = new Date().toISOString().slice(0, 10);
+    onUpdateStudyStats((prev) => {
+      const current = prev.dailyHistory[today] || {
+        date: today,
+        studyMinutes: 0,
+        questionsAnswered: 0,
+        pomodorosCompleted: 0,
+      };
+      return {
+        ...prev,
+        dailyHistory: {
+          ...prev.dailyHistory,
+          [today]: {
+            ...current,
+            questionsAnswered: current.questionsAnswered + 1,
+          },
+        },
+      };
+    });
+
+    // Check if finished
+    if (Object.keys(nextAnswers).length === activeQuiz.questions.length) {
+      setQuizFinished(true);
+      let earned = 0;
+      activeQuiz.questions.forEach((q) => {
+        if (nextAnswers[q.id] === q.correctIndex) earned++;
+      });
+      onSaveQuiz({
+        ...activeQuiz,
+        bestScore: {
+          earned,
+          total: activeQuiz.questions.length,
+          attemptedAt: Date.now(),
+        },
+      });
+    }
+  };
+
+  // Shuffle quiz questions
+  const handleShuffleQuestions = () => {
+    if (!activeQuiz) return;
+    const shuffled = [...activeQuiz.questions].sort(() => Math.random() - 0.5);
+    setActiveQuiz({ ...activeQuiz, questions: shuffled });
+    setCurrentQuestionIndex(0);
+  };
+
+  // ============================================================================
+  // TEACH-BACK EVALUATION HANDLER
+  // ============================================================================
+  const handleEvaluateTeachBack = async () => {
+    if (!tbTopic.trim() || !tbExplanation.trim()) return;
+    setIsEvaluatingTb(true);
+    setTbError(null);
+
+    if (!navigator.onLine && onQueueAskLater) {
+      onQueueAskLater({
+        type: "teach_back",
+        payload: { topic: tbTopic, explanation: tbExplanation, track },
+      });
+      setIsEvaluatingTb(false);
+      setTbError("You are offline. Your teach-back submission is queued and will be evaluated once online.");
+      return;
+    }
+
+    try {
+      const resp = await fetch("/api/ai/teach-back", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: tbTopic,
+          explanation: tbExplanation,
+          track,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Evaluation failed.");
+      setTbResult({
+        ...data,
+        assessedAt: Date.now(),
+      });
+    } catch (err: any) {
+      setTbError(err.message || "Failed to evaluate teach-back.");
+    } finally {
+      setIsEvaluatingTb(false);
+    }
+  };
+
+  // ============================================================================
+  // SOCRATIC TUTOR HANDLER
+  // ============================================================================
+  const handleSendSocraticMessage = async () => {
+    if (!socraticInput.trim() || isSocraticThinking) return;
+    const userMsg: SocraticMessage = {
+      id: `soc-u-${Date.now()}`,
+      role: "student",
+      text: socraticInput.trim(),
+      timestamp: Date.now(),
+    };
+    const nextList = [...socraticMessages, userMsg];
+    setSocraticMessages(nextList);
+    setSocraticInput("");
+    setIsSocraticThinking(true);
+    setSocraticError(null);
+
+    try {
+      const resp = await fetch("/api/ai/socratic-turn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: socraticTopic || "Clinical Reasoning",
+          messages: nextList,
+          studentMessage: userMsg.text,
+          track,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Tutor response error.");
+
+      const botMsg: SocraticMessage = {
+        id: `soc-a-${Date.now()}`,
+        role: "tutor",
+        text: `${data.reply}\n\n${data.followUpQuestion}`,
+        hint: data.hint,
+        isConceptMastered: data.isConceptMastered,
+        timestamp: Date.now(),
+      };
+      setSocraticMessages((prev) => [...prev, botMsg]);
+    } catch (err: any) {
+      setSocraticError(err.message || "Tutor communication failed.");
+    } finally {
+      setIsSocraticThinking(false);
+    }
+  };
+
+  // ============================================================================
+  // MNEMONIC MAKER HANDLER
+  // ============================================================================
+  const handleGenerateMnemonic = async () => {
+    if (!mnemonicTopic.trim() && !mnemonicNotes.trim()) return;
+    setIsGeneratingMnemonic(true);
+    setMnemonicError(null);
+
+    try {
+      const resp = await fetch("/api/ai/mnemonic-maker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: mnemonicTopic,
+          keyPoints: mnemonicNotes,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Mnemonic generation failed.");
+      setMnemonicsList(
+        data.mnemonics.map((m: any, idx: number) => ({
+          ...m,
+          id: `mn-${Date.now()}-${idx}`,
+        }))
+      );
+    } catch (err: any) {
+      setMnemonicError(err.message || "Failed to generate mnemonics.");
+    } finally {
+      setIsGeneratingMnemonic(false);
+    }
+  };
+
+  // 7-day stats data calculation
+  const last7DaysData = useMemo(() => {
+    const days: Array<{ label: string; date: string; minutes: number; questions: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dateStr = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString(undefined, { weekday: "short" });
+      const record = studyStats.dailyHistory[dateStr];
+      days.push({
+        label,
+        date: dateStr,
+        minutes: record ? record.studyMinutes : 0,
+        questions: record ? record.questionsAnswered : 0,
+      });
+    }
+    return days;
+  }, [studyStats]);
+
+  const maxMinutes = Math.max(...last7DaysData.map((d) => d.minutes), 30);
+
+  return (
+    <div className="flex-1 flex flex-col h-full bg-[#F8FAFD] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-hidden">
+      {/* Top Header Strip */}
+      <div className="shrink-0 px-6 py-4 border-b border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#0B57D0] to-[#7BA8FA] text-white flex items-center justify-center shadow-sm">
+            <GraduationCap className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">Study Lab & Cognitive Accelerator</h1>
+              <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77] text-[#0B57D0] dark:text-[#C2E7FF]">
+                Active Learning Suite
+              </span>
+            </div>
+            <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+              Master medical concepts through AI SBA MCQs, memory teach-back testing, Socratic guidance & mnemonics.
+            </p>
+          </div>
+        </div>
+
+        {/* Tab Switcher */}
+        <div className="flex items-center gap-1 bg-[#F0F4F9] dark:bg-[#282A2C] p-1 rounded-2xl overflow-x-auto">
+          {[
+            { id: "quiz", label: "Quiz Lab", icon: HelpCircle },
+            { id: "teach_back", label: "Teach-Back", icon: Brain },
+            { id: "socratic", label: "Socratic Tutor", icon: MessageSquare },
+            { id: "mnemonic", label: "Mnemonic Maker", icon: Key },
+            { id: "focus_stats", label: "Focus & Stats", icon: Timer },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as StudyLabTab)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                  active
+                    ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
+                    : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-white"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        {/* ================================================================= */}
+        {/* TAB 1: QUIZ LAB                                                  */}
+        {/* ================================================================= */}
+        {activeTab === "quiz" && (
+          <div className="max-w-5xl mx-auto space-y-6">
+            {/* Generator Card with Drop Box */}
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <h2 className="text-sm font-bold">Generate Single-Best-Answer MCQs</h2>
+                </div>
+                <div className="flex items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#5F6368] dark:text-[#9AA0A6]">Count:</span>
+                    {[3, 5, 8, 10].map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => setQuizCount(c)}
+                        className={`px-2 py-0.5 rounded-lg text-xs font-medium border ${
+                          quizCount === c
+                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
+                            : "border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#5F6368] dark:text-[#9AA0A6]">Difficulty:</span>
+                    <select
+                      value={quizDifficulty}
+                      onChange={(e) => setQuizDifficulty(e.target.value as any)}
+                      className="px-2 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-transparent text-xs"
+                    >
+                      <option value="standard">Standard MBChB</option>
+                      <option value="exam_crunch">Exam Crunch / High Yield</option>
+                      <option value="expert">Senior Registrar / Expert</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+                      Medical Topic or Clinical Syndrome
+                    </label>
+                    <input
+                      type="text"
+                      value={quizTopic}
+                      onChange={(e) => setQuizTopic(e.target.value)}
+                      placeholder="e.g. Community Acquired Pneumonia, Glomerulonephritis, Cushing Syndrome..."
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+                      Paste Notes or Learning Objectives (Optional)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={quizNotes}
+                      onChange={(e) => setQuizNotes(e.target.value)}
+                      placeholder="Paste textbook excerpts, pharmacology notes, or clinical guidelines..."
+                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                    />
+                  </div>
+                </div>
+
+                {/* Drop Box for Lecture Notes / PDF */}
+                <div className="flex flex-col justify-between space-y-3">
+                  <div className="space-y-1">
+                    <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                      Or Drop Lecture Handout / PDF File
+                    </span>
+                    <FileDropzone
+                      compact
+                      title="Drop lecture slides or PDF here"
+                      subtitle="Extracts text directly into the Quiz Generator"
+                      onFilesSelected={async (files) => {
+                        if (files.length > 0) {
+                          const file = files[0];
+                          const parsed = await extractAnyFile(file, { maxPdfPages: 25 });
+                          setQuizNotes((prev) =>
+                            [prev.trim(), parsed.fullText || parsed.previewText].filter(Boolean).join("\n\n").slice(0, 8000)
+                          );
+                          if (!quizTopic) {
+                            setQuizTopic(file.name.replace(/\.[^/.]+$/, ""));
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2">
+                    <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      Wrong answers automatically save to Weak Spots
+                    </span>
+                    <button
+                      onClick={handleGenerateQuiz}
+                      disabled={isGeneratingQuiz || (!quizTopic.trim() && !quizNotes.trim())}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
+                    >
+                      {isGeneratingQuiz ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Generating SBAs...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          Generate Practice Quiz
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {quizGenError && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{quizGenError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Quiz Player / Review */}
+            {activeQuiz && activeQuiz.questions.length > 0 && (
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-[#0B57D0] dark:text-[#A8C7FA]">
+                        {activeQuiz.topic}
+                      </span>
+                      <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">·</span>
+                      <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                        Question {currentQuestionIndex + 1} of {activeQuiz.questions.length}
+                      </span>
+                    </div>
+                    <h2 className="text-base font-bold mt-0.5">{activeQuiz.title}</h2>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleShuffleQuestions}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                      title="Shuffle questions order"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      Shuffle
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setSelectedAnswers({});
+                        setShowExplanation({});
+                        setCurrentQuestionIndex(0);
+                        setQuizFinished(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset
+                    </button>
+                  </div>
+                </div>
+
+                {/* Question Stem */}
+                {(() => {
+                  const q = activeQuiz.questions[currentQuestionIndex];
+                  if (!q) return null;
+                  const answered = selectedAnswers[q.id] !== undefined;
+                  const selectedIdx = selectedAnswers[q.id];
+                  const isCorrect = selectedIdx === q.correctIndex;
+                  const isExplOpen = showExplanation[q.id];
+
+                  return (
+                    <div className="space-y-5">
+                      <div className="p-4 rounded-2xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#E2E7F0] dark:border-[#2C303C]">
+                        <p className="text-sm font-medium leading-relaxed">{q.stem}</p>
+                      </div>
+
+                      {/* Options */}
+                      <div className="space-y-2.5">
+                        {q.options.map((option, idx) => {
+                          const optionLetter = String.fromCharCode(65 + idx);
+                          let btnStyle = "border-[#DDE3EA] dark:border-[#333537] hover:border-[#0B57D0] dark:hover:border-[#A8C7FA] hover:bg-[#F8FAFD] dark:hover:bg-[#282A2C]";
+
+                          if (answered) {
+                            if (idx === q.correctIndex) {
+                              btnStyle = "border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200 font-semibold";
+                            } else if (idx === selectedIdx && !isCorrect) {
+                              btnStyle = "border-rose-500 bg-rose-50/80 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200 line-through";
+                            } else {
+                              btnStyle = "border-[#DDE3EA] dark:border-[#333537] opacity-60";
+                            }
+                          }
+
+                          return (
+                            <button
+                              key={idx}
+                              onClick={() => handleSelectOption(q.id, idx, q.correctIndex, q.topicTag, q.clinicalPearl)}
+                              disabled={answered}
+                              className={`w-full text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 text-xs leading-relaxed ${btnStyle}`}
+                            >
+                              <span className="w-5 h-5 rounded-lg bg-[#E8F0FE] dark:bg-[#004A77]/40 text-[#0B57D0] dark:text-[#A8C7FA] font-bold flex items-center justify-center shrink-0">
+                                {optionLetter}
+                              </span>
+                              <span className="flex-1">{option}</span>
+                              {answered && idx === q.correctIndex && (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                              )}
+                              {answered && idx === selectedIdx && !isCorrect && (
+                                <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Explanation Section */}
+                      {answered && (
+                        <div className="rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/30 p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2 text-xs font-bold text-sky-900 dark:text-sky-200">
+                              <Lightbulb className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                              <span>Clinical Explanation & Rationale</span>
+                            </div>
+                            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                              isCorrect ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                            }`}>
+                              {isCorrect ? "Correct Choice" : "Incorrect · Logged to Weak Spots"}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                            {q.explanation}
+                          </p>
+
+                          {q.whyDistractorsWrong && q.whyDistractorsWrong.length > 0 && (
+                            <div className="border-t border-sky-200/60 dark:border-sky-800/60 pt-2 space-y-1">
+                              <span className="text-[11px] font-bold text-sky-800 dark:text-sky-300">
+                                Distractor Analysis:
+                              </span>
+                              <ul className="list-disc list-inside text-[11px] text-[#5F6368] dark:text-[#9AA0A6] space-y-0.5">
+                                {q.whyDistractorsWrong.map((dist, dIdx) => (
+                                  <li key={dIdx}>{dist}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {q.clinicalPearl && (
+                            <div className="p-2.5 rounded-xl bg-white/80 dark:bg-[#1E1F20]/80 border border-sky-300 dark:border-sky-700 text-xs text-sky-950 dark:text-sky-100 flex items-start gap-2">
+                              <Award className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                              <div>
+                                <span className="font-bold">Exam Pearl: </span>
+                                {q.clinicalPearl}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Question Navigation Footer */}
+                      <div className="flex items-center justify-between border-t border-[#E0E2E5] dark:border-[#333537] pt-4">
+                        <button
+                          onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+                          disabled={currentQuestionIndex === 0}
+                          className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] disabled:opacity-40"
+                        >
+                          Previous Question
+                        </button>
+
+                        <div className="flex items-center gap-1.5">
+                          {activeQuiz.questions.map((_, i) => {
+                            const isAnswered = selectedAnswers[activeQuiz.questions[i].id] !== undefined;
+                            const isCurr = i === currentQuestionIndex;
+                            return (
+                              <button
+                                key={i}
+                                onClick={() => setCurrentQuestionIndex(i)}
+                                className={`w-6 h-6 rounded-lg text-xs font-semibold flex items-center justify-center transition-all ${
+                                  isCurr
+                                    ? "bg-[#0B57D0] text-white"
+                                    : isAnswered
+                                    ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300"
+                                    : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368]"
+                                }`}
+                              >
+                                {i + 1}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          onClick={() => setCurrentQuestionIndex((prev) => Math.min(activeQuiz.questions.length - 1, prev + 1))}
+                          disabled={currentQuestionIndex === activeQuiz.questions.length - 1}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-medium hover:bg-[#0842a0] disabled:opacity-40"
+                        >
+                          Next Question
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 2: TEACH-BACK SIMULATOR                                      */}
+        {/* ================================================================= */}
+        {activeTab === "teach_back" && (
+          <div className="max-w-4xl mx-auto space-y-6">
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <Brain className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <h2 className="text-base font-bold">Teach-Back: Explain from Memory</h2>
+                </div>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  Select a tough clinical topic and write or dictate your understanding without looking at notes. The AI assesses your pathophysiological depth, omissions, and exam traps.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+                    Topic to Explain
+                  </label>
+                  <input
+                    type="text"
+                    value={tbTopic}
+                    onChange={(e) => setTbTopic(e.target.value)}
+                    placeholder="e.g. Renin-Angiotensin-Aldosterone System, Staging of Heart Failure, Glasgow Coma Scale..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+                    Your Memory Explanation (Teach the Attendings)
+                  </label>
+                  <textarea
+                    rows={8}
+                    value={tbExplanation}
+                    onChange={(e) => setTbExplanation(e.target.value)}
+                    placeholder="Explain the mechanism, anatomy, triggers, presentation, and management from memory as if teaching a junior peer..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    {tbExplanation.length} characters written
+                  </span>
+                  <button
+                    onClick={handleEvaluateTeachBack}
+                    disabled={isEvaluatingTb || !tbTopic.trim() || !tbExplanation.trim()}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold shadow-sm disabled:opacity-50"
+                  >
+                    {isEvaluatingTb ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Evaluating Clinical Precision...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Grade My Teach-Back
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {tbError && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs">
+                  {tbError}
+                </div>
+              )}
+            </div>
+
+            {/* Evaluation Results Card */}
+            {tbResult && (
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+                  <div>
+                    <span className="text-xs uppercase font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      Teach-Back Evaluation
+                    </span>
+                    <h3 className="text-lg font-bold">{tbResult.topic}</h3>
+                  </div>
+
+                  {/* Score Gauge */}
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] block">Recall Score</span>
+                      <span className="text-2xl font-black text-[#0B57D0] dark:text-[#A8C7FA]">
+                        {tbResult.score}/100
+                      </span>
+                    </div>
+                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-white ${
+                      tbResult.score >= 80 ? "bg-emerald-600" : tbResult.score >= 60 ? "bg-amber-500" : "bg-rose-500"
+                    }`}>
+                      {tbResult.score >= 80 ? "Honors" : tbResult.score >= 60 ? "Pass" : "Review"}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3 Pillars: Nailed, Gaps, Misconceptions */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 space-y-2">
+                    <div className="flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300 text-xs font-bold">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Accurate Concepts Nailed</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-emerald-900 dark:text-emerald-200">
+                      {tbResult.keyAccuracies.map((item, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-emerald-500 font-bold">✓</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-2">
+                    <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 text-xs font-bold">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>Missing Knowledge Gaps</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-amber-900 dark:text-amber-200">
+                      {tbResult.missingGaps.map((item, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-amber-500 font-bold">!</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/50 dark:bg-rose-950/20 p-4 space-y-2">
+                    <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-300 text-xs font-bold">
+                      <XCircle className="w-4 h-4" />
+                      <span>Misconceptions / Traps</span>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-rose-900 dark:text-rose-200">
+                      {tbResult.misconceptions.map((item, i) => (
+                        <li key={i} className="flex items-start gap-1.5">
+                          <span className="text-rose-500 font-bold">✕</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Examiner Feedback & Action */}
+                <div className="p-4 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] space-y-2 text-xs">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <GraduationCap className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <span>Senior Examiner Feedback:</span>
+                  </div>
+                  <p className="leading-relaxed">{tbResult.examinerFeedback}</p>
+                  <div className="pt-2 border-t border-[#DDE3EA] dark:border-[#3C4043] font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                    Recommended Follow-up: {tbResult.nextAction}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 3: SOCRATIC TUTOR                                            */}
+        {/* ================================================================= */}
+        {activeTab === "socratic" && (
+          <div className="max-w-4xl mx-auto flex flex-col h-[650px] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] shadow-sm overflow-hidden">
+            {/* Socratic Top Bar */}
+            <div className="p-4 border-b border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  Socratic Registrar Dialogue
+                </h3>
+                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  The attending will never simply give you the answer. They ask one question at a time and provide subtle hints.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={socraticTopic}
+                  onChange={(e) => setSocraticTopic(e.target.value)}
+                  placeholder="Focus topic / Case..."
+                  className="px-2.5 py-1 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0] w-48"
+                />
+                <button
+                  onClick={() => {
+                    setSocraticMessages([
+                      {
+                        id: `soc-reset-${Date.now()}`,
+                        role: "tutor",
+                        text: `Let's discuss ${socraticTopic || "clinical pathophysiology"}. What initial symptom or vital sign disturbance catches your clinical eye first?`,
+                        timestamp: Date.now(),
+                      },
+                    ]);
+                  }}
+                  className="px-3 py-1 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
+                >
+                  Start Case
+                </button>
+              </div>
+            </div>
+
+            {/* Conversation Flow */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {socraticMessages.map((m) => {
+                const isStudent = m.role === "student";
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex flex-col ${isStudent ? "items-end" : "items-start"}`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed space-y-2 ${
+                        isStudent
+                          ? "bg-[#0B57D0] text-white rounded-br-xs"
+                          : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] rounded-bl-xs border border-[#DDE3EA] dark:border-[#333537]"
+                      }`}
+                    >
+                      <p className="whitespace-pre-wrap">{m.text}</p>
+
+                      {/* Hint pill if tutor provided hint */}
+                      {!isStudent && m.hint && (
+                        <div className="mt-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-[11px] flex items-start gap-1.5">
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <span><strong>Hint: </strong>{m.hint}</span>
+                        </div>
+                      )}
+
+                      {/* Concept Mastered Banner */}
+                      {!isStudent && m.isConceptMastered && (
+                        <div className="mt-2 p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200 text-[11px] font-bold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          <span>Concept Mastered! Excellent clinical deduction.</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {isSocraticThinking && (
+                <div className="flex items-center gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6] p-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <span>The Registrar is evaluating your response...</span>
+                </div>
+              )}
+            </div>
+
+            {/* Input Bar */}
+            <div className="p-3 border-t border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] flex items-center gap-2">
+              <input
+                type="text"
+                value={socraticInput}
+                onChange={(e) => setSocraticInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSendSocraticMessage()}
+                placeholder="Explain your thinking or ask a question to the attending..."
+                className="flex-1 px-4 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+              />
+              <button
+                onClick={handleSendSocraticMessage}
+                disabled={!socraticInput.trim() || isSocraticThinking}
+                className="p-2.5 rounded-xl bg-[#0B57D0] text-white hover:bg-[#0842a0] disabled:opacity-40 transition-colors"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 4: MNEMONIC MAKER                                            */}
+        {/* ================================================================= */}
+        {activeTab === "mnemonic" && (
+          <div className="max-w-4xl mx-auto space-y-6">
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <Key className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <h2 className="text-base font-bold">Mnemonic Maker: 3 Memory Retention Styles</h2>
+                </div>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  Enter any challenging anatomical list, pharmacology table, or diagnostic criteria. The AI generates an Acronym, a Visual Story memory palace, and a Clinical Bedside Rhyme.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    Topic / Condition
+                  </label>
+                  <input
+                    type="text"
+                    value={mnemonicTopic}
+                    onChange={(e) => setMnemonicTopic(e.target.value)}
+                    placeholder="e.g. Acute Pancreatitis causes, Facial Nerve branches..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    Key Items / List to Remember
+                  </label>
+                  <input
+                    type="text"
+                    value={mnemonicNotes}
+                    onChange={(e) => setMnemonicNotes(e.target.value)}
+                    placeholder="e.g. Gallstones, Ethanol, Trauma, Steroids, Mumps, Autoimmune..."
+                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  onClick={handleGenerateMnemonic}
+                  disabled={isGeneratingMnemonic || (!mnemonicTopic.trim() && !mnemonicNotes.trim())}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold shadow-sm disabled:opacity-50"
+                >
+                  {isGeneratingMnemonic ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Forging 3 Mnemonics...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      Generate 3 Mnemonic Styles
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Mnemonics Result Grid */}
+            {mnemonicsList.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {mnemonicsList.map((m) => (
+                  <div
+                    key={m.id}
+                    className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3 flex flex-col justify-between"
+                  >
+                    <div className="space-y-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#E8F0FE] dark:bg-[#004A77] text-[#0B57D0] dark:text-[#A8C7FA]">
+                        {m.type === "acronym" ? "Style 1: Acronym" : m.type === "visual_story" ? "Style 2: Visual Story" : "Style 3: Clinical Anchor"}
+                      </span>
+                      <h4 className="text-sm font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">{m.title}</h4>
+                      <div className="p-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-mono font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
+                        {m.mnemonic}
+                      </div>
+
+                      {/* Letter Breakdown Table */}
+                      <div className="space-y-1 pt-1 text-xs">
+                        {m.breakdown.map((b, bIdx) => (
+                          <div key={bIdx} className="flex items-start gap-2 border-b border-[#F0F4F9] dark:border-[#282A2C] pb-0.5">
+                            <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] w-4">{b.letterOrSymbol}</span>
+                            <span className="text-[#5F6368] dark:text-[#9AA0A6]">{b.meaning}</span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] italic pt-1">
+                        "{m.storyOrAnchor}"
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#E0E2E5] dark:border-[#333537] text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <strong>Trick: </strong>{m.memoryTrick}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 5: FOCUS & STATS (POMODORO & 7-DAY STUDY CHART)              */}
+        {/* ================================================================= */}
+        {activeTab === "focus_stats" && (
+          <div className="max-w-4xl mx-auto space-y-6">
+            {/* Pomodoro Timer Card */}
+            <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-8 shadow-sm text-center relative overflow-hidden">
+              <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] mb-6">
+                {[
+                  { id: "focus", label: "25m Deep Focus" },
+                  { id: "shortBreak", label: "5m Short Break" },
+                  { id: "longBreak", label: "15m Long Break" },
+                ].map((mode) => (
+                  <button
+                    key={mode.id}
+                    onClick={() => switchTimerMode(mode.id as any)}
+                    className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                      timerMode === mode.id
+                        ? "bg-[#0B57D0] text-white shadow-xs"
+                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Digital Countdown */}
+              <div className="text-6xl font-black tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3] mb-6 font-mono">
+                {formatTimer(secondsRemaining)}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-center gap-4">
+                <button
+                  onClick={() => setIsTimerRunning(!isTimerRunning)}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-sm font-bold shadow-md transition-all"
+                >
+                  {isTimerRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+                  {isTimerRunning ? "Pause Timer" : "Start Session"}
+                </button>
+                <button
+                  onClick={() => switchTimerMode(timerMode)}
+                  className="p-3 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition-all"
+                  title="Reset Timer"
+                >
+                  <RotateCcw className="w-5 h-5 text-[#5F6368] dark:text-[#9AA0A6]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Streak & Weekly Stats Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                  <Flame className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] block font-medium">Study Streak</span>
+                  <span className="text-2xl font-black">{studyStats.currentStreakDays} Days</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block font-semibold">
+                    Best: {studyStats.bestStreakDays} days
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#E8F0FE] dark:bg-[#004A77]/40 text-[#0B57D0] dark:text-[#A8C7FA] flex items-center justify-center shrink-0">
+                  <Timer className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] block font-medium">Total Pomodoros</span>
+                  <span className="text-2xl font-black">{studyStats.totalPomodoros} Cycles</span>
+                  <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] block">
+                    {studyStats.totalPomodoros * 25} minutes focused
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] block font-medium">Active Weak Spots</span>
+                  <span className="text-2xl font-black">{weakSpots.filter((w) => !w.resolved).length} Topics</span>
+                  <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] block">
+                    Saved from missed MCQs
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 7-Day Visual Study Chart */}
+            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    7-Day Study Minutes & Questions History
+                  </h3>
+                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    Track your daily cognitive load and active question practice.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 pt-4 items-end h-44 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
+                {last7DaysData.map((d, idx) => {
+                  const heightPercent = Math.min(100, Math.max(10, Math.round((d.minutes / maxMinutes) * 100)));
+                  return (
+                    <div key={idx} className="flex flex-col items-center gap-2 h-full justify-end">
+                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] font-mono">
+                        {d.minutes}m
+                      </span>
+                      <div
+                        style={{ height: `${heightPercent}%` }}
+                        className="w-full max-w-[40px] rounded-t-xl bg-gradient-to-t from-[#0B57D0] to-[#7BA8FA] dark:from-[#004A77] dark:to-[#A8C7FA] transition-all hover:opacity-80"
+                        title={`${d.date}: ${d.minutes} min, ${d.questions} questions`}
+                      />
+                      <span className="text-[11px] font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        {d.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

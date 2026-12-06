@@ -70,7 +70,10 @@ const ALL_VIEW_OPTIONS: Array<{ id: WorkspaceView; label: string }> = [
   { id: "offline_hub", label: "Offline & Backup" },
   { id: "audio_briefing", label: "Audio Briefings" },
   { id: "osce_sim", label: "OSCE Simulator" },
+  { id: "study_lab", label: "Study Lab (Quiz, Teach-Back, Socratic, Mnemonics)" },
+  { id: "offline_backup", label: "Offline & Backup Hub" },
 ];
+
 
 const NOTEBOOK_LAYOUT_OPTIONS: Array<{
   id: NotebookLayoutMode;

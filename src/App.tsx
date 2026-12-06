@@ -1,10 +1,8 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   BookOpen,
   Box,
-  CloudOff,
-  FlaskConical,
   CalendarCheck,
   FolderArchive,
   FolderKanban,
@@ -12,6 +10,7 @@ import {
   GraduationCap,
   Headphones,
   Hospital,
+  Images,
   Layers,
   Menu,
   Moon,
@@ -23,6 +22,9 @@ import {
   Sun,
   Trash2,
   X,
+  HardDriveDownload,
+  WifiOff,
+  ShieldAlert,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -47,7 +49,13 @@ import type {
   WeakSpotTopic,
   WorkspacePresetId,
   WorkspaceView,
+  SavedQuiz,
+  StudyStats,
+  AskLaterItem,
 } from "./types";
+import { StudyLabView } from "./components/StudyLabView";
+import { OfflineHubView } from "./components/OfflineHubView";
+
 import {
   DEFAULT_USER_PROFILE,
   INITIAL_CASES,
@@ -60,39 +68,34 @@ import {
   WORKSPACE_PRESETS,
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
+import { NotebookWorkspace } from "./components/NotebookWorkspace";
+import { CaseOrganizer } from "./components/CaseOrganizer";
+import { CoursesHub } from "./components/CoursesHub";
+import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
+import { StudyPlanner } from "./components/StudyPlanner";
+import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
+import { MedArcade } from "./components/MedArcade";
+import { AudioBriefingStudio } from "./components/AudioBriefingStudio";
+import { OsceSimulatorView } from "./components/OsceSimulatorView";
+import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
   INITIAL_WARD_ENCOUNTERS,
   INITIAL_WARD_PROCEDURES,
   INITIAL_WARD_SHIFTS,
+  WardLogView,
   type PatientEncounter,
   type ProcedureItem,
   type SavedResearchItem,
   type ShiftEntry,
 } from "./components/WardLogView";
+import { ResourcesVaultView } from "./components/ResourcesVaultView";
+import { MediaOrganizerView } from "./components/MediaOrganizerView";
+import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
-import { StudyAidNotice } from "./components/StudyAidNotice";
-import { exportStudyData, importStudyData, flushQueue } from "./utils/studyStore";
 import { AIBridge } from "./components/AIBridge";
+import { ClinicalToolkitModal } from "./components/ClinicalToolkitModal";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
-
-// Heavy screens load on demand so the app opens fast
-const NotebookWorkspace = lazy(() => import("./components/NotebookWorkspace").then((m) => ({ default: m.NotebookWorkspace })));
-const CaseOrganizer = lazy(() => import("./components/CaseOrganizer").then((m) => ({ default: m.CaseOrganizer })));
-const CoursesHub = lazy(() => import("./components/CoursesHub").then((m) => ({ default: m.CoursesHub })));
-const AnatomyAtlas3D = lazy(() => import("./components/AnatomyAtlas3D").then((m) => ({ default: m.AnatomyAtlas3D })));
-const StudyPlanner = lazy(() => import("./components/StudyPlanner").then((m) => ({ default: m.StudyPlanner })));
-const ActiveRecallStudio = lazy(() => import("./components/ActiveRecallStudio").then((m) => ({ default: m.ActiveRecallStudio })));
-const MedArcade = lazy(() => import("./components/MedArcade").then((m) => ({ default: m.MedArcade })));
-const AudioBriefingStudio = lazy(() => import("./components/AudioBriefingStudio").then((m) => ({ default: m.AudioBriefingStudio })));
-const OsceSimulatorView = lazy(() => import("./components/OsceSimulatorView").then((m) => ({ default: m.OsceSimulatorView })));
-const ClinicalDiagnosticsLab = lazy(() => import("./components/ClinicalDiagnosticsLab").then((m) => ({ default: m.ClinicalDiagnosticsLab })));
-const ResourcesVaultView = lazy(() => import("./components/ResourcesVaultView").then((m) => ({ default: m.ResourcesVaultView })));
-const ProfileCustomizerModal = lazy(() => import("./components/ProfileCustomizerModal").then((m) => ({ default: m.ProfileCustomizerModal })));
-const ClinicalToolkitModal = lazy(() => import("./components/ClinicalToolkitModal").then((m) => ({ default: m.ClinicalToolkitModal })));
-const StudyLab = lazy(() => import("./components/StudyLab").then((m) => ({ default: m.StudyLab })));
-const OfflineHub = lazy(() => import("./components/OfflineHub").then((m) => ({ default: m.OfflineHub })));
-const WardLogView = lazy(() => import("./components/WardLogView").then((m) => ({ default: m.WardLogView })));
 
 const STORAGE_KEYS = {
   sessions: "meridian_med_sessions_v2",
@@ -112,6 +115,10 @@ const STORAGE_KEYS = {
   wardSavedArticles: "meridian_ward_saved_articles_v1",
   resourceVault: "meridian_med_resources_v1",
   tailoredExams: "meridian_med_tailored_exams_v1",
+  quizzes: "meridian_quizzes_v1",
+  studyStats: "meridian_study_stats_v1",
+  askLaterQueue: "meridian_ask_later_queue_v1",
+  disclaimerAccepted: "meridian_disclaimer_accepted_v1",
 };
 
 registerSyncKeys([
@@ -131,7 +138,11 @@ registerSyncKeys([
   STORAGE_KEYS.wardSavedArticles,
   STORAGE_KEYS.resourceVault,
   STORAGE_KEYS.tailoredExams,
+  STORAGE_KEYS.quizzes,
+  STORAGE_KEYS.studyStats,
+  STORAGE_KEYS.askLaterQueue,
 ]);
+
 
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
@@ -184,25 +195,11 @@ const V6_NEW_VIEWS: WorkspaceView[] = [
   "osce_sim",
   "diagnostics_lab",
   "ward_log",
+  "media_organizer",
+  "study_lab",
+  "offline_backup",
 ];
 
-const V7_NEW_VIEWS: WorkspaceView[] = ["study_lab", "offline_hub"];
-
-function addV7Views(views: WorkspaceView[], scope: "local" | "cloud"): WorkspaceView[] {
-  const flagKey = `meridian_med_v7_${scope}_migrated`;
-  const next = [...views];
-  try {
-    if (!localStorage.getItem(flagKey)) {
-      V7_NEW_VIEWS.forEach((v) => {
-        if (!next.includes(v)) next.push(v);
-      });
-      localStorage.setItem(flagKey, "1");
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  return next;
-}
 
 function mergeMissingViewsOnce(
   views: WorkspaceView[],
@@ -231,7 +228,7 @@ function mergeMissingViewsOnce(
   } catch {
     /* ignore storage errors */
   }
-  return addV7Views(next, scope);
+  return next;
 }
 
 function createEmptySession(
@@ -415,11 +412,99 @@ export default function App() {
   const [tailoredExams, setTailoredExams] = useState<TailoredExamPaper[]>(() =>
     loadFromStorage(STORAGE_KEYS.tailoredExams, [])
   );
+  const [quizzes, setQuizzes] = useState<SavedQuiz[]>(() =>
+    loadFromStorage(STORAGE_KEYS.quizzes, [])
+  );
+  const [studyStats, setStudyStats] = useState<StudyStats>(() =>
+    loadFromStorage(STORAGE_KEYS.studyStats, {
+      currentStreakDays: 1,
+      lastStudyDate: new Date().toISOString().slice(0, 10),
+      bestStreakDays: 1,
+      totalPomodoros: 0,
+      dailyHistory: {},
+    })
+  );
+  const [askLaterQueue, setAskLaterQueue] = useState<AskLaterItem[]>(() =>
+    loadFromStorage(STORAGE_KEYS.askLaterQueue, [])
+  );
+  const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(() =>
+    !loadFromStorage<boolean>(STORAGE_KEYS.disclaimerAccepted, false)
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
 
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState(false);
 
   const syncedSessions = useMemo(() => stripHeavyAttachments(sessions), [sessions]);
+
+  // Online / Offline monitor & Automatic Ask-Later Queue processor
+  const handleProcessAskLaterQueue = useCallback(async () => {
+    if (!navigator.onLine) return;
+    const pendingItems = askLaterQueue.filter((item) => item.status === "pending");
+    if (pendingItems.length === 0) return;
+
+    for (const item of pendingItems) {
+      try {
+        if (item.type === "quiz") {
+          const resp = await fetch("/api/ai/quiz-lab", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          const data = await resp.json();
+          if (resp.ok && data.questions) {
+            const newQuiz: SavedQuiz = {
+              id: `quiz-queued-${Date.now()}`,
+              title: data.title || `${item.payload?.topic || "Clinical"} Practice Quiz`,
+              topic: item.payload?.topic || "Clinical Medicine",
+              difficulty: item.payload?.difficulty || "standard",
+              track: item.payload?.track || "uct_clinical",
+              createdAt: Date.now(),
+              questions: data.questions.map((q: any, i: number) => ({
+                ...q,
+                id: `q-q-${Date.now()}-${i}`,
+              })),
+            };
+            setQuizzes((prev) => [newQuiz, ...prev]);
+          }
+        }
+        // Remove item from queue upon success
+        setAskLaterQueue((prev) => prev.filter((i) => i.id !== item.id));
+      } catch {
+        // Leave in queue for next reconnect attempt
+      }
+    }
+  }, [askLaterQueue]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void handleProcessAskLaterQueue();
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [handleProcessAskLaterQueue]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.quizzes, quizzes);
+  }, [quizzes]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.studyStats, studyStats);
+  }, [studyStats]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.askLaterQueue, askLaterQueue);
+  }, [askLaterQueue]);
+
 
   useEffect(() => {
     const root = document.documentElement;
@@ -591,7 +676,23 @@ export default function App() {
       value: tailoredExams,
       apply: (v) => Array.isArray(v) && setTailoredExams(v),
     },
+    {
+      key: STORAGE_KEYS.quizzes,
+      value: quizzes,
+      apply: (v) => Array.isArray(v) && setQuizzes(v),
+    },
+    {
+      key: STORAGE_KEYS.studyStats,
+      value: studyStats,
+      apply: (v) => v && typeof v === "object" && setStudyStats(v),
+    },
+    {
+      key: STORAGE_KEYS.askLaterQueue,
+      value: askLaterQueue,
+      apply: (v) => Array.isArray(v) && setAskLaterQueue(v),
+    },
   ]);
+
 
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) || sessions[0],
@@ -1190,16 +1291,6 @@ export default function App() {
     }
   };
 
-  // Send any quizzes queued while offline as soon as a connection returns
-  useEffect(() => {
-    const run = () => {
-      void flushQueue();
-    };
-    run();
-    window.addEventListener("online", run);
-    return () => window.removeEventListener("online", run);
-  }, []);
-
   const handleExportWorkspace = () => {
     const payload = {
       version: 3,
@@ -1219,8 +1310,10 @@ export default function App() {
       wardSavedArticles,
       resourceVault,
       tailoredExams,
+      quizzes,
+      studyStats,
+      askLaterQueue,
       sessions: sessions.slice(0, 15),
-      studyLab: exportStudyData(),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: "application/json",
@@ -1237,7 +1330,6 @@ export default function App() {
 
   const handleImportWorkspace = (jsonText: string) => {
     const parsed = JSON.parse(jsonText);
-    if (parsed.studyLab) importStudyData(parsed.studyLab);
     if (parsed.profile) setProfile({ ...DEFAULT_USER_PROFILE, ...parsed.profile });
     if (parsed.track) setTrack(normalizeTrack(parsed.track));
     if (Array.isArray(parsed.cases)) setCases(parsed.cases);
@@ -1253,11 +1345,15 @@ export default function App() {
     if (Array.isArray(parsed.wardSavedArticles)) setWardSavedArticles(parsed.wardSavedArticles);
     if (Array.isArray(parsed.resourceVault)) setResourceVault(parsed.resourceVault);
     if (Array.isArray(parsed.tailoredExams)) setTailoredExams(parsed.tailoredExams);
+    if (Array.isArray(parsed.quizzes)) setQuizzes(parsed.quizzes);
+    if (parsed.studyStats && typeof parsed.studyStats === "object") setStudyStats(parsed.studyStats);
+    if (Array.isArray(parsed.askLaterQueue)) setAskLaterQueue(parsed.askLaterQueue);
     if (Array.isArray(parsed.sessions) && parsed.sessions.length > 0) {
       setSessions(parsed.sessions);
       setActiveSessionId(parsed.sessions[0].id);
     }
   };
+
 
   const navItems = useMemo(() => {
     const map: Record<
@@ -1340,23 +1436,31 @@ export default function App() {
         shortLabel: "Diagnostics",
         icon: Activity,
       },
-      study_lab: {
-        id: "study_lab",
-        label: "Study Lab",
-        shortLabel: "Lab",
-        icon: FlaskConical,
-      },
-      offline_hub: {
-        id: "offline_hub",
-        label: "Offline & Backup",
-        shortLabel: "Offline",
-        icon: CloudOff,
-      },
       ward_log: {
         id: "ward_log",
         label: "WardLog & Competencies",
         shortLabel: "WardLog",
         icon: Hospital,
+      },
+      media_organizer: {
+        id: "media_organizer",
+        label: "Media Organizer",
+        shortLabel: "Media",
+        icon: Images,
+      },
+      study_lab: {
+        id: "study_lab",
+        label: "Study Lab",
+        shortLabel: "Study Lab",
+        icon: GraduationCap,
+        badge: weakSpots.filter((w) => !w.resolved).length || undefined,
+      },
+      offline_backup: {
+        id: "offline_backup",
+        label: "Offline & Backup",
+        shortLabel: "Offline Hub",
+        icon: isOnline ? HardDriveDownload : WifiOff,
+        badge: askLaterQueue.length || undefined,
       },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
@@ -1366,7 +1470,11 @@ export default function App() {
     pendingTaskCount,
     dueCardCount,
     resourceVault.length,
+    weakSpots,
+    isOnline,
+    askLaterQueue.length,
   ]);
+
 
   const studentDisplay = `${profile.salutation ? `${profile.salutation} ` : ""}${profile.preferredName || "Doctor"}`;
 
@@ -1638,7 +1746,6 @@ export default function App() {
 
         {/* Active View */}
         <main className="flex-1 flex min-h-0 overflow-hidden print:overflow-visible print:block print:h-auto">
-          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-sm opacity-60">Loading…</div>}>
           {activeView === "notebook" && activeSession && (
             <NotebookWorkspace
               profile={profile}
@@ -1825,18 +1932,6 @@ export default function App() {
             />
           )}
 
-          {activeView === "study_lab" && (
-            <StudyLab track={track} onLogWeakSpot={handleLogWeakSpot} />
-          )}
-
-          {activeView === "offline_hub" && (
-            <OfflineHub
-              deckCount={decks.length}
-              cardCount={decks.reduce((n, d) => n + d.cards.length, 0)}
-              onExportBackup={handleExportWorkspace}
-            />
-          )}
-
           {activeView === "ward_log" && (
             <WardLogView
               profile={profile}
@@ -1874,11 +1969,105 @@ export default function App() {
             />
           )}
 
-          </Suspense>
+          {activeView === "media_organizer" && (
+            <MediaOrganizerView profile={profile} />
+          )}
+
+          {activeView === "study_lab" && (
+            <StudyLabView
+              profile={profile}
+              track={track}
+              weakSpots={weakSpots}
+              onLogWeakSpot={handleLogWeakSpot}
+              onResolveWeakSpot={handleResolveWeakSpot}
+              quizzes={quizzes}
+              onSaveQuiz={(q) =>
+                setQuizzes((prev) => [q, ...prev.filter((item) => item.id !== q.id)])
+              }
+              onDeleteQuiz={(id) =>
+                setQuizzes((prev) => prev.filter((item) => item.id !== id))
+              }
+              studyStats={studyStats}
+              onUpdateStudyStats={setStudyStats}
+              onQueueAskLater={(item) =>
+                setAskLaterQueue((prev) => [
+                  ...prev,
+                  {
+                    ...item,
+                    id: `ask-${Date.now()}`,
+                    queuedAt: Date.now(),
+                    status: "pending",
+                  },
+                ])
+              }
+            />
+          )}
+
+          {activeView === "offline_backup" && (
+            <OfflineHubView
+              isOnline={isOnline}
+              quizzes={quizzes}
+              onSaveQuiz={(q) =>
+                setQuizzes((prev) => [q, ...prev.filter((item) => item.id !== q.id)])
+              }
+              studyStats={studyStats}
+              askLaterQueue={askLaterQueue}
+              onClearQueue={() => setAskLaterQueue([])}
+              onRemoveQueueItem={(id) =>
+                setAskLaterQueue((prev) => prev.filter((item) => item.id !== id))
+              }
+              onProcessQueue={handleProcessAskLaterQueue}
+              onExportWorkspace={handleExportWorkspace}
+              onImportWorkspace={handleImportWorkspace}
+              flashcardsCount={decks.reduce((acc, d) => acc + d.cards.length, 0)}
+              casesCount={cases.length}
+              sourcesCount={sources.length}
+            />
+          )}
         </main>
       </div>
 
-      <Suspense fallback={null}>
+      {/* Medical Study-Aid Educational Notice Modal */}
+      {showDisclaimerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-[#1E1F20] rounded-3xl border border-[#DDE3EA] dark:border-[#333537] p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+
+            <div>
+              <h2 className="text-base font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                Medical Study-Aid & Educational Notice
+              </h2>
+              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-1 leading-relaxed">
+                Meridian Med is an interactive, high-yield study companion built for medical students and registrars. It does not provide real-world clinical advice.
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#E2E7F0] dark:border-[#2C303C] text-xs space-y-2 text-[#444746] dark:text-[#C4C7C5]">
+              <div className="flex items-start gap-2">
+                <span className="text-amber-600 font-bold">1.</span>
+                <span><strong>No Real Patient Identifying Data (PII/PHI):</strong> Never upload real names, hospital folder numbers, or identifiable patient details.</span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="text-amber-600 font-bold">2.</span>
+                <span><strong>Verify Against Clinical Guidelines:</strong> Always cross-reference AI-generated MCQs and clinical differentials with institutional STG/EML protocols.</span>
+              </div>
+            </div>
+
+            <button
+              onClick={() => {
+                setShowDisclaimerModal(false);
+                saveToStorage(STORAGE_KEYS.disclaimerAccepted, true);
+              }}
+              className="w-full py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-bold transition-all shadow-sm"
+            >
+              I Understand & Agree · Continue to Workspace
+            </button>
+          </div>
+        </div>
+      )}
+
       {showProfileModal && (
         <ProfileCustomizerModal
           profile={profile}
@@ -1893,19 +2082,16 @@ export default function App() {
         />
       )}
 
-      {toolkitOpen && (
-        <ClinicalToolkitModal
-          isOpen={toolkitOpen}
-          onClose={() => setToolkitOpen(false)}
-          decks={decks}
-          profile={profile}
-        />
-      )}
-      </Suspense>
-      <StudyAidNotice />
+      <ClinicalToolkitModal
+        isOpen={toolkitOpen}
+        onClose={() => setToolkitOpen(false)}
+        decks={decks}
+        profile={profile}
+      />
       <div className="print:hidden">
         <OfflineIndicator />
       </div>
     </div>
+
   );
 }

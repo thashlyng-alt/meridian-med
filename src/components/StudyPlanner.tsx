@@ -35,6 +35,9 @@ import {
   type GoogleCalendarEventItem,
   type GoogleTaskItem,
 } from "../utils/googleWorkspace";
+import { FileDropzone } from "./FileDropzone";
+import { extractAnyFile } from "../utils/fileVault";
+
 
 interface StudyPlannerProps {
   tasks: StudyTask[];
@@ -342,26 +345,21 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium">
-                    Class / Rotation Timetable
-                  </label>
-                  <input
-                    ref={timetableFileRef}
-                    type="file"
-                    accept=".txt,.csv,.ics,.md"
-                    onChange={(e) => handleReadFile(e, setTimetableText)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => timetableFileRef.current?.click()}
-                    className="inline-flex items-center gap-1 text-xs text-[#0B57D0] dark:text-[#A8C7FA]"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Upload file
-                  </button>
-                </div>
+                <label className="text-xs font-semibold block">
+                  1. Class / Rotation Timetable (Drop File or Paste)
+                </label>
+                <FileDropzone
+                  compact
+                  title="Drop timetable (.txt, .csv, .ics, .md)"
+                  subtitle="Extracts schedule directly into the planner"
+                  onFilesSelected={async (files) => {
+                    if (files.length > 0) {
+                      const file = files[0];
+                      const parsed = await extractAnyFile(file, { maxPdfPages: 10 });
+                      setTimetableText((parsed.fullText || parsed.previewText).slice(0, 10000));
+                    }
+                  }}
+                />
                 <textarea
                   rows={4}
                   value={timetableText}
@@ -372,26 +370,21 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium">
-                    Lecture Notes / Topics to Cover
-                  </label>
-                  <input
-                    ref={notesFileRef}
-                    type="file"
-                    accept=".txt,.md,.csv"
-                    onChange={(e) => handleReadFile(e, setLectureNotesText)}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => notesFileRef.current?.click()}
-                    className="inline-flex items-center gap-1 text-xs text-[#0B57D0] dark:text-[#A8C7FA]"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Upload notes
-                  </button>
-                </div>
+                <label className="text-xs font-semibold block">
+                  2. Lecture Notes / Topics to Cover (Drop File or Paste)
+                </label>
+                <FileDropzone
+                  compact
+                  title="Drop lecture notes or syllabus (.pdf, .docx, .txt)"
+                  subtitle="Extracts topics into study block planner"
+                  onFilesSelected={async (files) => {
+                    if (files.length > 0) {
+                      const file = files[0];
+                      const parsed = await extractAnyFile(file, { maxPdfPages: 25 });
+                      setLectureNotesText((parsed.fullText || parsed.previewText).slice(0, 12000));
+                    }
+                  }}
+                />
                 <textarea
                   rows={4}
                   value={lectureNotesText}
@@ -401,6 +394,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 />
               </div>
             </div>
+
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs">

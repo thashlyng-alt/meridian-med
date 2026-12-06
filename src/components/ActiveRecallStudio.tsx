@@ -16,6 +16,9 @@ import type {
   FlashcardDeck,
   WeakSpotTopic,
 } from "../types";
+import { FileDropzone } from "./FileDropzone";
+import { extractAnyFile } from "../utils/fileVault";
+
 
 interface ActiveRecallStudioProps {
   decks: FlashcardDeck[];
@@ -321,6 +324,26 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               </p>
             </div>
 
+            <FileDropzone
+              compact
+              title="Drop notes, PDF, or document here to generate cards"
+              subtitle="Automatically extracts text into the card generator"
+              onFilesSelected={async (files) => {
+                if (files.length > 0) {
+                  const file = files[0];
+                  const parsed = await extractAnyFile(file, { maxPdfPages: 20 });
+                  setTopicInput(
+                    [
+                      file.name.replace(/\.[^/.]+$/, ""),
+                      (parsed.fullText || parsed.previewText).slice(0, 4000),
+                    ]
+                      .filter(Boolean)
+                      .join("\n\n")
+                  );
+                }
+              }}
+            />
+
             <textarea
               rows={3}
               required
@@ -329,6 +352,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               placeholder="e.g., Acute coronary syndromes (STEMI vs NSTEMI management, antiplatelet mechanisms, post-MI complications timeline)..."
               className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
             />
+
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-[#444746] dark:text-[#C4C7C5]">

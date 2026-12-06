@@ -11,8 +11,10 @@ export type WorkspaceView =
   | "osce_sim"
   | "diagnostics_lab"
   | "ward_log"
+  | "media_organizer"
   | "study_lab"
-  | "offline_hub";
+  | "offline_backup";
+
 
 export type WorkspacePresetId =
   | "custom"
@@ -430,3 +432,87 @@ export interface TailoredExamPaper {
     topicBreakdown?: Array<{ topic: string; earned: number; total: number }>;
   };
 }
+
+// ============================================================================
+// STUDY LAB & OFFLINE HUB TYPES (MERIDIAN UPDATE 3)
+// ============================================================================
+
+export interface QuizQuestion {
+  id: string;
+  stem: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  whyDistractorsWrong?: string[];
+  clinicalPearl: string;
+  topicTag: string;
+  userAnswerIndex?: number;
+  isMarked?: boolean;
+}
+
+export interface SavedQuiz {
+  id: string;
+  title: string;
+  topic: string;
+  difficulty: "standard" | "exam_crunch" | "expert";
+  track: ExamTrack;
+  createdAt: number;
+  questions: QuizQuestion[];
+  bestScore?: { earned: number; total: number; attemptedAt: number };
+}
+
+export interface TeachBackResult {
+  topic: string;
+  score: number;
+  keyAccuracies: string[];
+  missingGaps: string[];
+  misconceptions: string[];
+  examinerFeedback: string;
+  nextAction: string;
+  assessedAt: number;
+}
+
+export interface SocraticMessage {
+  id: string;
+  role: "student" | "tutor";
+  text: string;
+  hint?: string;
+  isConceptMastered?: boolean;
+  timestamp: number;
+}
+
+export interface MnemonicItem {
+  id: string;
+  type: "acronym" | "visual_story" | "clinical_anchor";
+  title: string;
+  mnemonic: string;
+  breakdown: Array<{ letterOrSymbol: string; meaning: string }>;
+  storyOrAnchor: string;
+  memoryTrick: string;
+}
+
+export interface StudyDayStat {
+  date: string; // YYYY-MM-DD
+  studyMinutes: number;
+  questionsAnswered: number;
+  pomodorosCompleted: number;
+}
+
+export interface StudyStats {
+  currentStreakDays: number;
+  lastStudyDate: string;
+  bestStreakDays: number;
+  totalPomodoros: number;
+  dailyHistory: Record<string, StudyDayStat>;
+}
+
+export interface AskLaterItem {
+  id: string;
+  type: "quiz" | "teach_back" | "mnemonic" | "socratic";
+  payload: any;
+  queuedAt: number;
+  status: "pending" | "processing" | "completed" | "failed";
+  error?: string;
+  result?: any;
+}
+
