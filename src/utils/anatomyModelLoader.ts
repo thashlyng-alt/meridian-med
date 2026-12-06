@@ -641,22 +641,40 @@ function createRichZAnatomyMaterial(
         roughness: 0.36,
         metalness: 0.04,
       });
-    }
-    const isExplicitArtery = /\b(arter(y|ies)?|aort(a|ic)?|arteriol|carotid sinus|aortic sinus|trunk)\b/.test(
-      lower
+ const rawOnly = rawName.toLowerCase();
+    const isExplicitArtery = /\b(arter(y|ies|ia|iae)?|a\.|aa\.|aort(a|ic)?|arteriol|carotid sinus|aortic sinus|trunk|truncus)\b/.test(
+      rawOnly
     );
+    const isExplicitVein =
+      /\b(veins?|vena|venae|v\.|vv\.|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|great cardiac|middle cardiac|small cardiac|portal)\b/.test(
+        rawOnly
+      );
+
     const isVein =
-      (/\b(veins?|venae|venous|venule(s)?|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital)\b/.test(
-        lower
-      ) ||
-        /\bportal\b/.test(lower)) &&
-      !isExplicitArtery;
+      isExplicitVein ||
+      (!isExplicitArtery &&
+        (/\b(veins?|vena|venae|venous|vena cava|saphenous|jugular|azygos|portal)\b/.test(lower) &&
+          !/\b(arter(y|ies|ia|iae)?|aort(a|ic)?)\b/.test(lower)));
+
     if (isVein) {
       return new THREE.MeshStandardMaterial({
-        color: 0x1659d8,
-        roughness: 0.25,
-        metalness: 0.08,
+        color: 0x104cc9, // Deep saturated Royal Blue for Veins
+        roughness: 0.38,
+        metalness: 0.02,
       });
+    }
+    const isCoronaryArtery = /\b(coronary artery|interventricular branch|circumflex branch|marginal branch)\b/.test(
+      rawOnly
+    );
+    const isHeartChamber =
+      !isCoronaryArtery &&
+      !isExplicitArtery &&
+      /\b(heart|myocard|atrium|ventricle|auricle)\b/.test(rawOnly);
+    return new THREE.MeshStandardMaterial({
+      color: isHeartChamber ? 0x9e1826 : 0xc91220, // Deep Arterial Red & Cardiac Crimson
+      roughness: isHeartChamber ? 0.36 : 0.34,
+      metalness: 0.02,
+    });
     }
     const isCoronaryArtery = /\b(coronary artery|interventricular branch|circumflex branch|marginal branch)\b/.test(
       lower
