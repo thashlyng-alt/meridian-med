@@ -617,6 +617,7 @@ function shuffleArray<T>(arr: T[]): T[] {
 const _vec3 = new THREE.Vector3();
 const _explodeDir = new THREE.Vector3();
 const _explodeTarget = new THREE.Vector3();
+const _popDir = new THREE.Vector3();
 const _pinProj = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
@@ -871,6 +872,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [ghostOthers, setGhostOthers] = useState<boolean>(false);
+  const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
+  const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredStructureState | null>(
     null
   );
@@ -957,6 +960,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const hiddenKeysRef = useRef<string[]>(hiddenKeys);
   const isolatedKeyRef = useRef<string | null>(isolatedKey);
   const ghostOthersRef = useRef<boolean>(ghostOthers);
+  const popOutSelectedRef = useRef<boolean>(popOutSelected);
+  const autoSpotlightRef = useRef<boolean>(autoSpotlight);
   const clipModeRef = useRef<ClipPlaneMode>(clipMode);
   const clipSlicePercentRef = useRef<number>(clipSlicePercent);
   const cardiacPulseRef = useRef<boolean>(cardiacPulse);
@@ -1259,7 +1264,23 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     ghostOthersRef.current = ghostOthers;
     requestRenderFnRef.current?.(true);
   }, [ghostOthers]);
+useEffect(() => {
+    popOutSelectedRef.current = popOutSelected;
+    requestRenderFnRef.current?.(true);
+    if (popOutSelected && activeSelectionKey) {
+      requestAnimationFrame(() => {
+        focusKeyFnRef.current?.(activeSelectionKey);
+      });
+    }
+  }, [popOutSelected, activeSelectionKey]);
 
+  useEffect(() => {
+    autoSpotlightRef.current = autoSpotlight;
+    if (autoSpotlight) {
+      setGhostOthers(true);
+    }
+    requestRenderFnRef.current?.(true);
+  }, [autoSpotlight]);
   useEffect(() => {
     clipModeRef.current = clipMode;
     requestRenderFnRef.current?.(true);
@@ -1922,10 +1943,12 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
     setHiddenKeys((prev) => prev.slice(0, -1));
   };
 
-  const handleRestoreAllHidden = () => {
+const handleRestoreAllHidden = () => {
     setHiddenKeys([]);
     setIsolatedKey(null);
     setGhostOthers(false);
+    setPopOutSelected(false);
+    setAutoSpotlight(false);
   };
 
   const handleToggleIsolateSelected = () => {
@@ -1933,6 +1956,11 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
     setIsolatedKey((prev) =>
       prev === activeSelectionKey ? null : activeSelectionKey
     );
+  };
+
+  const handleTogglePopOut = () => {
+    if (!activeSelectionKey) return;
+    setPopOutSelected((prev) => !prev);
   };
 
   const CORE_PACK_IDS = useMemo(
@@ -2983,7 +3011,7 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
       }
     };
 
-    const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
+   const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       if (osceModeRef.current === "spotter" || osceModeRef.current === "locate") return;
       const hitId = hitMesh.userData.structureId as string;
       const customName =
@@ -2991,12 +3019,13 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
       if (hitId && STRUCTURE_CATALOG[hitId]) {
         setSelectedStructure(STRUCTURE_CATALOG[hitId]);
         setSelectedMeshName(customName);
-        if (shouldFocus) {
-          focusKeyFnRef.current?.(customName || hitId);
+        if (shouldFocus || autoSpotlightRef.current) {
+          requestAnimationFrame(() => {
+            focusKeyFnRef.current?.(customName || hitId);
+          });
         }
       }
     };
-
     const onPointerUp = (e: PointerEvent) => {
       isPointerDown = false;
       const dist = Math.hypot(
@@ -3109,6 +3138,7 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
         const hovKey = hoveredKeyRef.current;
         const hiddenList = hiddenKeysRef.current;
         const ghostMode = ghostOthersRef.current;
+        const popOutOn = popOutSelectedRef.current;
         const clip = clipModeRef.current;
         const clipPct = clipSlicePercentRef.current / 100;
         const loMatches = loHighlightedIdsRef.current;
@@ -3153,10 +3183,34 @@ const toggleSystemLayer = (id: ConcreteSystemId) => {
           for (let idx = 0; idx < meshes.length; idx++) {
             const child = meshes[idx];
 
-            if (!child.userData.originalPosition) {
+         if (!child.userData.originalPosition) {
               child.userData.originalPosition = child.position.clone();
             }
             applyCleanSystemExplode(child, key, exp);
+
+            const sIdEarly = child.userData.structureId as string;
+            const meshKeyEarly = getMeshSelectionKey(child);
+            const isSelectedEarly = selMeshName
+              ? meshKeyEarly === selMeshName
+              : sIdEarly === selId;
+
+            if (popOutOn && isSelectedEarly && !isoKey) {
+              const origPos = child.userData.originalPosition as THREE.Vector3;
+              const refCenter =
+                (child.userData.meshCenter as THREE.Vector3 | undefined) || origPos;
+              const horizLen = Math.hypot(refCenter.x, refCenter.z);
+              if (horizLen > 0.06) {
+                _popDir.set(
+                  (refCenter.x / horizLen) * 0.65,
+                  0.05,
+                  (refCenter.z / horizLen) * 0.65
+                );
+              } else {
+                // Midline structures (Heart, Trachea, Uterus, Bladder, Sternum) pull forward
+                _popDir.set(0.16, 0.06, 0.68);
+              }
+              child.position.add(_popDir);
+            }
 
             const mat = child.material as THREE.MeshStandardMaterial;
             if (!mat) continue;
@@ -4264,8 +4318,34 @@ if (key === "integumentary") {
                     </div>
                   </div>
 
-                  {/* Dissection Action Bar */}
+           {/* Dissection Action Bar */}
                   <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleTogglePopOut}
+                      title="Pull this selected part out of the body to inspect its 3D shape"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                        popOutSelected
+                          ? "bg-emerald-600 text-white"
+                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                      }`}
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      {popOutSelected ? "Put Back" : "Pop Out"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoSpotlight((v) => !v)}
+                      title="Auto-focus camera and ghost surrounding tissues whenever you click a part"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                        autoSpotlight
+                          ? "bg-[#2563EB] text-white"
+                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Spotlight
+                    </button>
                     <button
                       type="button"
                       onClick={handleHideSelected}
@@ -4286,7 +4366,7 @@ if (key === "integumentary") {
                       }`}
                     >
                       <Ghost className="w-3 h-3" />
-                      Ghost Others
+                      Ghost
                     </button>
                     <button
                       type="button"
