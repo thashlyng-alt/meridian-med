@@ -641,14 +641,14 @@ function createRichZAnatomyMaterial(
         metalness: 0.06,
       });
     }
-    const isPericardOrValve = /\b(pericard|chordae|papillary|septum|valve|leaflet|cusp)\b/.test(lower);
+  const isPericardOrValve = /\b(pericard|chordae|papillary|septum|valve|leaflet|cusp)\b/.test(lower);
     if (isPericardOrValve) {
       return new THREE.MeshStandardMaterial({
         color: 0xdcb89a,
         roughness: 0.36,
         metalness: 0.04,
       });
- const rawOnly = rawName.toLowerCase();
+    }
     const normRaw = rawName
       .toLowerCase()
       .replace(/[_\-.]+/g, " ")
@@ -695,11 +695,12 @@ function createRichZAnatomyMaterial(
       !isCoronaryArtery &&
       !isExplicitArtery &&
       /(heart|myocard|atrium|ventricle|auricle)/i.test(normRaw);
-    return new THREE.MeshStandardMaterial({
+   return new THREE.MeshStandardMaterial({
       color: isHeartChamber ? 0x9e1826 : 0xd41724, // Deep Crimson for Heart & Red for Arteries
       roughness: isHeartChamber ? 0.36 : 0.34,
       metalness: 0.02,
     });
+  }
 
   if (system === "nervous") {
     const isMeninges = /\b(dura|mening|falx|tentorium|arachnoid|pia|sinus)\b/.test(lower);
