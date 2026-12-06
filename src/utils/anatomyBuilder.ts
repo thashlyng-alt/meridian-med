@@ -2816,12 +2816,11 @@ const pelvHalfW = hasLandmarks && pelvBox
       upperArm.quaternion
     );
 
-  const thigh = createLoftedLimbSegment(hipPos, kneePos, [
-      { t: 0.0, rx: 0.195, rz: 0.195 },
-      { t: 0.28, rx: 0.184, rz: 0.186, cz: 0.008 },
-      { t: 0.62, rx: 0.156, rz: 0.158 },
-      { t: 0.9, rx: 0.128, rz: 0.13 },
-      { t: 1.0, rx: 0.12, rz: 0.122 },
+const forearm = createLoftedLimbSegment(elbowPos, wristPos, [
+      { t: 0.0, rx: 0.098, rz: 0.094 },
+      { t: 0.25, rx: 0.092, rz: 0.086 },
+      { t: 0.65, rx: 0.072, rz: 0.064 },
+      { t: 1.0, rx: 0.048, rz: 0.036 },
     ]);
     registerSkin(
       forearm.geometry,
@@ -2829,7 +2828,6 @@ const pelvHalfW = hasLandmarks && pelvBox
       [forearm.position.x, forearm.position.y, forearm.position.z],
       forearm.quaternion
     );
-
     const hand = createLoftedLimbSegment(
       wristPos,
       handTipPos,
@@ -2876,13 +2874,12 @@ const pelvHalfW = hasLandmarks && pelvBox
       `Gluteal & Hip Integument (${sideLabel})`,
       [hipPos.x, hipPos.y + 0.02, hipPos.z - 0.015]
     );
-
-    const thigh = createLoftedLimbSegment(hipPos, kneePos, [
-      { t: 0.0, rx: 0.142, rz: 0.142 },
-      { t: 0.28, rx: 0.136, rz: 0.138, cz: 0.008 },
-      { t: 0.62, rx: 0.114, rz: 0.116 },
-      { t: 0.9, rx: 0.094, rz: 0.096 },
-      { t: 1.0, rx: 0.088, rz: 0.09 },
+const thigh = createLoftedLimbSegment(hipPos, kneePos, [
+      { t: 0.0, rx: 0.195, rz: 0.195 },
+      { t: 0.28, rx: 0.184, rz: 0.186, cz: 0.008 },
+      { t: 0.62, rx: 0.156, rz: 0.158 },
+      { t: 0.9, rx: 0.128, rz: 0.13 },
+      { t: 1.0, rx: 0.12, rz: 0.122 },
     ]);
     registerSkin(
       thigh.geometry,
