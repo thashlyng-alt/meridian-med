@@ -19,7 +19,10 @@ const PORT =
     : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
 // Optional: set ALLOWED_EMAILS on Render (comma-separated Google emails) to restrict AI access
-const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || "").split(",");
+const ALLOWED_EMAILS = (process.env.ALLOWED_EMAILS || "")
+  .split(",")
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 const FIREBASE_PROJECT_ID: string = (() => {
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, "firebase-applet-config.json"), "utf8");
