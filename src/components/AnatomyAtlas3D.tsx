@@ -3121,17 +3121,15 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       if (dist > 10) return; // slightly higher threshold for touch taps
 
       const { hits } = pickHit(e.clientX, e.clientY);
-      if (hits.length > 0) {
-        if (osceModeRef.current === "locate") {
-          onLocateClickRef.current?.(hits[0].object);
-        } else {
-          // Instantly select and focus on mobile/tablet tap
-          selectHitMesh(hits[0].object, true);
-        }
-      }
-   setPlateHidden(false);
-          setPlateCollapsed(false);
-    };
+   if (hits.length > 0) {
+     if (osceModeRef.current === "locate") {
+       onLocateClickRef.current?.(hits[0].object);
+     } else {
+       // Instantly select and focus on mobile/tablet tap
+       selectHitMesh(hits[0].object, true);
+     }
+   }
+ };
 
     const onDoubleClick = (e: MouseEvent) => {
       if (osceModeRef.current === "locate") return;
@@ -3941,9 +3939,9 @@ if (key === "integumentary") {
       )}
 
       {/* Unified Non-Overlapping Top HUD Row */}
-      <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex items-start justify-between gap-2.5">
-        {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
-        <div className="pointer-events-auto min-w-0 shrink-0 max-w-full">
+     <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex flex-col-reverse md:flex-row items-start justify-between gap-2">
+     {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
+     <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0">
           {osceMode && (
             <div className="w-[90vw] max-w-[385px] rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2 bg-[#F7FAFF] dark:bg-[#141923]">
@@ -4440,7 +4438,7 @@ if (key === "integumentary") {
 
  {/* Structure Details */}
               {!plateCollapsed && selectedStructure && (
-                <div className="px-3.5 py-3 space-y-2.5 max-h-[calc(100vh-140px)] overflow-y-auto pb-6">
+                <div className="px-3.5 py-3 space-y-2.5 max-h-[52vh] md:max-h-[calc(100vh-140px)] overflow-y-auto pb-66">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="font-display text-[15px] font-semibold leading-snug text-[#1B1F27] dark:text-[#E6EAEF]">
