@@ -2272,9 +2272,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <button
                   type="button"
                   onClick={() => {
-                    // If currently showing studio, hide it (switch to sources_chat). 
-                    // Otherwise, show it (three_pane).
-                    onNotebookLayoutChange?.(showDesktopStudio ? "sources_chat" : "three_pane");
+                    // This toggles between showing the studio (three_pane) 
+                    // and hiding it (sources_chat)
+                    onNotebookLayoutChange?.(
+                      showDesktopStudio ? "sources_chat" : "three_pane"
+                    );
                   }}
                   title="Toggle Studio Panel"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
