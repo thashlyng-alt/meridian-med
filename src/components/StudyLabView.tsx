@@ -32,10 +32,12 @@ import {
   History,
   BookmarkCheck,
   Target,
+  WifiOff,
   Zap,
 } from "lucide-react";
 import type {
   ExamTrack,
+  FlashcardDeck,
   UserProfile,
   WeakSpotTopic,
   SavedQuiz,
@@ -53,6 +55,7 @@ import { FileDropzone } from "./FileDropzone";
 import { extractAnyFile } from "../utils/fileVault";
 import { TurboPackTab } from "./TurboPackTab";
 import { SmartStudyTab } from "./SmartStudyTab";
+import { buildOfflineQuizFromNotesOrDecks } from "../utils/offlineStudyEngine";
 
 export type StudyLabTab =
   | "quiz"
@@ -90,6 +93,7 @@ interface StudyLabViewProps {
   smartStudySets?: SmartStudySet[];
   onSaveSmartStudySet?: (setItem: SmartStudySet) => void;
   onDeleteSmartStudySet?: (id: string) => void;
+  decks?: FlashcardDeck[];
   onSaveCardsToRecall?: (
     deckTitle: string,
     specialty: string,
@@ -237,6 +241,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   smartStudySets = [],
   onSaveSmartStudySet,
   onDeleteSmartStudySet,
+  decks = [],
   onSaveCardsToRecall,
 }) => {
   const [activeTab, setActiveTab] = useState<StudyLabTab>(initialTab || "quiz");
@@ -497,6 +502,30 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     } finally {
       setIsGeneratingQuiz(false);
     }
+  };
+
+  const handleBuildOfflineQuiz = (deckId?: string) => {
+    setQuizGenError(null);
+    const offlineQuiz = buildOfflineQuizFromNotesOrDecks({
+      topic: quizTopic.trim(),
+      notes: quizNotes.trim(),
+      decks,
+      deckId,
+      count: quizCount,
+      track,
+    });
+    if (offlineQuiz.questions.length === 0) {
+      setQuizGenError(
+        "Paste notes (e.g. 'Term: Definition' or clinical sentences) or select a Flashcard Deck to build an offline drill."
+      );
+      return;
+    }
+    onSaveQuiz(offlineQuiz);
+    setActiveQuiz(offlineQuiz);
+    setCurrentQuestionIndex(0);
+    setSelectedAnswers({});
+    setShowExplanation({});
+    setQuizFinished(false);
   };
 
   // Answer selection in Quiz
@@ -954,27 +983,39 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                     <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
                       Wrong answers automatically save to Weak Spots
                     </span>
-                    <button
-                      onClick={handleGenerateQuiz}
-                      disabled={isGeneratingQuiz || (!quizTopic.trim() && !quizNotes.trim())}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50"
-                    >
-                      {isGeneratingQuiz ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Generating SBAs...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          Generate Practice Quiz
-                        </>
-                      )}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleBuildOfflineQuiz()}
+                        disabled={!quizTopic.trim() && !quizNotes.trim() && decks.length === 0}
+                        title="Generate an offline MCQ drill directly from your pasted notes or saved flashcard decks"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold transition-all disabled:opacity-50 cursor-pointer"
+                      >
+                        <WifiOff className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Build Offline Quiz
+                      </button>
+                      <button
+                        onClick={handleGenerateQuiz}
+                        disabled={isGeneratingQuiz || (!quizTopic.trim() && !quizNotes.trim())}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+                      >
+                        {isGeneratingQuiz ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            Generating SBAs...
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-4 h-4" />
+                            Generate Practice Quiz
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2138,6 +2179,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
             onSaveSmartStudySet={(setItem) => onSaveSmartStudySet?.(setItem)}
             onDeleteSmartStudySet={(id) => onDeleteSmartStudySet?.(id)}
             quizzes={quizzes}
+            decks={decks}
             weakSpots={weakSpots}
             onLogWeakSpot={onLogWeakSpot}
             onQueueAskLater={onQueueAskLater}

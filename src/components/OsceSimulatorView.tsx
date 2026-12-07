@@ -100,9 +100,9 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row h-full bg-[#F8F9FA] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-hidden">
+    <div className="flex-1 flex flex-col lg:flex-row h-full bg-[#F8F9FA] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-y-auto lg:overflow-hidden">
       {/* Left: Station List & Rubric */}
-      <div className="w-full lg:w-96 border-r border-[#E0E2E5] dark:border-[#333537] flex flex-col bg-white dark:bg-[#1E1F20] overflow-y-auto">
+      <div className="w-full lg:w-96 shrink-0 border-b lg:border-b-0 lg:border-r border-[#E0E2E5] dark:border-[#333537] flex flex-col bg-white dark:bg-[#1E1F20] lg:overflow-y-auto">
         <div className="p-4 border-b border-[#E0E2E5] dark:border-[#333537]">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] text-xs font-semibold mb-2">
             <Stethoscope className="w-3.5 h-3.5" />

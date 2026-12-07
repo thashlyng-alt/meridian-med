@@ -28,17 +28,18 @@ function cleanHtmlTags(html: string): string {
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/p>/gi, "\n\n")
-    .replace(/<\/li>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6]|section|article|blockquote)>/gi, "\n")
+    .replace(/<\/(td|th)>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&apos;/gi, "'")
     .replace(/[ \t]+/g, " ")
-    .replace(/\n\s*\n/g, "\n\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
@@ -73,7 +74,6 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
         : Array.isArray(parsedJson.questions)
         ? parsedJson.questions
         : null;
-
       if (rawList && rawList.length > 0) {
         const questions: ParsedExamQuestion[] = rawList.map((item: any, idx: number) => {
           const rawOpts = item.options || [];
@@ -83,28 +83,39 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
               : typeof item.answer === "string" && /^[A-E]$/i.test(item.answer.trim())
               ? item.answer.trim().toUpperCase().charCodeAt(0) - 65
               : 0;
-
           const options: ParsedExamOption[] = Array.isArray(rawOpts)
             ? rawOpts.map((opt: any, oIdx: number) => ({
                 id: String.fromCharCode(65 + oIdx),
-                text: typeof opt === "string" ? opt.replace(/^[A-E][).:\s-]+/i, "").trim() : String(opt.text || ""),
+                text:
+                  typeof opt === "string"
+                    ? opt.replace(/^[A-E][).:\s-]+/i, "").trim()
+                    : String(opt.text || ""),
                 isCorrect: oIdx === correctIdx,
               }))
             : [];
-
           return {
             id: `q-claude-${Date.now()}-${idx}`,
             system: item.system || system,
             vignette: item.vignette || item.stem || "",
-            question: item.question || (item.vignette ? "Which of the following is the most likely diagnosis / next step?" : item.stem || ""),
+            question:
+              item.question ||
+              (item.vignette
+                ? "Which of the following is the most likely diagnosis / next step?"
+                : item.stem || ""),
             options,
             correctIndex: correctIdx,
-            explanation: item.explanation || item.rationale || "Review the corresponding UCT clinical guidelines and course notes.",
-            educationalObjective: item.educationalObjective || item.objective || item.pearl || "High-yield board concept.",
+            explanation:
+              item.explanation ||
+              item.rationale ||
+              "Review the corresponding UCT clinical guidelines and course notes.",
+            educationalObjective:
+              item.educationalObjective ||
+              item.objective ||
+              item.pearl ||
+              "High-yield board concept.",
             sourceFile: fileName,
           };
         });
-
         return {
           title: cleanTitle,
           system,
@@ -118,7 +129,9 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
   }
 
   // Regex chunker for questions: looks for "Question 1", "1.", "Q1:", or numbered blocks
-  const questionBlocks = textContent.split(/(?=(?:(?:Question|Q)\s*\d+[\.:\s]|\b\d{1,3}[\.\)]\s+[A-Z]))/i);
+  const questionBlocks = textContent.split(
+    /(?=(?:(?:Question|Q)\s*\d+[\.:\s]|\b\d{1,3}[\.\)]\s+[A-Z]))/i
+  );
   const questions: ParsedExamQuestion[] = [];
 
   for (let bIdx = 0; bIdx < questionBlocks.length; bIdx++) {
@@ -127,20 +140,28 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
 
     // Detect Answer key
     const ansMatch =
-      block.match(/(?:Correct Answer|Answer Key|Answer|Key|Correct Option)[:\s*]+([A-E])\b/i) ||
-      block.match(/\b([A-E])\s*(?:is correct|is the correct answer)\b/i);
-
+      block.match(
+        /(?:Correct Answer|Answer Key|Answer|Key|Correct Option)[:\s*]+([A-E])\b/i
+      ) || block.match(/\b([A-E])\s*(?:is correct|is the correct answer)\b/i);
     const correctLetter = ansMatch ? ansMatch[1].toUpperCase() : null;
     const correctIdx = correctLetter ? correctLetter.charCodeAt(0) - 65 : 0;
 
     // Detect Explanation
     const explMatch =
-      block.match(/(?:Explanation|Rationale|Discussion)[:\s*]+([\s\S]*?)(?=(?:Educational Objective|Objective|Key Takeaway|Clinical Pearl|$))/i) ||
-      block.match(/(?:Answer Key|Answer)[\s\S]*?\n\n([\s\S]*?)(?=(?:Educational Objective|$))/i);
-    const explanation = explMatch ? explMatch[1].trim() : "Review the corresponding UCT clinical guidelines and course notes.";
+      block.match(
+        /(?:Explanation|Rationale|Discussion)[:\s*]+([\s\S]*?)(?=(?:Educational Objective|Objective|Key Takeaway|Clinical Pearl|$))/i
+      ) ||
+      block.match(
+        /(?:Answer Key|Answer)[\s\S]*?\n\n([\s\S]*?)(?=(?:Educational Objective|$))/i
+      );
+    const explanation = explMatch
+      ? explMatch[1].trim()
+      : "Review the corresponding UCT clinical guidelines and course notes.";
 
     // Detect Educational Objective
-    const objMatch = block.match(/(?:Educational Objective|Objective|Key Takeaway|Clinical Pearl)[:\s*]+([\s\S]*?)(?=\n\n|$)/i);
+    const objMatch = block.match(
+      /(?:Educational Objective|Objective|Key Takeaway|Clinical Pearl)[:\s*]+([\s\S]*?)(?=\n\n|$)/i
+    );
     const educationalObjective = objMatch
       ? objMatch[1].trim()
       : explanation.length > 20
@@ -157,7 +178,6 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
     const optRegex = /(?:^|\n)\s*([A-E])[).:\s-]+([^\n\r]+)/gi;
     let match: RegExpExecArray | null;
     let firstOptIndex = -1;
-
     while ((match = optRegex.exec(bodyWithoutHeader)) !== null) {
       if (firstOptIndex === -1) firstOptIndex = match.index;
       const optId = match[1].toUpperCase();
@@ -168,11 +188,15 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
     }
 
     // Vignette is everything prior to option A
-    let vignette = firstOptIndex > 0 ? bodyWithoutHeader.slice(0, firstOptIndex).trim() : bodyWithoutHeader.slice(0, 400).trim();
+    let vignette =
+      firstOptIndex > 0
+        ? bodyWithoutHeader.slice(0, firstOptIndex).trim()
+        : bodyWithoutHeader.slice(0, 400).trim();
     vignette = vignette.replace(/(?:Answer|Correct Answer)[\s\S]*$/i, "").trim();
 
     // Sub-question prompt extraction
-    let questionText = "Which of the following is the most appropriate next step in management / diagnosis?";
+    let questionText =
+      "Which of the following is the most appropriate next step in management / diagnosis?";
     const questionMarkMatch = vignette.match(/([^.?!;]+\?)\s*$/);
     if (questionMarkMatch) {
       questionText = questionMarkMatch[1].trim();
@@ -185,7 +209,6 @@ export function parseClaudeMcqBank(rawContent: string, fileName: string): Parsed
         text: opt.text,
         isCorrect: correctLetter ? opt.id === correctLetter : i === 0,
       }));
-
       questions.push({
         id: `q-parsed-${Date.now()}-${bIdx}`,
         system,

@@ -10,9 +10,11 @@ import {
 import {
   ArrowDown,
   ArrowLeftRight,
+  ArrowRight,
   ArrowUp,
   BookmarkPlus,
   BookOpen,
+  Box,
   Brain,
   Check,
   CheckSquare,
@@ -22,6 +24,7 @@ import {
   Clock,
   Cloud,
   Code2,
+  Compass,
   Copy,
   FileCheck2,
   FileText,
@@ -46,7 +49,7 @@ import {
   Square,
   Table2,
   Trash2,
- AlertTriangle,
+  AlertTriangle,
   Info,
   Upload,
   Volume2,
@@ -57,6 +60,7 @@ import type {
   BodySystemId,
   ChatMessage,
   ExamTrack,
+  MeridianUiAction,
   NotebookLayoutMode,
   NotebookSource,
   SourceGuideResult,
@@ -122,6 +126,7 @@ interface NotebookWorkspaceProps {
     source: WeakSpotTopic["source"],
     detail: string
   ) => void;
+  onTriggerAiAction?: (action: MeridianUiAction) => void;
 }
 
 interface SavedStudioEntry {
@@ -184,6 +189,7 @@ interface ThinkingProcessDrawerProps {
 }
 
 const QUICK_CLINICAL_CHIPS = [
+  "Guide My Study Next",
   "Clinical Pearls & High-Yield Traps",
   "SA STG / EML Treatment Regimen",
   "Differential Diagnosis Comparison Table",
@@ -535,6 +541,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onSendMessage,
   onSaveCardsToRecall,
   onLogWeakSpot,
+  onTriggerAiAction,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -2280,7 +2287,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-4">
+          <div className="flex-1 overflow-y-auto p-3 pb-24 lg:pb-4 space-y-4">
             <div className="space-y-2">
               <FileDropzone
                 compact
@@ -2624,7 +2631,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           )}
 
           {/* Chat Stream */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-7 pt-6 pb-6">
+          <div className="flex-1 overflow-y-auto px-3 sm:px-7 pt-4 sm:pt-6 pb-4">
             <div className="max-w-2xl mx-auto">
               {messages.length === 0 ? (
               <div className="pt-6 sm:pt-8 pb-12 space-y-6">
@@ -2850,7 +2857,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     onClick={() =>
                                       handleGenerateMatrixFromMessage(msg.content)
                                     }
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
                                     <BookOpen className="w-3.5 h-3.5" />
                                     Comparison Table
@@ -2860,16 +2867,54 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     onClick={() =>
                                       handleExtractCardsFromMessage(msg.content)
                                     }
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#0B57D0] dark:text-indigo-400 border border-slate-200 dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
                                     <Layers className="w-3.5 h-3.5" />
                                     Save as Flashcards
                                   </button>
                                 </div>
 
+                                {Array.isArray(msg.suggestedActions) &&
+                                  msg.suggestedActions.length > 0 &&
+                                  onTriggerAiAction && (
+                                    <div className="pt-1.5 flex flex-col gap-1.5">
+                                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400">
+                                        <Compass className="w-3.5 h-3.5" />
+                                        <span>Recommended Meridian Launch</span>
+                                      </div>
+                                      <div className="flex flex-wrap gap-2">
+                                        {msg.suggestedActions.map((act) => (
+                                          <button
+                                            key={act.id}
+                                            type="button"
+                                            onClick={() => onTriggerAiAction(act)}
+                                            className="group/act inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[#C7DAFA] dark:border-cyan-500/35 bg-[#EEF4FF]/80 dark:bg-cyan-500/10 hover:bg-[#DCE8FD] dark:hover:bg-cyan-500/20 text-left transition-all cursor-pointer"
+                                          >
+                                            {act.action === "OPEN_ATLAS_STRUCTURE" ? (
+                                              <Box className="w-3.5 h-3.5 text-[#0B57D0] dark:text-cyan-300 shrink-0" />
+                                            ) : (
+                                              <Sparkles className="w-3.5 h-3.5 text-[#0B57D0] dark:text-cyan-300 shrink-0" />
+                                            )}
+                                            <div className="min-w-0">
+                                              <span className="block text-xs font-semibold text-[#041E49] dark:text-cyan-100 leading-tight">
+                                                {act.label}
+                                              </span>
+                                              {act.reason && (
+                                                <span className="block text-[10.5px] text-[#444746] dark:text-slate-300 leading-tight mt-0.5">
+                                                  {act.reason}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <ArrowRight className="w-3.5 h-3.5 text-[#0B57D0] dark:text-cyan-300 shrink-0 group-hover/act:translate-x-0.5 transition-transform" />
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
                                 {isLatestCompletedAssistant && (
-                                  <div className="pt-1.5 flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[11px] text-[#5F6368] dark:text-slate-400 mr-1">
+                                  <div className="pt-1.5 flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pb-0.5">
+                                    <span className="text-[11px] text-[#5F6368] dark:text-slate-400 mr-1 shrink-0">
                                       Next step:
                                     </span>
                                     {FOLLOWUP_SUGGESTIONS.map((sugg) => (
@@ -2901,15 +2946,27 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           </div>
 
           {/* ===================== GEMINI FLOATING ISLAND COMPOSER ===================== */}
-          <div className="shrink-0 px-4 sm:px-6 pb-4 pt-2 border-t border-[#E9EEF6] dark:border-white/5 bg-gradient-to-t from-[#FAFBFD] dark:from-[#0E121B] via-[#FAFBFD] dark:via-[#0E121B] to-transparent">
-            <div className="max-w-2xl mx-auto space-y-2.5">
+          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-4 pt-1.5 sm:pt-2 border-t border-[#E9EEF6] dark:border-white/5 bg-gradient-to-t from-[#FAFBFD] dark:from-[#0E121B] via-[#FAFBFD] dark:via-[#0E121B] to-transparent">
+            <div className="max-w-2xl mx-auto space-y-1.5 sm:space-y-2.5">
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 {QUICK_CLINICAL_CHIPS.map((chip) => (
                   <button
                     key={chip}
                     type="button"
-                    onClick={() => onSendMessage(chip, undefined, "synthesis")}
-                    className="shrink-0 px-3 py-1 rounded-full bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-cyan-500/15 border border-slate-200 dark:border-white/10 hover:border-cyan-500/40 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#0B57D0] dark:hover:text-cyan-300 transition cursor-pointer"
+                    onClick={() =>
+                      chip === "Guide My Study Next"
+                        ? onSendMessage(
+                            "Audit my current due flashcards, weak spots, open case objectives, upcoming exams, and active sources across Meridian Med. Lead me step-by-step to the single highest-yield task right now and include direct launch buttons.",
+                            undefined,
+                            "planner"
+                          )
+                        : onSendMessage(chip, undefined, "synthesis")
+                    }
+                    className={`shrink-0 px-2.5 sm:px-3 py-1 rounded-xl border text-[10.5px] sm:text-[11px] font-medium transition cursor-pointer ${
+                      chip === "Guide My Study Next"
+                        ? "bg-[#EEF4FF] dark:bg-cyan-500/15 border-[#C7DAFA] dark:border-cyan-500/35 text-[#0B57D0] dark:text-cyan-300 font-semibold"
+                        : "bg-white dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-cyan-500/15 border-slate-200 dark:border-white/10 hover:border-cyan-500/40 text-slate-600 dark:text-slate-300 hover:text-[#0B57D0] dark:hover:text-cyan-300"
+                    }`}
                   >
                     {chip}
                   </button>
@@ -2918,7 +2975,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
             <form
                 onSubmit={handleSubmit}
-                className="rounded-3xl bg-white dark:bg-[#141923]/95 backdrop-blur-2xl border border-[#DDE3EA] dark:border-white/15 shadow-lg focus-within:ring-2 focus-within:ring-cyan-500/50 px-4 py-3 transition-all"
+                className="rounded-2xl sm:rounded-3xl bg-white dark:bg-[#141923]/95 backdrop-blur-2xl border border-[#DDE3EA] dark:border-white/15 shadow-lg focus-within:ring-2 focus-within:ring-cyan-500/50 px-3 py-2 sm:px-4 sm:py-3 transition-all"
               >
                 {showChatDropbox && (
                   <div className="mb-3 space-y-2">
@@ -2987,8 +3044,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none leading-relaxed max-h-[140px]"
                 />
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/5 mt-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center justify-between gap-1.5 pt-1.5 sm:pt-2 border-t border-slate-100 dark:border-white/5 mt-1">
+                  <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar">
                     <input
                       ref={chatFileInputRef}
                       type="file"
@@ -2999,7 +3056,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => chatFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-transparent dark:border-white/10 transition whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-[#444746] dark:text-slate-300 border border-transparent dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Paperclip className="w-3.5 h-3.5" />
                       Attach
@@ -3008,7 +3065,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowChatDropbox((v) => !v)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs border transition whitespace-nowrap cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs border transition whitespace-nowrap shrink-0 cursor-pointer ${
                         showChatDropbox
                           ? "bg-cyan-500/15 border-cyan-500/40 text-[#0B57D0] dark:text-cyan-300 font-semibold"
                           : "bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-cyan-500/15 text-[#444746] dark:text-slate-300 border-transparent dark:border-white/10"
@@ -3021,10 +3078,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCloudPicker(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-cyan-500/15 text-[#0B57D0] dark:text-cyan-400 border border-transparent dark:border-white/10 transition whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-cyan-500/15 text-[#0B57D0] dark:text-cyan-400 border border-transparent dark:border-white/10 transition whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Cloud className="w-3.5 h-3.5" />
-                      Cloud Drive
+                      <span className="hidden sm:inline">Cloud Drive</span>
+                      <span className="sm:hidden">Drive</span>
                     </button>
                   </div>
 
@@ -3032,7 +3090,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     type="submit"
                     disabled={(!input.trim() && !attachment) || isStreaming}
                     aria-label="Send message"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                       (!input.trim() && !attachment) || isStreaming
                         ? "bg-[#DDE3EA] dark:bg-white/10 text-[#80868B] dark:text-slate-500"
                         : "bg-gradient-to-r from-cyan-500 to-indigo-500 text-white shadow-md shadow-cyan-500/25 hover:brightness-110 active:scale-95"
@@ -3043,8 +3101,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
               </form>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#5F6368] dark:text-slate-400">
-                <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center justify-between gap-2 px-1 text-[10.5px] sm:text-[11px] text-[#5F6368] dark:text-slate-400 overflow-x-auto no-scrollbar whitespace-nowrap">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   <select
                     aria-label="Tutor Mode"
                     value={mode}
@@ -3178,7 +3236,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto p-4 pb-24 lg:pb-6 space-y-4">
             {/* Featured NotebookLM Audio Overview Card */}
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-500/10 via-cyan-500/10 to-transparent border border-indigo-500/20 dark:border-cyan-500/25 space-y-2.5">
               <div className="flex items-center justify-between gap-2">

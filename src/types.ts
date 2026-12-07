@@ -208,6 +208,25 @@ export interface AttachmentPayload {
   previewUrl?: string;
 }
 
+export interface MeridianUiAction {
+  id: string;
+  action:
+    | "SWITCH_VIEW"
+    | "OPEN_ATLAS_STRUCTURE"
+    | "OPEN_STUDY_LAB"
+    | "ADD_SOURCE"
+    | "ADD_COURSE_UPLOAD"
+    | "ADD_TASK"
+    | "ADD_FLASHCARD_DECK";
+  label: string;
+  reason?: string;
+  view?: WorkspaceView;
+  system?: BodySystemId;
+  structure?: string;
+  tab?: "quiz" | "turbo_pack" | "smart_study" | "teach_back" | "socratic" | "mnemonic" | "focus_stats";
+  executed?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -219,6 +238,7 @@ export interface ChatMessage {
   mode?: TutorMode;
   createdAt: number;
   attachment?: AttachmentPayload;
+  suggestedActions?: MeridianUiAction[];
   isStreaming?: boolean;
   error?: string;
 }
@@ -599,4 +619,21 @@ export interface SmartStudySet {
   items: SmartStudyItem[];
   lastMasteryPct?: number;
 }
+
+export interface CustomUWorldQuestion {
+  id: string;
+  system: string;
+  vignette: string;
+  question: string;
+  options: { id: string; text: string; isCorrect: boolean }[];
+  explanation: string;
+  educationalObjective: string;
+}
+
+export interface CustomUWorldBank {
+  title: string;
+  system: string;
+  questions: CustomUWorldQuestion[];
+}
+
 

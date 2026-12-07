@@ -1,0 +1,43 @@
+{
+  "entities": {
+    "SyncDocument": {
+      "title": "Workspace Sync Entry",
+      "description": "Synchronized user study workspace key or chunked payload slice stored per signed-in user.",
+      "type": "object",
+      "properties": {
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of last local modification."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Originating device identifier."
+        },
+        "version": {
+          "type": "string",
+          "description": "Unique version token matching primary metadata and any chunk slices."
+        },
+        "chunks": {
+          "type": "integer",
+          "description": "Number of external __c{i} chunk documents (0 when stored inline)."
+        },
+        "data": {
+          "type": "string",
+          "description": "JSON-serialized workspace value or chunk substring."
+        }
+      },
+      "required": ["version"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}/sync/{syncDocId}": {
+      "schema": {
+        "$ref": "#/entities/SyncDocument"
+      },
+      "description": "Private per-user synchronized workspace entries and chunk documents."
+    }
+  }
+}

@@ -3,7 +3,10 @@ import { onSnapshot } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import {
   CLOUD_SYNC_AVAILABLE,
+  handleFirestoreError,
   metaRef,
+  OperationType,
+  pullValueFromServer,
   pushValue,
   readChunked,
   signInForSync,
@@ -50,6 +53,24 @@ function writeMeta(m: Record<string, number>) {
   }
 }
 
+function formatSyncError(raw: unknown): string {
+  const msg = raw instanceof Error ? raw.message : String(raw || "Sync failed");
+  if (msg.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(msg);
+      if (parsed && typeof parsed.error === "string") {
+        if (parsed.error.toLowerCase().includes("insufficient permissions")) {
+          return "Permission issue syncing cloud data. Please sign out and sign back in.";
+        }
+        return parsed.error;
+      }
+    } catch {
+      /* fallback to raw message */
+    }
+  }
+  return msg;
+}
+
 export function registerSyncKeys(keys: string[]) {
   const meta = readMeta();
   let changed = false;
@@ -92,6 +113,7 @@ export function useCloudSync(items: SyncItem[]) {
   const errorByKey = useRef<Record<string, string>>({});
   const retryCounts = useRef<Record<string, number>>({});
   const applyingRemoteKeys = useRef<Set<string>>(new Set());
+  const applyingRemoteTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const getJson = useCallback((key: string, value: unknown): string => {
     const cached = cachedJsonRef.current[key];
@@ -126,6 +148,39 @@ export function useCloudSync(items: SyncItem[]) {
     setStatus("synced");
   }, []);
 
+  const scheduleApplyClear = useCallback((key: string) => {
+    clearTimeout(applyingRemoteTimers.current[key]);
+    requestAnimationFrame(() => {
+      applyingRemoteKeys.current.delete(key);
+    });
+    // Fallback timeout ensures flag never lingers if mobile tab is backgrounded (rAF paused)
+    applyingRemoteTimers.current[key] = setTimeout(() => {
+      applyingRemoteKeys.current.delete(key);
+    }, 120);
+  }, []);
+
+  const applyRemoteEntry = useCallback(
+    (key: string, current: SyncItem, localJson: string, localAt: number, remote: { updatedAt: number; data: string }) => {
+      if (localAt <= 1 && hadDataAtBoot[key]) {
+        try {
+          localStorage.setItem(`meridian_backup_${key}`, localJson);
+        } catch {
+          /* ignore quota errors for backup */
+        }
+      }
+      const parsed = JSON.parse(remote.data);
+      lastSyncedJson.current[key] = remote.data;
+      prevJson.current[key] = remote.data;
+      applyingRemoteKeys.current.add(key);
+      const meta = readMeta();
+      meta[key] = remote.updatedAt;
+      writeMeta(meta);
+      current.apply(parsed);
+      scheduleApplyClear(key);
+    },
+    [scheduleApplyClear]
+  );
+
   const doPush = useCallback(
     async (uid: string, key: string) => {
       const item = itemsRef.current.find((i) => i.key === key);
@@ -152,7 +207,7 @@ export function useCloudSync(items: SyncItem[]) {
         setLastSyncedAt(Date.now());
         recomputeStatus();
       } catch (e: any) {
-        const msg = e?.message || "Sync failed";
+        const msg = formatSyncError(e);
         delete lastSyncedJson.current[key];
         inFlightKeys.current.delete(key);
         errorByKey.current[key] = msg;
@@ -181,6 +236,8 @@ export function useCloudSync(items: SyncItem[]) {
       errorByKey.current = {};
       retryCounts.current = {};
       applyingRemoteKeys.current.clear();
+      Object.values(applyingRemoteTimers.current).forEach(clearTimeout);
+      applyingRemoteTimers.current = {};
       prevJson.current = {};
       prevValueRef.current = {};
       cachedJsonRef.current = {};
@@ -239,7 +296,7 @@ export function useCloudSync(items: SyncItem[]) {
           let readErr: string | null = null;
           if (d.chunks) {
             remote = await readChunked(uid, key, d).catch((err: any) => {
-              readErr = err?.message || "Failed to load cloud chunks";
+              readErr = formatSyncError(err);
               return null;
             });
           } else if (typeof d.data === "string") {
@@ -279,27 +336,8 @@ export function useCloudSync(items: SyncItem[]) {
           }
 
           if (remote.updatedAt > localAt) {
-            // Cloud is newer: apply it without triggering a ping-pong push back
             try {
-              if (localAt <= 1 && hadDataAtBoot[key]) {
-                try {
-                  localStorage.setItem(`meridian_backup_${key}`, localJson);
-                } catch {
-                  /* ignore quota errors for backup */
-                }
-              }
-              const parsed = JSON.parse(remote.data);
-              lastSyncedJson.current[key] = remote.data;
-              prevJson.current[key] = remote.data;
-              applyingRemoteKeys.current.add(key);
-              const meta = readMeta();
-              meta[key] = remote.updatedAt;
-              writeMeta(meta);
-              current.apply(parsed);
-              // If apply() didn't change state, ensure flag doesn't linger to swallow a future edit
-              requestAnimationFrame(() => {
-                applyingRemoteKeys.current.delete(key);
-              });
+              applyRemoteEntry(key, current, localJson, localAt, remote);
               delete errorByKey.current[key];
               setLastSyncedAt(Date.now());
               recomputeStatus();
@@ -318,8 +356,12 @@ export function useCloudSync(items: SyncItem[]) {
           }
         },
         (err) => {
-          errorByKey.current[key] = err.message;
-          recomputeStatus();
+          try {
+            handleFirestoreError(err, OperationType.GET, `users/${uid}/sync/${key}`);
+          } catch (wrapped) {
+            errorByKey.current[key] = formatSyncError(wrapped);
+            recomputeStatus();
+          }
         }
       );
     });
@@ -341,10 +383,12 @@ export function useCloudSync(items: SyncItem[]) {
       unsubs.forEach((u) => u());
       Object.values(timers.current).forEach(clearTimeout);
       timers.current = {};
+      Object.values(applyingRemoteTimers.current).forEach(clearTimeout);
+      applyingRemoteTimers.current = {};
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [user, doPush, getJson, recomputeStatus]);
+  }, [user, applyRemoteEntry, doPush, getJson, recomputeStatus]);
 
   // Push local edits (debounced)
   const signature = user ? items.map((i) => i.key).join("|") : "";
@@ -360,6 +404,7 @@ export function useCloudSync(items: SyncItem[]) {
       const json = getJson(it.key, it.value);
       if (isApplyingRemote) {
         applyingRemoteKeys.current.delete(it.key);
+        clearTimeout(applyingRemoteTimers.current[it.key]);
         prevJson.current[it.key] = json;
         lastSyncedJson.current[it.key] = json;
         continue;
@@ -404,6 +449,55 @@ export function useCloudSync(items: SyncItem[]) {
     }
   }, [user, doPush, getJson, recomputeStatus]);
 
+  const forcePushAll = useCallback(() => {
+    if (!user) return;
+    errorByKey.current = {};
+    retryCounts.current = {};
+    Object.values(timers.current).forEach(clearTimeout);
+    timers.current = {};
+    const now = Date.now();
+    const meta = readMeta();
+    for (const it of itemsRef.current) {
+      meta[it.key] = now;
+    }
+    writeMeta(meta);
+    for (const it of itemsRef.current) {
+      void doPush(user.uid, it.key);
+    }
+  }, [user, doPush]);
+
+  const pullLatestFromCloud = useCallback(async () => {
+    const uid = userRef.current?.uid;
+    if (!uid || !navigator.onLine) return;
+    errorByKey.current = {};
+    setStatus("syncing");
+    try {
+      for (const it of itemsRef.current) {
+        const key = it.key;
+        inFlightKeys.current.add(key);
+        try {
+          const remote = await pullValueFromServer(uid, key);
+          if (remote) {
+            remoteChunks.current[key] = remote.chunks;
+            const localJson = getJson(key, it.value);
+            const localAt = readMeta()[key] || 0;
+            if (remote.data !== localJson) {
+              applyRemoteEntry(key, it, localJson, localAt, remote);
+            }
+          }
+          delete errorByKey.current[key];
+        } catch (err) {
+          errorByKey.current[key] = formatSyncError(err);
+        } finally {
+          inFlightKeys.current.delete(key);
+        }
+      }
+      setLastSyncedAt(Date.now());
+    } finally {
+      recomputeStatus();
+    }
+  }, [applyRemoteEntry, getJson, recomputeStatus]);
+
   const signIn = useCallback(async () => {
     try {
       setError("");
@@ -411,7 +505,11 @@ export function useCloudSync(items: SyncItem[]) {
     } catch (e: any) {
       const code = e?.code || "";
       if (code.includes("popup-closed") || code.includes("cancelled")) return;
-      if (code.includes("unauthorized-domain")) {
+      if (code.includes("popup-blocked")) {
+        setError(
+          "Sign-in popup was blocked by this browser. Please allow popups for this site and tap Sync again."
+        );
+      } else if (code.includes("unauthorized-domain")) {
         setError(
           "This website address is not authorised in Firebase yet (Authentication → Settings → Authorized domains)."
         );
@@ -426,5 +524,15 @@ export function useCloudSync(items: SyncItem[]) {
     await signOutOfSync();
   }, []);
 
-  return { user, status, error, lastSyncedAt, signIn, signOut: signOutNow, syncNow };
+  return {
+    user,
+    status,
+    error,
+    lastSyncedAt,
+    signIn,
+    signOut: signOutNow,
+    syncNow,
+    pullLatestFromCloud,
+    forcePushAll,
+  };
 }

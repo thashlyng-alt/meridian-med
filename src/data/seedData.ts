@@ -43,6 +43,13 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
     "ward_log",
     "study_lab",
     "offline_backup",
+    "ecg_lab",
+    "pharmacology",
+    "radiology",
+    "calculators",
+    "amboss_qbank",
+    "differential_matrix",
+    "uworld_exam",
   ],
 
   defaultView: "notebook",
@@ -1024,11 +1031,11 @@ export const STARTER_PROMPTS = [
   },
   {
     id: "nb-plan",
-    title: "Build a teaching & exam prep plan",
-    subtitle: "Maximize efficiency across my active notes",
+    title: "Guide my next study move across Meridian",
+    subtitle: "Audits due cards, weak spots & exams, then routes me",
     mode: "planner" as TutorMode,
     prompt:
-      "Formulate a focused, high-efficiency teaching and exam-prep study plan from my active slides and objectives so I master the highest-yield concepts without burning out.",
+      "Review my current due flashcards, weak spots, open case objectives, upcoming exams, and active sources across Meridian Med. Tell me the single highest-yield sequence to tackle right now and give me direct launch buttons to jump straight to the right tools or 3D anatomy structures.",
   },
 ];
 

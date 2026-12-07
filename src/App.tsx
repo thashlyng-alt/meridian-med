@@ -58,6 +58,10 @@ import type {
   AskLaterItem,
   TeachBackResult,
   SavedMnemonicSet,
+  SmartStudySet,
+  TurboStudyPack,
+  CustomUWorldBank,
+  MeridianUiAction,
 } from "./types";
 import { StudyLabView, type StudyLabTab } from "./components/StudyLabView";
 import { OfflineHubView } from "./components/OfflineHubView";
@@ -133,6 +137,9 @@ const STORAGE_KEYS = {
   askLaterQueue: "meridian_ask_later_queue_v1",
   teachBackHistory: "meridian_teach_back_history_v1",
   savedMnemonics: "meridian_saved_mnemonics_v1",
+  turboPacks: "meridian_turbo_packs_v1",
+  smartStudySets: "meridian_smart_study_sets_v1",
+  customUWorldBanks: "meridian_custom_uworld_bank_v1",
   disclaimerAccepted: "meridian_disclaimer_accepted_v1",
 };
 
@@ -158,6 +165,9 @@ registerSyncKeys([
   STORAGE_KEYS.askLaterQueue,
   STORAGE_KEYS.teachBackHistory,
   STORAGE_KEYS.savedMnemonics,
+  STORAGE_KEYS.turboPacks,
+  STORAGE_KEYS.smartStudySets,
+  STORAGE_KEYS.customUWorldBanks,
 ]);
 
 
@@ -208,8 +218,12 @@ function stripHeavyAttachments(list: StudySession[]): StudySession[] {
 
 const REMOVED_VIEWS = new Set(["microscope", "media_organizer", "offline_hub"]);
 
-const V6_NEW_VIEWS: WorkspaceView[] = [
+const V7_NEW_VIEWS: WorkspaceView[] = [
   "resources_vault",
+  "anatomy",
+  "planner",
+  "recall",
+  "arcade",
   "audio_briefing",
   "osce_sim",
   "diagnostics_lab",
@@ -232,12 +246,12 @@ function mergeMissingViewsOnce(
 ): WorkspaceView[] {
   const flagKey =
     scope === "local"
-      ? "meridian_med_v6_local_migrated"
-      : "meridian_med_v6_cloud_migrated";
+      ? "meridian_med_v7_local_migrated"
+      : "meridian_med_v7_cloud_migrated";
   const next = views.filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string));
   try {
     if (!localStorage.getItem(flagKey)) {
-      V6_NEW_VIEWS.forEach((vid) => {
+      V7_NEW_VIEWS.forEach((vid) => {
         if (!next.includes(vid)) {
           if (vid === "resources_vault") {
             const coursesIdx = next.indexOf("courses");
@@ -270,21 +284,62 @@ function createEmptySession(
   };
 }
 
+const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
+  notebook: "Study Buddy & Studio",
+  anatomy: "3D Anatomy Atlas",
+  cases: "PBL Clinical Cases",
+  courses: "Courses Hub",
+  resources_vault: "Resources Vault",
+  recall: "Spaced Repetition Recall",
+  study_lab: "Study Lab",
+  uworld_exam: "UWorld Timed Exam",
+  amboss_qbank: "AMBOSS Qbank",
+  osce_sim: "OSCE Simulator",
+  diagnostics_lab: "Diagnostics Lab",
+  ecg_lab: "12-Lead ECG Lab",
+  pharmacology: "Pharmacology Matrix",
+  radiology: "Radiology Viewer",
+  calculators: "Clinical Calculators",
+  differential_matrix: "Differential Matrix",
+  planner: "Study Planner",
+  arcade: "Med Arcade",
+  audio_briefing: "Audio Briefings",
+  ward_log: "Ward Logbook",
+  offline_backup: "Offline & Sync Hub",
+};
+
 function processMeridianAction(
   text: string,
   handlers: {
     addSource: (s: Omit<NotebookSource, "id" | "addedAt">) => void;
     addUpload: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
     addTask: (t: Omit<StudyTask, "id" | "completed">) => void;
+    addFlashcardDeck?: (
+      title: string,
+      specialty: string,
+      cards: Array<{
+        front: string;
+        back: string;
+        clinicalPearl: string;
+        highYieldTag: string;
+      }>
+    ) => void;
     switchView: (v: WorkspaceView) => void;
+    openAtlasStructure?: (system: BodySystemId, structure?: string) => void;
+    openStudyLab?: (tab: MeridianUiAction["tab"]) => void;
   }
-): string {
+): { cleanText: string; actions: MeridianUiAction[] } {
   const regex = /\[MERIDIAN_ACTION:\s*(\{[\s\S]*?\})\s*\]/g;
   let cleanText = text;
+  const actions: MeridianUiAction[] = [];
   let match;
+  let seq = 0;
+
   while ((match = regex.exec(text)) !== null) {
+    seq += 1;
     try {
       const payload = JSON.parse(match[1]);
+      const id = `act-${Date.now()}-${seq}`;
       if (payload.action === "ADD_SOURCE" && payload.title && payload.content) {
         handlers.addSource({
           title: payload.title,
@@ -292,6 +347,14 @@ function processMeridianAction(
           kind: payload.kind || "lecture_notes",
           systemTag: "all",
           selected: true,
+        });
+        actions.push({
+          id,
+          action: "SWITCH_VIEW",
+          view: "notebook",
+          label: `Saved Note: ${String(payload.title).slice(0, 32)}`,
+          reason: "Added to active Notebook Sources",
+          executed: true,
         });
       } else if (
         payload.action === "ADD_COURSE_UPLOAD" &&
@@ -304,6 +367,14 @@ function processMeridianAction(
           courseId: payload.courseId || "badr_core",
           kind: "lecture_notes",
         });
+        actions.push({
+          id,
+          action: "SWITCH_VIEW",
+          view: "courses",
+          label: `Saved to Courses: ${String(payload.title).slice(0, 28)}`,
+          reason: "Added to Courses Hub — click to open",
+          executed: true,
+        });
       } else if (payload.action === "ADD_TASK" && payload.title) {
         handlers.addTask({
           title: payload.title,
@@ -312,15 +383,84 @@ function processMeridianAction(
           suggestedTime: "14:00",
           durationMinutes: payload.durationMinutes || 45,
         });
+        actions.push({
+          id,
+          action: "SWITCH_VIEW",
+          view: "planner",
+          label: `Scheduled: ${String(payload.title).slice(0, 30)}`,
+          reason: "Added to Study Planner — click to open",
+          executed: true,
+        });
+      } else if (
+        payload.action === "ADD_FLASHCARD_DECK" &&
+        payload.title &&
+        Array.isArray(payload.cards) &&
+        payload.cards.length > 0 &&
+        handlers.addFlashcardDeck
+      ) {
+        handlers.addFlashcardDeck(
+          String(payload.title),
+          String(payload.specialty || "Clinical Medicine"),
+          payload.cards.map((c: any) => ({
+            front: String(c?.front || "Clinical Question"),
+            back: String(c?.back || "See notes"),
+            clinicalPearl: String(c?.clinicalPearl || ""),
+            highYieldTag: String(c?.highYieldTag || payload.specialty || "High Yield"),
+          }))
+        );
+        actions.push({
+          id,
+          action: "SWITCH_VIEW",
+          view: "recall",
+          label: `Review New Deck: ${String(payload.title).slice(0, 28)}`,
+          reason: `${payload.cards.length} flashcards saved to Recall`,
+          executed: true,
+        });
+      } else if (payload.action === "OPEN_ATLAS_STRUCTURE") {
+        const sys = (payload.system || "all") as BodySystemId;
+        const struct = payload.structure ? String(payload.structure) : undefined;
+        if (payload.autoOpen === true && handlers.openAtlasStructure) {
+          handlers.openAtlasStructure(sys, struct);
+        }
+        actions.push({
+          id,
+          action: "OPEN_ATLAS_STRUCTURE",
+          system: sys,
+          structure: struct,
+          label: payload.label || (struct ? `Inspect ${struct} in 3D` : `Open ${sys} 3D Atlas`),
+          reason: payload.reason || "Jump straight to 3D dissection view",
+        });
+      } else if (payload.action === "OPEN_STUDY_LAB") {
+        const tab = (payload.tab || "quiz") as MeridianUiAction["tab"];
+        if (payload.autoOpen === true && handlers.openStudyLab) {
+          handlers.openStudyLab(tab);
+        }
+        actions.push({
+          id,
+          action: "OPEN_STUDY_LAB",
+          tab,
+          label: payload.label || `Open Study Lab (${String(tab).replace("_", " ")})`,
+          reason: payload.reason || "Launch interactive active recall exercise",
+        });
       } else if (payload.action === "SWITCH_VIEW" && payload.view) {
-        handlers.switchView(payload.view);
+        const targetView = payload.view as WorkspaceView;
+        if (payload.autoOpen === true) {
+          handlers.switchView(targetView);
+        }
+        actions.push({
+          id,
+          action: "SWITCH_VIEW",
+          view: targetView,
+          label: payload.label || `Open ${VIEW_FRIENDLY_LABELS[targetView] || targetView}`,
+          reason: payload.reason,
+        });
       }
     } catch {
       // ignore JSON parse errors
     }
     cleanText = cleanText.replace(match[0], "");
   }
-  return cleanText.trim();
+  return { cleanText: cleanText.trim(), actions };
 }
 
 export default function App() {
@@ -465,6 +605,15 @@ export default function App() {
   const [savedMnemonics, setSavedMnemonics] = useState<SavedMnemonicSet[]>(() =>
     loadFromStorage(STORAGE_KEYS.savedMnemonics, [])
   );
+  const [turboPacks, setTurboPacks] = useState<TurboStudyPack[]>(() =>
+    loadFromStorage(STORAGE_KEYS.turboPacks, [])
+  );
+  const [smartStudySets, setSmartStudySets] = useState<SmartStudySet[]>(() =>
+    loadFromStorage(STORAGE_KEYS.smartStudySets, [])
+  );
+  const [customUWorldBanks, setCustomUWorldBanks] = useState<CustomUWorldBank[]>(() =>
+    loadFromStorage(STORAGE_KEYS.customUWorldBanks, [])
+  );
   const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(() =>
     !loadFromStorage<boolean>(STORAGE_KEYS.disclaimerAccepted, false)
   );
@@ -548,6 +697,63 @@ export default function App() {
             setSavedMnemonics((prev) => [setItem, ...prev].slice(0, 40));
             processed = true;
           }
+        } else if (item.type === "turbo_pack") {
+          const resp = await fetch("/api/ai/turbo-pack", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          const data = await resp.json();
+          if (resp.ok && data) {
+            const now = Date.now();
+            const pack: TurboStudyPack = {
+              id: `turbo-q-${now}`,
+              title: data.title || item.payload?.topic || "Turbo Study Pack",
+              topic: data.topic || item.payload?.topic || "Clinical Medicine",
+              track: item.payload?.track || "uct_clinical",
+              createdAt: now,
+              executiveSummary: data.executiveSummary || "",
+              cheatSheet: Array.isArray(data.cheatSheet) ? data.cheatSheet : [],
+              clozeCards: (Array.isArray(data.clozeCards) ? data.clozeCards : []).map((c: any, idx: number) => ({
+                id: `tc-q-${now}-${idx}`,
+                promptWithBlank: c.promptWithBlank || "",
+                answer: c.answer || "",
+                hint: c.hint || "",
+                clinicalPearl: c.clinicalPearl || "",
+              })),
+              questions: (Array.isArray(data.questions) ? data.questions : []).map((q: any, idx: number) => ({
+                ...q,
+                id: `tq-q-${now}-${idx}`,
+              })),
+              flashcards: Array.isArray(data.flashcards) ? data.flashcards : [],
+              podcastScript: Array.isArray(data.podcastScript) ? data.podcastScript : [],
+            };
+            setTurboPacks((prev) => [pack, ...prev]);
+            processed = true;
+          }
+        } else if (item.type === "smart_study") {
+          const resp = await fetch("/api/ai/smart-study", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          const data = await resp.json();
+          if (resp.ok && Array.isArray(data.items)) {
+            const now = Date.now();
+            const setItem: SmartStudySet = {
+              id: `smart-q-${now}`,
+              title: data.title || `${item.payload?.topic || "Clinical"} Smart Study`,
+              topic: data.topic || item.payload?.topic || "Clinical Medicine",
+              track: item.payload?.track || "uct_clinical",
+              createdAt: now,
+              items: data.items.map((it: any, idx: number) => ({
+                ...it,
+                id: `ss-q-${now}-${idx}`,
+              })),
+            };
+            setSmartStudySets((prev) => [setItem, ...prev]);
+            processed = true;
+          }
         }
         if (processed) {
           setAskLaterQueue((prev) => prev.filter((i) => i.id !== item.id));
@@ -603,6 +809,18 @@ export default function App() {
   useEffect(() => {
     saveToStorage(STORAGE_KEYS.savedMnemonics, savedMnemonics);
   }, [savedMnemonics]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.turboPacks, turboPacks);
+  }, [turboPacks]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.smartStudySets, smartStudySets);
+  }, [smartStudySets]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.customUWorldBanks, customUWorldBanks);
+  }, [customUWorldBanks]);
 
 
   useEffect(() => {
@@ -800,6 +1018,21 @@ export default function App() {
       value: savedMnemonics,
       apply: (v) => Array.isArray(v) && setSavedMnemonics(v),
     },
+    {
+      key: STORAGE_KEYS.turboPacks,
+      value: turboPacks,
+      apply: (v) => Array.isArray(v) && setTurboPacks(v),
+    },
+    {
+      key: STORAGE_KEYS.smartStudySets,
+      value: smartStudySets,
+      apply: (v) => Array.isArray(v) && setSmartStudySets(v),
+    },
+    {
+      key: STORAGE_KEYS.customUWorldBanks,
+      value: customUWorldBanks,
+      apply: (v) => Array.isArray(v) && setCustomUWorldBanks(v),
+    },
   ]);
 
 
@@ -947,6 +1180,20 @@ export default function App() {
           .filter((s) => s.selected)
           .map((s) => ({ title: s.title, kind: s.kind, content: s.content }));
 
+        const nowMs = Date.now();
+        const dueDecks = decks
+          .map((d) => ({
+            title: d.title,
+            dueCount: d.cards.filter((c) => c.nextReviewAt <= nowMs).length,
+          }))
+          .filter((d) => d.dueCount > 0)
+          .sort((a, b) => b.dueCount - a.dueCount)
+          .slice(0, 4);
+        const topOpenCases = cases
+          .filter((c) => c.learningObjectives.some((o) => !o.mastered))
+          .slice(0, 4)
+          .map((c) => c.title);
+
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -972,6 +1219,19 @@ export default function App() {
               .filter((w) => !w.resolved)
               .sort((a, b) => b.missCount - a.missCount)
               .slice(0, 6),
+            appContext: {
+              activeView,
+              dueCardCount,
+              dueDecks,
+              pendingTaskCount,
+              openCaseObjectiveCount,
+              topOpenCases,
+              upcomingExams: exams.slice(0, 4).map((e) => ({ name: e.name, date: e.date })),
+              vaultCount: resourceVault.length,
+              quizzesCount: quizzes.length,
+              customBankCount: customUWorldBanks.length,
+              streakDays: studyStats.currentStreakDays,
+            },
           }),
         });
 
@@ -1043,7 +1303,7 @@ export default function App() {
 
         const finalParsed = parseReasoningAndAnswer(accumulatedRaw);
         const rawContent = finalParsed.answer || accumulatedRaw;
-        const cleanContent = processMeridianAction(rawContent, {
+        const { cleanText: cleanContent, actions: parsedActions } = processMeridianAction(rawContent, {
           addSource: handleAddSource,
           addUpload: (u) =>
             setCourseUploads((prev) => [
@@ -1055,7 +1315,38 @@ export default function App() {
               ...p,
               { ...t, id: `task-${Date.now()}`, completed: false },
             ]),
+          addFlashcardDeck: (title, specialty, cards) => {
+            const now = Date.now();
+            setDecks((prev) => [
+              {
+                id: `deck-${now}`,
+                title,
+                specialty,
+                createdAt: now,
+                cards: cards.map((c, idx) => ({
+                  id: `card-${now}-${idx}`,
+                  ...c,
+                  intervalDays: 1,
+                  easeFactor: 2.5,
+                  reviews: 0,
+                  nextReviewAt: now,
+                })),
+              },
+              ...prev,
+            ]);
+          },
           switchView: (v) => setActiveView(v),
+          openAtlasStructure: (sys, struct) => {
+            setAtlasSystem(sys || "all");
+            if (struct) {
+              setAtlasStructureJump({ structureId: struct, timestamp: Date.now() });
+            }
+            setActiveView("anatomy");
+          },
+          openStudyLab: (tab) => {
+            if (tab) setStudyLabInitialTab(tab);
+            setActiveView("study_lab");
+          },
         });
         const finalDuration =
           capturedThinkingDurationMs ?? Math.max(300, Date.now() - thinkingStartedAt);
@@ -1070,6 +1361,7 @@ export default function App() {
                           ...m,
                           reasoning: finalParsed.reasoning,
                           content: cleanContent,
+                          suggestedActions: parsedActions.length > 0 ? parsedActions : undefined,
                           isReasoningComplete: true,
                           thinkingDurationMs: finalDuration,
                           isStreaming: false,
@@ -1109,8 +1401,43 @@ export default function App() {
         setIsStreaming(false);
       }
     },
-    [activeSession, mode, track, thinkingDepth, sources, systemFocus, profile, weakSpots]
+    [
+      activeSession,
+      mode,
+      track,
+      thinkingDepth,
+      sources,
+      systemFocus,
+      profile,
+      weakSpots,
+      activeView,
+      dueCardCount,
+      decks,
+      pendingTaskCount,
+      openCaseObjectiveCount,
+      cases,
+      exams,
+      resourceVault.length,
+      quizzes.length,
+      customUWorldBanks.length,
+      studyStats.currentStreakDays,
+    ]
   );
+
+  const handleTriggerAiAction = useCallback((act: MeridianUiAction) => {
+    if (act.action === "OPEN_ATLAS_STRUCTURE") {
+      setAtlasSystem(act.system || "all");
+      if (act.structure) {
+        setAtlasStructureJump({ structureId: act.structure, timestamp: Date.now() });
+      }
+      setActiveView("anatomy");
+    } else if (act.action === "OPEN_STUDY_LAB") {
+      if (act.tab) setStudyLabInitialTab(act.tab);
+      setActiveView("study_lab");
+    } else if (act.view) {
+      setActiveView(act.view);
+    }
+  }, []);
 
   const handleToggleSource = (id: string) => {
     setSources((prev) =>
@@ -1424,6 +1751,9 @@ export default function App() {
       askLaterQueue,
       teachBackHistory,
       savedMnemonics,
+      turboPacks,
+      smartStudySets,
+      customUWorldBanks,
       sessions: sessions.slice(0, 15),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -1475,6 +1805,9 @@ export default function App() {
     if (Array.isArray(parsed.askLaterQueue)) setAskLaterQueue(parsed.askLaterQueue);
     if (Array.isArray(parsed.teachBackHistory)) setTeachBackHistory(parsed.teachBackHistory);
     if (Array.isArray(parsed.savedMnemonics)) setSavedMnemonics(parsed.savedMnemonics);
+    if (Array.isArray(parsed.turboPacks)) setTurboPacks(parsed.turboPacks);
+    if (Array.isArray(parsed.smartStudySets)) setSmartStudySets(parsed.smartStudySets);
+    if (Array.isArray(parsed.customUWorldBanks)) setCustomUWorldBanks(parsed.customUWorldBanks);
     if (Array.isArray(parsed.sessions) && parsed.sessions.length > 0) {
       setSessions(parsed.sessions);
       setActiveSessionId(parsed.sessions[0].id);
@@ -1796,7 +2129,7 @@ export default function App() {
   );
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F7F9FC] dark:bg-[#131518] text-[#1F242B] dark:text-[#E5E7EB] print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-black">
+    <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F7F9FC] dark:bg-[#131518] text-[#1F242B] dark:text-[#E5E7EB] print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-black">
       {sidebarOpen && (
         <aside className="hidden md:block w-[260px] shrink-0 h-full border-r border-[#E4E9F1] dark:border-[#26292E] print:hidden">
           {sidebarContent}
@@ -1824,19 +2157,19 @@ export default function App() {
 
       <div className="flex-1 flex flex-col min-w-0 h-full print:h-auto print:overflow-visible print:block">
         {/* Clean Meridian Med Top Bar */}
-        <header className="h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-4 border-b border-[#E6EBF3] dark:border-[#24272C] bg-[#F7F9FC]/90 dark:bg-[#131518]/90 backdrop-blur-md transition-colors print:hidden">
-          <div className="flex items-center gap-3 shrink-0">
+        <header className="h-14 shrink-0 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 border-b border-[#E6EBF3] dark:border-[#24272C] bg-[#F7F9FC]/90 dark:bg-[#131518]/90 backdrop-blur-md transition-colors print:hidden">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
             <button
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="md:hidden p-2 -ml-2 rounded-lg text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+              className="md:hidden p-1.5 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
               onClick={() => setSidebarOpen((o) => !o)}
               aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="hidden md:flex p-2 -ml-2 rounded-lg text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+              className="hidden md:flex p-2 -ml-1 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] shrink-0"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -1845,36 +2178,38 @@ export default function App() {
               )}
             </button>
 
-            <span className="inline-flex items-center gap-2 font-display text-lg font-semibold tracking-tight whitespace-nowrap shrink-0">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 font-display text-[15px] sm:text-lg font-semibold tracking-tight whitespace-nowrap min-w-0">
               <img
                 src="/icon.svg"
                 alt="Meridian Med"
-                className="w-7 h-7 rounded-lg shrink-0"
+                className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0"
               />
-              <span>Meridian Med</span>
+              <span className="truncate">Meridian Med</span>
             </span>
           </div>
-<nav className="hidden sm:flex items-center gap-3 text-xs sm:text-sm font-medium text-[#5F6368] dark:text-[#9AA0A6] min-w-0 overflow-x-auto no-scrollbar px-2">
-  {navItems.map((item) => (
-    <button
-      key={item.id}
-      onClick={() => setActiveView(item.id)}
-      className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-        activeView === item.id
-          ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#1F1F1F] dark:text-[#E3E3E3] font-semibold"
-          : "border-transparent hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
-      }`}
-    >
-      {item.shortLabel}
-    </button>
-  ))}
-</nav>
-          <div className="flex items-center gap-2 shrink-0">
+
+          <nav className="hidden lg:flex items-center gap-4 text-sm font-medium text-[#5F6368] dark:text-[#9AA0A6] min-w-0 overflow-x-auto">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setActiveView(item.id)}
+                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeView === item.id
+                    ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                    : "border-transparent hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                }`}
+              >
+                {item.shortLabel}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               title="Command Palette (Ctrl/Cmd + K)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#2E323B] bg-white/80 dark:bg-[#1E2025]/80 hover:bg-[#EEF3FA] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#2E323B] bg-white/80 dark:bg-[#1E2025]/80 hover:bg-[#EEF3FA] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
               <span className="hidden xl:inline">Jump</span>
@@ -1891,12 +2226,14 @@ export default function App() {
               onSignIn={sync.signIn}
               onSignOut={sync.signOut}
               onRetrySync={sync.syncNow}
+              onPullFromCloud={sync.pullLatestFromCloud}
+              onPushToCloud={sync.forcePushAll}
             />
 
             <button
               onClick={() => setDarkMode((d) => !d)}
               aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-              className="p-2 rounded-lg text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition-colors"
+              className="p-1.5 sm:p-2 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition-colors shrink-0 cursor-pointer"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4" />
@@ -1908,10 +2245,10 @@ export default function App() {
             <button
               onClick={() => setShowProfileModal(true)}
               title="Workspace settings & profile"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#E4EBF5] dark:hover:bg-[#333537] text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#E4EBF5] dark:hover:bg-[#333537] text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
-              <span className="hidden sm:inline">{studentDisplay}</span>
+              <span className="hidden md:inline max-w-[140px] truncate">{studentDisplay}</span>
             </button>
 
             <PWAInstallButton />
@@ -1951,6 +2288,7 @@ export default function App() {
                 setActiveView("anatomy");
               }}
               onLogWeakSpot={handleLogWeakSpot}
+              onTriggerAiAction={handleTriggerAiAction}
             />
           )}
 
@@ -2079,6 +2417,11 @@ export default function App() {
               track={track}
               weakSpots={weakSpots}
               onAddDeck={(deck) => setDecks((p) => [deck, ...p])}
+              onAddCardToDeck={(deckId, card) =>
+                setDecks((p) =>
+                  p.map((d) => (d.id === deckId ? { ...d, cards: [card, ...d.cards] } : d))
+                )
+              }
               onDeleteDeck={(id) =>
                 setDecks((p) => p.filter((d) => d.id !== id))
               }
@@ -2187,6 +2530,21 @@ export default function App() {
               onDeleteMnemonicSet={(id) =>
                 setSavedMnemonics((prev) => prev.filter((m) => m.id !== id))
               }
+              turboPacks={turboPacks}
+              onSaveTurboPack={(pack) =>
+                setTurboPacks((prev) => [pack, ...prev.filter((p) => p.id !== pack.id)])
+              }
+              onDeleteTurboPack={(id) =>
+                setTurboPacks((prev) => prev.filter((p) => p.id !== id))
+              }
+              smartStudySets={smartStudySets}
+              onSaveSmartStudySet={(setItem) =>
+                setSmartStudySets((prev) => [setItem, ...prev.filter((s) => s.id !== setItem.id)])
+              }
+              onDeleteSmartStudySet={(id) =>
+                setSmartStudySets((prev) => prev.filter((s) => s.id !== id))
+              }
+              decks={decks}
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
@@ -2207,6 +2565,18 @@ export default function App() {
                 setAskLaterQueue((prev) => prev.filter((item) => item.id !== id))
               }
               onProcessQueue={handleProcessAskLaterQueue}
+              onQueueAskLater={(item) =>
+                setAskLaterQueue((prev) => [
+                  ...prev,
+                  {
+                    ...item,
+                    id: `ask-${Date.now()}`,
+                    queuedAt: Date.now(),
+                    status: "pending",
+                  },
+                ])
+              }
+              onAddOfflineSource={handleAddSource}
               onExportWorkspace={handleExportWorkspace}
               onImportWorkspace={handleImportWorkspace}
               flashcardsCount={decks.reduce((acc, d) => acc + d.cards.length, 0)}
@@ -2214,24 +2584,35 @@ export default function App() {
               sourcesCount={sources.length}
               teachBackCount={teachBackHistory.length}
               mnemonicsCount={savedMnemonics.length}
+              turboPacksCount={turboPacks.length}
+              smartSetsCount={smartStudySets.length}
               syncStatus={sync.status}
               lastSyncedAt={sync.lastSyncedAt}
             />
           )}
 
-          {activeView === "ecg_lab" && <ECGAnalyzerView />}
-
-          {activeView === "pharmacology" && <PharmacologyMatrix />}
-
-          {activeView === "radiology" && <RadiologyViewer />}
-
-          {activeView === "calculators" && <MedicalCalculatorsView />}
-
-          {activeView === "amboss_qbank" && <AmbossQbankView />}
-
-          {activeView === "differential_matrix" && <DifferentialMatrixView />}
-
-          {activeView === "uworld_exam" && <UWorldExamBuilderView />}
+          {(activeView === "ecg_lab" ||
+            activeView === "pharmacology" ||
+            activeView === "radiology" ||
+            activeView === "calculators" ||
+            activeView === "amboss_qbank" ||
+            activeView === "differential_matrix" ||
+            activeView === "uworld_exam") && (
+            <div className="flex-1 h-full w-full min-h-0 overflow-y-auto overscroll-y-contain pb-24 sm:pb-8">
+              {activeView === "ecg_lab" && <ECGAnalyzerView />}
+              {activeView === "pharmacology" && <PharmacologyMatrix />}
+              {activeView === "radiology" && <RadiologyViewer />}
+              {activeView === "calculators" && <MedicalCalculatorsView />}
+              {activeView === "amboss_qbank" && <AmbossQbankView />}
+              {activeView === "differential_matrix" && <DifferentialMatrixView />}
+              {activeView === "uworld_exam" && (
+                <UWorldExamBuilderView
+                  customBanks={customUWorldBanks}
+                  onSaveCustomBanks={setCustomUWorldBanks}
+                />
+              )}
+            </div>
+          )}
         </main>
       </div>
 

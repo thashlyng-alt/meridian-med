@@ -2,22 +2,32 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
   Check,
+  CheckCircle2,
   Eye,
   Flame,
+  HelpCircle,
   Loader2,
   MessageSquarePlus,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
+  WifiOff,
+  XCircle,
 } from "lucide-react";
 import type {
   ExamTrack,
   Flashcard,
   FlashcardDeck,
+  SavedQuiz,
   WeakSpotTopic,
 } from "../types";
 import { FileDropzone } from "./FileDropzone";
 import { extractAnyFile } from "../utils/fileVault";
+import {
+  buildOfflineDeckFromNotes,
+  buildOfflineQuizFromNotesOrDecks,
+} from "../utils/offlineStudyEngine";
 
 
 interface ActiveRecallStudioProps {
@@ -25,6 +35,7 @@ interface ActiveRecallStudioProps {
   track: ExamTrack;
   weakSpots?: WeakSpotTopic[];
   onAddDeck: (deck: FlashcardDeck) => void;
+  onAddCardToDeck?: (deckId: string, card: Flashcard) => void;
   onDeleteDeck: (id: string) => void;
   onRateCard: (
     deckId: string,
@@ -40,6 +51,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   track,
   weakSpots = [],
   onAddDeck,
+  onAddCardToDeck,
   onDeleteDeck,
   onRateCard,
   onAskTutorAboutCard,
@@ -55,9 +67,21 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   // Generator state
   const [showGenerator, setShowGenerator] = useState(false);
   const [topicInput, setTopicInput] = useState("");
+  const [deckTitleInput, setDeckTitleInput] = useState("");
   const [cardCount, setCardCount] = useState(6);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+
+  // Offline manual + Add Card form state
+  const [showAddCardForm, setShowAddCardForm] = useState(false);
+  const [newCardFront, setNewCardFront] = useState("");
+  const [newCardBack, setNewCardBack] = useState("");
+  const [newCardPearl, setNewCardPearl] = useState("");
+
+  // Offline Deck Quiz runner state
+  const [offlineQuiz, setOfflineQuiz] = useState<SavedQuiz | null>(null);
+  const [offlineQuizIdx, setOfflineQuizIdx] = useState(0);
+  const [offlineQuizAnswers, setOfflineQuizAnswers] = useState<Record<string, number>>({});
 
   const now = Date.now();
 
@@ -179,6 +203,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
       setCurrentIndex(0);
       setRevealed(false);
       setTopicInput("");
+      setDeckTitleInput("");
       setShowGenerator(false);
     } catch (err) {
       setGenError(
@@ -187,6 +212,96 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     } finally {
       setGenerating(false);
     }
+  };
+
+  const handleBuildOfflineDeck = () => {
+    if (!topicInput.trim()) return;
+    setGenError(null);
+    const title =
+      deckTitleInput.trim() ||
+      topicInput.trim().split("\n")[0].slice(0, 48) ||
+      "Offline Recall Deck";
+    const built = buildOfflineDeckFromNotes({
+      rawText: topicInput.trim(),
+      deckTitle: title,
+      specialty: "Offline Study Notes",
+      maxCards: Math.max(cardCount, 12),
+    });
+
+    if (built.cards.length === 0) {
+      // Create at least a single front/back summary card from the pasted note
+      const ts = Date.now();
+      built.cards.push({
+        id: `card-off-${ts}-0`,
+        front: title,
+        back: topicInput.trim(),
+        clinicalPearl: "Offline card created directly from your local study note.",
+        highYieldTag: "Offline Note",
+        intervalDays: 1,
+        easeFactor: 2.5,
+        reviews: 0,
+        nextReviewAt: ts,
+      });
+    }
+
+    onAddDeck(built);
+    setSelectedDeckId(built.id);
+    setCurrentIndex(0);
+    setRevealed(false);
+    setOfflineQuiz(null);
+    setTopicInput("");
+    setDeckTitleInput("");
+    setShowGenerator(false);
+  };
+
+  const handleCreateManualCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCardFront.trim() || !newCardBack.trim()) return;
+    const ts = Date.now();
+    const card: Flashcard = {
+      id: `card-manual-${ts}`,
+      front: newCardFront.trim(),
+      back: newCardBack.trim(),
+      clinicalPearl: newCardPearl.trim() || "Added locally (synced across devices)",
+      highYieldTag: activeDeck?.specialty || "Custom Card",
+      intervalDays: 1,
+      easeFactor: 2.5,
+      reviews: 0,
+      nextReviewAt: ts,
+    };
+
+    if (activeDeck && onAddCardToDeck) {
+      onAddCardToDeck(activeDeck.id, card);
+    } else {
+      const manualDeck: FlashcardDeck = {
+        id: `deck-manual-${ts}`,
+        title: "My Offline Flashcards",
+        specialty: "Custom Study",
+        createdAt: ts,
+        cards: [card],
+      };
+      onAddDeck(manualDeck);
+      setSelectedDeckId(manualDeck.id);
+    }
+    setNewCardFront("");
+    setNewCardBack("");
+    setNewCardPearl("");
+    setShowAddCardForm(false);
+  };
+
+  const handleStartOfflineDeckQuiz = () => {
+    const targetDeckId = activeDeck?.id;
+    const quiz = buildOfflineQuizFromNotesOrDecks({
+      topic: activeDeck?.title || "Active Recall Offline Drill",
+      decks: activeDeck ? [activeDeck] : decks,
+      deckId: targetDeckId,
+      count: Math.min(10, Math.max(3, activeItems.length || 5)),
+      track,
+    });
+    if (quiz.questions.length === 0) return;
+    setOfflineQuiz(quiz);
+    setOfflineQuizIdx(0);
+    setOfflineQuizAnswers({});
   };
 
   const activeWeakSpots = useMemo(
@@ -300,16 +415,106 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             </button>
 
             <button
-              onClick={() => setShowGenerator((v) => !v)}
+              onClick={() => {
+                setShowAddCardForm((v) => !v);
+                setShowGenerator(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              Add Card Offline
+            </button>
+
+            <button
+              onClick={() => {
+                setShowGenerator((v) => !v);
+                setShowAddCardForm(false);
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-sm font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Generate Deck with AI
+              New Deck (AI / Offline)
             </button>
           </div>
         </div>
 
-        {/* AI Deck Generator Form */}
+        {/* Manual Offline Single Card Authoring */}
+        {showAddCardForm && (
+          <form
+            onSubmit={handleCreateManualCard}
+            className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-5 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  Add Flashcard Offline {activeDeck ? `to "${activeDeck.title}"` : ""}
+                </h2>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  Saved locally immediately — works with zero signal and syncs when online.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <WifiOff className="w-3.5 h-3.5" /> 100% Offline
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                  Front / Prompt
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newCardFront}
+                  onChange={(e) => setNewCardFront(e.target.value)}
+                  placeholder="e.g., First-line medication for acute eclampsia seizure termination?"
+                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                  Back / Answer
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={newCardBack}
+                  onChange={(e) => setNewCardBack(e.target.value)}
+                  placeholder="e.g., Magnesium sulfate 4 g IV loading dose over 5–10 min, then 1 g/hr maintenance."
+                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+                />
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={newCardPearl}
+              onChange={(e) => setNewCardPearl(e.target.value)}
+              placeholder="Optional Board / Ward Pearl (e.g., Antidote for Mg toxicity is Calcium gluconate 10%)"
+              className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+            />
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddCardForm(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Save Card Offline
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* AI + Offline Deck Generator Form */}
         {showGenerator && (
           <form
             onSubmit={handleGenerateDeck}
@@ -317,21 +522,24 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
           >
             <div>
               <h2 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
-                Create High-Yield Recall Cards from Topic or Notes
+                Create High-Yield Recall Cards (AI or Offline Parser)
               </h2>
               <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
-                Paste lecture notes, a UWorld explanation, or enter any high-yield organ system topic.
+                Paste notes in <span className="font-mono">Term: Definition</span> or <span className="font-mono">Question :: Answer</span> format, upload a PDF/TXT, or enter any topic. Use <strong>Build Offline</strong> anytime without internet.
               </p>
             </div>
 
             <FileDropzone
               compact
               title="Drop notes, PDF, or document here to generate cards"
-              subtitle="Automatically extracts text into the card generator"
+              subtitle="Automatically extracts text into the card generator (works offline too)"
               onFilesSelected={async (files) => {
                 if (files.length > 0) {
                   const file = files[0];
                   const parsed = await extractAnyFile(file, { maxPdfPages: 20 });
+                  if (!deckTitleInput) {
+                    setDeckTitleInput(file.name.replace(/\.[^/.]+$/, ""));
+                  }
                   setTopicInput(
                     [
                       file.name.replace(/\.[^/.]+$/, ""),
@@ -344,15 +552,22 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               }}
             />
 
+            <input
+              type="text"
+              value={deckTitleInput}
+              onChange={(e) => setDeckTitleInput(e.target.value)}
+              placeholder="Optional Deck Title (e.g., Upper Limb Brachial Plexus & Dermatomes)"
+              className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+            />
+
             <textarea
-              rows={3}
+              rows={4}
               required
               value={topicInput}
               onChange={(e) => setTopicInput(e.target.value)}
-              placeholder="e.g., Acute coronary syndromes (STEMI vs NSTEMI management, antiplatelet mechanisms, post-MI complications timeline)..."
+              placeholder="Paste notes (e.g. 'Erb-Duchenne palsy :: C5-C6 upper trunk injury, waiter tip posture') or enter any clinical topic..."
               className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
             />
-
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-[#444746] dark:text-[#C4C7C5]">
@@ -369,13 +584,22 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 </select>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowGenerator(false)}
                   className="px-3.5 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
                 >
                   Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!topicInput.trim()}
+                  onClick={handleBuildOfflineDeck}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA] text-xs font-semibold hover:bg-[#E8F0FE] dark:hover:bg-[#004A77]/30 disabled:opacity-50"
+                >
+                  <WifiOff className="w-3.5 h-3.5" />
+                  Build Offline Now
                 </button>
                 <button
                   type="submit"
@@ -387,7 +611,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   ) : (
                     <Sparkles className="w-3.5 h-3.5" />
                   )}
-                  {generating ? "Generating Cards..." : "Build Deck"}
+                  {generating ? "Generating Cards..." : "Build with AI"}
                 </button>
               </div>
             </div>
@@ -567,9 +791,118 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             )}
           </div>
 
-          {/* Right 8 cols: Interactive Card Stage */}
-          <div className="lg:col-span-8">
-            {currentItem ? (
+          {/* Right 8 cols: Interactive Card Stage or Instant Offline Quiz Mode */}
+          <div className="lg:col-span-8 space-y-4">
+            {offlineQuiz && offlineQuiz.questions.length > 0 ? (
+              (() => {
+                const q = offlineQuiz.questions[offlineQuizIdx] || offlineQuiz.questions[0];
+                const picked = offlineQuizAnswers[q.id];
+                const answered = picked !== undefined;
+                const earned = offlineQuiz.questions.filter(
+                  (item) => offlineQuizAnswers[item.id] === item.correctIndex
+                ).length;
+                return (
+                  <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-6 sm:p-8 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DDE3EA] dark:border-[#333537]">
+                      <div>
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <WifiOff className="w-3.5 h-3.5" /> Offline Deck Quiz · {earned}/{offlineQuiz.questions.length} correct
+                        </span>
+                        <h3 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                          {offlineQuiz.title}
+                        </h3>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOfflineQuiz(null)}
+                        className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-white dark:hover:bg-[#282A2C]"
+                      >
+                        Back to Flashcards
+                      </button>
+                    </div>
+
+                    <div className="text-xs font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                      Question {offlineQuizIdx + 1} of {offlineQuiz.questions.length} · {q.topicTag}
+                    </div>
+
+                    <p className="font-display text-base sm:text-lg font-medium text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                      {q.stem}
+                    </p>
+
+                    <div className="space-y-2">
+                      {q.options.map((opt, idx) => {
+                        const isPicked = picked === idx;
+                        const isRight = q.correctIndex === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            disabled={answered}
+                            onClick={() =>
+                              setOfflineQuizAnswers((prev) => ({ ...prev, [q.id]: idx }))
+                            }
+                            className={`w-full text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition-colors flex items-center justify-between gap-2 ${
+                              answered
+                                ? isRight
+                                  ? "bg-emerald-50 dark:bg-emerald-950/35 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-medium"
+                                  : isPicked
+                                  ? "bg-rose-50 dark:bg-rose-950/35 border-rose-500 text-rose-900 dark:text-rose-200"
+                                  : "border-[#E0E4EC] dark:border-[#2C2F36] opacity-60"
+                                : "bg-white dark:bg-[#131314] border-[#DDE3EA] dark:border-[#333537] hover:border-[#0B57D0]"
+                            }`}
+                          >
+                            <span>{opt}</span>
+                            {answered && isRight && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+                            {answered && isPicked && !isRight && <XCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {answered && (
+                      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-4 text-xs space-y-1">
+                        <div className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                          Offline Recall Answer
+                        </div>
+                        <p className="text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">{q.explanation}</p>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-2 border-t border-[#DDE3EA] dark:border-[#333537]">
+                      <button
+                        type="button"
+                        disabled={offlineQuizIdx === 0}
+                        onClick={() => setOfflineQuizIdx((i) => Math.max(0, i - 1))}
+                        className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium disabled:opacity-40"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (offlineQuizIdx + 1 < offlineQuiz.questions.length) {
+                            setOfflineQuizIdx((i) => i + 1);
+                          } else {
+                            handleStartOfflineDeckQuiz();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
+                      >
+                        {offlineQuizIdx + 1 < offlineQuiz.questions.length ? (
+                          <>
+                            Next Question <ArrowRight className="w-3.5 h-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            <RotateCcw className="w-3.5 h-3.5" /> Restart Drill
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : currentItem ? (
               <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-6 sm:p-8 space-y-6">
                 {/* Card Meta Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
@@ -580,12 +913,23 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                       {activeItems.length}
                     </span>
                   </span>
-                  <span>
-                    {currentItem.card.highYieldTag} · Interval{" "}
-                    <span className="font-mono tabular-nums">
-                      {currentItem.card.intervalDays}d
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleStartOfflineDeckQuiz}
+                      title="Generate an instant 4-option multiple choice quiz from this deck offline"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:border-[#0B57D0]"
+                    >
+                      <HelpCircle className="w-3 h-3" />
+                      Quiz Deck Offline
+                    </button>
+                    <span>
+                      {currentItem.card.highYieldTag} · Interval{" "}
+                      <span className="font-mono tabular-nums">
+                        {currentItem.card.intervalDays}d
+                      </span>
                     </span>
-                  </span>
+                  </div>
                 </div>
 
                 {/* Front Prompt */}

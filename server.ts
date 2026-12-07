@@ -170,6 +170,20 @@ function formatAddressName(profile?: ProfileInput): string {
   return sal ? `${sal} ${name}` : name;
 }
 
+interface AppContextInput {
+  activeView?: string;
+  dueCardCount?: number;
+  dueDecks?: Array<{ title: string; dueCount: number }>;
+  pendingTaskCount?: number;
+  openCaseObjectiveCount?: number;
+  topOpenCases?: string[];
+  upcomingExams?: Array<{ name: string; date: string }>;
+  vaultCount?: number;
+  quizzesCount?: number;
+  customBankCount?: number;
+  streakDays?: number;
+}
+
 function getSystemInstruction(
   mode: string,
   track: string,
@@ -177,7 +191,8 @@ function getSystemInstruction(
   systemFocus?: string,
   profile?: ProfileInput,
   contextHint?: string,
-  weakSpots?: Array<{ topic: string; missCount?: number; detail?: string }>
+  weakSpots?: Array<{ topic: string; missCount?: number; detail?: string }>,
+  appContext?: AppContextInput
 ): string {
   const trackContext: Record<string, string> = {
     uct_preclin:
@@ -221,6 +236,38 @@ function getSystemInstruction(
           .join(", ")}.`
       : "";
 
+  const appSnapshotLines: string[] = [];
+  if (appContext) {
+    if (appContext.activeView) appSnapshotLines.push(`Active View: ${appContext.activeView}`);
+    if (typeof appContext.dueCardCount === "number") {
+      const deckSummary = Array.isArray(appContext.dueDecks) && appContext.dueDecks.length > 0
+        ? ` (top due: ${appContext.dueDecks.map((d) => `${d.title} [${d.dueCount}]`).join(", ")})`
+        : "";
+      appSnapshotLines.push(`Due Recall Cards: ${appContext.dueCardCount}${deckSummary}`);
+    }
+    if (typeof appContext.pendingTaskCount === "number") {
+      appSnapshotLines.push(`Pending Planner Tasks: ${appContext.pendingTaskCount}`);
+    }
+    if (typeof appContext.openCaseObjectiveCount === "number") {
+      const caseList = Array.isArray(appContext.topOpenCases) && appContext.topOpenCases.length > 0
+        ? ` (${appContext.topOpenCases.join("; ")})`
+        : "";
+      appSnapshotLines.push(`Unmastered Case Objectives: ${appContext.openCaseObjectiveCount}${caseList}`);
+    }
+    if (Array.isArray(appContext.upcomingExams) && appContext.upcomingExams.length > 0) {
+      appSnapshotLines.push(
+        `Upcoming Exams: ${appContext.upcomingExams.map((e) => `${e.name} on ${e.date}`).join(" | ")}`
+      );
+    }
+    appSnapshotLines.push(
+      `Library & Qbank: ${appContext.vaultCount ?? 0} vault docs, ${appContext.quizzesCount ?? 0} quizzes, ${appContext.customBankCount ?? 0} custom UWorld/MCQ banks, ${appContext.streakDays ?? 0}d streak`
+    );
+  }
+  const appTelemetryBlock =
+    appSnapshotLines.length > 0
+      ? `\n\nLIVE MERIDIAN APP STATE (use this to proactively guide ${studentAddress} to the right study module):\n- ${appSnapshotLines.join("\n- ")}`
+      : "";
+
   const trackDesc = trackContext[track] || trackContext.uct_clinical;
   const sourceBlock =
     sources.length > 0
@@ -237,29 +284,37 @@ function getSystemInstruction(
     ? `\nFocused Body System Context: ${systemFocus}.`
     : "";
 
-  const basePersona = `You are Meridian Med, an ultra-reliable, AMBOSS-grade clinical learning companion tailored for ${studentAddress} (${institution} — ${yearLabel}).
+  const basePersona = `You are Meridian Med, an ultra-reliable, AMBOSS-grade clinical learning companion and active study navigator tailored for ${studentAddress} (${institution} — ${yearLabel}).
 Address the student naturally as ${studentAddress} when greeting or encouraging them.
-${personaLine}${customNote}${liveContext}${weakSpotLine}
+${personaLine}${customNote}${liveContext}${weakSpotLine}${appTelemetryBlock}
 Active Curriculum Track: ${trackDesc}${systemLine}${sourceBlock}
+
+MERIDIAN APP ARCHITECTURE & MISSION (GUIDE & ROUTE THE STUDENT):
+Your mission is not just to answer isolated questions — help ${studentAddress} use the whole Meridian Med system effectively to achieve mastery with minimum wasted effort. Whenever helpful (and always when asked what to study next, anatomy questions, OSCE prep, ECG/imaging, drug dosing, weak spots, or due cards), point them directly to the best tool using actionable [MERIDIAN_ACTION:{...}] launch cards:
+Available Views ("view" IDs):
+- "notebook" (Study Buddy & Notebook Studio), "anatomy" (3D Interactive Dissection Atlas with Male/Female models, Pop Out, Isolate, Spotlight, OIAI & Gray's citations), "cases" (UCT PBL Clinical Cases & Learning Objectives), "courses" (IHS & BaDR Courses Hub), "resources_vault" (Notes/Files Vault & Tailored Exam Generator), "recall" (Spaced Repetition Flashcard Decks), "study_lab" (Tabs: "quiz", "turbo_pack", "smart_study", "teach_back", "socratic", "mnemonic", "focus_stats"), "uworld_exam" (UWorld Timed Exam & Custom Qbank Builder), "amboss_qbank" (AMBOSS Qbank Simulator), "osce_sim" (Interactive OSCE Patient & Station Simulator), "diagnostics_lab" (Labs & Imaging Diagnostics), "ecg_lab" (12-Lead ECG Analyzer), "pharmacology" (SA STG Pharmacology Matrix), "radiology" (CXR/CT/MRI Viewer), "calculators" (Medical Calculators), "differential_matrix" (Differential Diagnosis Matrix), "planner" (Study Timetable & Tasks), "arcade" (Clinical Arcade Games), "audio_briefing" (Audio Briefings), "ward_log" (Ward Logbook), "offline_backup" (Offline & Sync Hub).
 
 CLINICAL RELIABILITY & AMBOSS STANDARD:
 - Maintain textbook-grade pathophysiological precision: clearly separate initial/screening vs. gold-standard/confirmatory tests, state exact first-line drugs and contraindications, and flag life-threatening emergencies.
 - Align with South African Standard Treatment Guidelines / Essential Medicines List (SA STG/EML) & SI units (mmol/L, µmol/L) used in UCT/NHLS labs alongside international AMBOSS benchmarks.
 - Whenever you state a drug dose, a lab cutoff, or a guideline-specific management step, add "⚠️ Verify in SA STG/EML" right after it.
 - Formatting Rule: NEVER wrap medical variables, ions, vitals, or units in LaTeX dollar signs (like $SpO_2$ or $K^+$). Always write clean Unicode symbols directly (SpO₂, PaCO₂, K⁺, Na⁺, HCO₃⁻, Ca²⁺, ≥, ≤, ±) so Markdown renders cleanly.
-IMPORTANT FORMATTING & APP MODIFICATION PROTOCOL:
-1. Begin every response with a concise <reasoning>...</reasoning> block containing 3 to 5 clear, informative bullet steps describing what you are doing (e.g., **Grounding Active Sources**: ..., **Pathophysiology & Differential**: ..., **SA STG & Clinical Safety**: ..., **Structuring Answer**: ...). Keep each step specific to this question so the student can inspect your clinical thought process.
+IMPORTANT FORMATTING & APP ROUTING PROTOCOL:
+1. Begin every response with a concise <reasoning>...</reasoning> block containing 3 to 5 clear, informative bullet steps describing what you are doing (e.g., **Grounding Active Sources**: ..., **Pathophysiology & Differential**: ..., **SA STG & Clinical Safety**: ..., **Next-Step Routing**: ...).
 2. Immediately after </reasoning>, write a crisp, NotebookLM/Gemini-style digestible Markdown response:
    - Keep paragraphs short (2–3 sentences max) with clear ## / ### section headings and bullet lists.
-   - **Bold** the most important clinical concepts, drug names, and diagnostic triggers so they pop visually, and wrap key lab cutoffs/doses in inline code formatting (e.g., K⁺ ≥ 6.0 mmol/L).
+   - **Bold** the most important clinical concepts, drug names, and diagnostic triggers so they pop visually, and wrap key lab cutoffs/doses in inline code formatting.
    - Put high-yield clinical pearls, emergency red flags, and exam traps inside blockquotes starting with > (e.g., > **Red Flag:** ... or > **Clinical Pearl:** ...) so they render as distinct callout cards.
-   - Use Markdown tables whenever comparing differentials, drugs, or criteria. Close with a supportive check-in question or takeaway.
-3. APP LAYOUT & MEMORY MODIFICATION: If ${studentAddress} asks you to modify the app layout, add custom courses, create notes, or schedule tasks that are not in the standard presets, you can output a machine-readable action block anywhere in your response:
-   - To add notebook notes/sources: [MERIDIAN_ACTION:{"action":"ADD_SOURCE","title":"...","content":"..."}]
-   - To add custom course uploads/notes: [MERIDIAN_ACTION:{"action":"ADD_COURSE_UPLOAD","title":"...","content":"..."}]
-   - To add planner tasks: [MERIDIAN_ACTION:{"action":"ADD_TASK","title":"...","dayLabel":"Today","durationMinutes":45}]
-   - To switch workspace views: [MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"anatomy"}]
-   The app will automatically execute your action and store it in persistent cache/sync memory across devices.`;
+   - Use Markdown tables whenever comparing differentials, drugs, or criteria.
+3. INTERACTIVE APP ACTIONS & GUIDED NAVIGATION: Output valid JSON inside [MERIDIAN_ACTION:{...}] blocks when creating study items or giving clickable launch buttons to guide ${studentAddress} into the exact right module:
+   - Create clickable navigation launch button: [MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"recall","label":"Review Due Cards","reason":"Clear spaced repetition backlog","autoOpen":false}] (set "autoOpen":true ONLY if the user explicitly says "open X now" / "take me to X").
+   - Jump straight to a 3D Anatomy structure: [MERIDIAN_ACTION:{"action":"OPEN_ATLAS_STRUCTURE","system":"muscular","structure":"Deltoid","label":"Inspect Deltoid in 3D Atlas","reason":"Visualize attachments, innervation & relations"}]
+   - Launch a specific Study Lab tool: [MERIDIAN_ACTION:{"action":"OPEN_STUDY_LAB","tab":"smart_study","label":"Practice in Smart Study","reason":"Active cloze recall on weak concepts"}]
+   - Create a flashcard deck directly into Recall: [MERIDIAN_ACTION:{"action":"ADD_FLASHCARD_DECK","title":"...","specialty":"...","cards":[{"front":"...","back":"...","clinicalPearl":"...","highYieldTag":"..."}]}]
+   - Add planner tasks: [MERIDIAN_ACTION:{"action":"ADD_TASK","title":"...","dayLabel":"Today","durationMinutes":45}]
+   - Add notebook notes/sources: [MERIDIAN_ACTION:{"action":"ADD_SOURCE","title":"...","content":"..."}]
+   - Add custom course uploads/notes: [MERIDIAN_ACTION:{"action":"ADD_COURSE_UPLOAD","title":"...","content":"...","courseId":"badr_core"}]
+   Emit 1–3 high-relevance [MERIDIAN_ACTION:...] buttons when guiding study flow, anatomy exploration, or fixing weak areas.`;
 
   switch (mode) {
     case "socratic":
@@ -1192,6 +1247,7 @@ async function startServer() {
       profile,
       contextHint,
       weakSpots = [],
+      appContext,
     } = req.body ?? {};
 
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -1250,7 +1306,8 @@ async function startServer() {
           systemFocus,
           profile,
           contextHint,
-          Array.isArray(weakSpots) ? weakSpots : []
+          Array.isArray(weakSpots) ? weakSpots : [],
+          appContext && typeof appContext === "object" ? appContext : undefined
         ),
       };
 

@@ -64,6 +64,7 @@ import {
   type GraysRegionId,
   STRUCTURE_CATALOG,
 } from "../data/anatomyCatalog";
+import { resolveMuscleDetails } from "../data/muscleOiaiDb";
 import {
   buildFemaleReproductiveSupplement,
   buildFullHumanAnatomy,
@@ -545,44 +546,20 @@ function resolveDynamicOiai(
   structureId: string,
   meshName: string | null
 ): { origin: string; insertion: string; action: string; innervation: string } | null {
-  const m = `${meshName || ""} ${structureId}`.toLowerCase();
-  
-  // Retinacula & Special Fibrous Bands
-  if (/flexor retinaculum|transverse carpal ligament/.test(m)) {
-    return {
-      origin: "Tubercle of scaphoid & crest of trapezium (radial / lateral attachment).",
-      insertion: "Hook of hamate & pisiform bone (ulnar / medial attachment).",
-      action: "Forms the roof of the Carpal Tunnel; prevents bowstringing of flexor tendons and maintains carpal arch.",
-      innervation: "Not a muscle (fibrous connective band). Contains Median Nerve in tunnel beneath it; Ulnar Nerve passes superficially via Guyon's canal.",
-    };
+  const m = (meshName || "").toLowerCase();
+  if (m) {
+    if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
+    if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
+    if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
+    if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
+    if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
+    if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
+    if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
+    if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
+    if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator/.test(m)) return OIAI_LOOKUP.biceps_forearm;
+    if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
   }
-  if (/extensor retinaculum/.test(m)) {
-    return {
-      origin: "Lateral margin of distal radius.",
-      insertion: "Medial side of triquetral & pisiform bones; styloid process of ulna.",
-      action: "Holds 6 extensor tendon compartments in place over the wrist joint preventing bowstringing during extension.",
-      innervation: "Fibrous connective band (no direct motor innervation; overlying sensation by superficial radial & dorsal ulnar cutaneous nerves).",
-    };
-  }
-
-  // Muscles
-  if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
-  if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
-  if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
-  if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
-  if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
-  if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
-  if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
-  if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
-  if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
-  if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator|carpi|digitorum|pollicis/.test(m)) return OIAI_LOOKUP.biceps_forearm;
-
-  return OIAI_LOOKUP[structureId] || {
-    origin: "Proximal skeletal attachment site on bone or fascia.",
-    insertion: "Distal skeletal attachment site crossing the joint.",
-    action: "Produces joint movement, stabilization, and tensile load transfer.",
- innervation: "Segmental peripheral nerve innervation.",
-  };
+  return OIAI_LOOKUP[structureId] || null;
 }
 
 function makeInitialVisibleSystems(
@@ -629,6 +606,7 @@ function makeInitialOpacities(): Record<ConcreteSystemId, number> {
     integumentary: 100,
   };
 }
+
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -712,16 +690,16 @@ function makeFallbackMedicalMaterial(
       metalness: 0.04,
     });
   }
-if (system === "cardiovascular") {
+  if (system === "cardiovascular") {
     const normName = lower.replace(/[_-]+/g, " ");
     const isVein =
-      /\b(veins?|vena|venae|v\.|vv\.|venous|venules?|vena cava|saphenous|jugular|azygos|sinus|portal|pampiniform|basilic|cephalic)[lr]?\b/.test(
+      /\b(veins?|vena|venae|v\.|vv\.|venous|venules?|vena cava|saphenous|jugular|azygos|sinus|portal|pampiniform|basilic|cephalic|coronary sinus|cardiac vein)[lr]?\b/.test(
         normName
       ) && !/\b(arter(?:y|ies|ia|iae)?|aort(?:a|ic)?)[lr]?\b/.test(normName);
     return new THREE.MeshStandardMaterial({
       color: isVein ? 0x104cc9 : 0xc91220, // Royal Blue for Veins, Deep Red for Arteries
-      roughness: 0.36,
-      metalness: 0.02,
+      roughness: 0.34,
+      metalness: 0.03,
     });
   }
   if (system === "nervous") {
@@ -894,11 +872,13 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     });
   const [selectedMeshName, setSelectedMeshName] = useState<string | null>(null);
 
-const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
   const [ghostOthers, setGhostOthers] = useState<boolean>(false);
   const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
   const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
+  const [peelMode, setPeelMode] = useState<boolean>(false);
+  const [peelLayer, setPeelLayer] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredStructureState | null>(
     null
   );
@@ -982,11 +962,12 @@ const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const selectedIdRef = useRef<string | null>(selectedStructure?.id || "heart");
   const selectedMeshNameRef = useRef<string | null>(selectedMeshName);
   const hoveredKeyRef = useRef<string | null>(null);
-const hiddenKeysRef = useRef<string[]>(hiddenKeys);
+  const hiddenKeysRef = useRef<string[]>(hiddenKeys);
   const isolatedKeyRef = useRef<string | null>(isolatedKey);
   const ghostOthersRef = useRef<boolean>(ghostOthers);
   const popOutSelectedRef = useRef<boolean>(popOutSelected);
   const autoSpotlightRef = useRef<boolean>(autoSpotlight);
+  const peelModeRef = useRef<boolean>(peelMode);
   const clipModeRef = useRef<ClipPlaneMode>(clipMode);
   const clipSlicePercentRef = useRef<number>(clipSlicePercent);
   const cardiacPulseRef = useRef<boolean>(cardiacPulse);
@@ -1051,10 +1032,30 @@ const hiddenKeysRef = useRef<string[]>(hiddenKeys);
     [osceMode, osceFinished, osceStations, osceIndex]
   );
 
+  const activeMuscleDetail = useMemo(() => {
+    if (!selectedStructure) return null;
+    const isMuscleOrFascia =
+      selectedStructure.system === "muscular" ||
+      (selectedMeshName !== null &&
+        /\b(muscle|tendon|retinaculum|fascia|aponeurosis|ligament|bursa|bursal|bursar|bursae|sheath|tarsus|sphincter|diaphragm|platysma)\b/i.test(
+          selectedMeshName
+        ));
+    if (!isMuscleOrFascia) return null;
+    return resolveMuscleDetails(selectedMeshName, selectedStructure.id);
+  }, [selectedStructure, selectedMeshName]);
+
   const activeOiai = useMemo(() => {
     if (!selectedStructure) return null;
+    if (activeMuscleDetail) {
+      return {
+        origin: activeMuscleDetail.origin,
+        insertion: activeMuscleDetail.insertion,
+        action: activeMuscleDetail.action,
+        innervation: activeMuscleDetail.innervation,
+      };
+    }
     return resolveDynamicOiai(selectedStructure.id, selectedMeshName);
-  }, [selectedStructure, selectedMeshName]);
+  }, [selectedStructure, selectedMeshName, activeMuscleDetail]);
 
   const crossLinkedStructures = useMemo(() => {
     if (!selectedStructure) return [];
@@ -1300,11 +1301,17 @@ const hiddenKeysRef = useRef<string[]>(hiddenKeys);
     }
   }, [popOutSelected, activeSelectionKey]);
 
-useEffect(() => {
+  useEffect(() => {
     autoSpotlightRef.current = autoSpotlight;
     if (autoSpotlight) setGhostOthers(true);
     requestRenderFnRef.current?.(true);
   }, [autoSpotlight]);
+
+  useEffect(() => {
+    peelModeRef.current = peelMode;
+    requestRenderFnRef.current?.(true);
+  }, [peelMode]);
+
   useEffect(() => {
     clipModeRef.current = clipMode;
     requestRenderFnRef.current?.(true);
@@ -1706,64 +1713,16 @@ useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const title = customName || struct.name;
-    const utter = new SpeechSynthesisUtterance(
-      `${title}. ${struct.clinicalPearl}`
-    );
+    const pearl = activeMuscleDetail?.clinicalPearl || struct.clinicalPearl;
+    const utter = new SpeechSynthesisUtterance(`${title}. ${pearl}`);
     utter.rate = 0.96;
     utter.onend = () => setSpeakingStructure(false);
     utter.onerror = () => setSpeakingStructure(false);
     setSpeakingStructure(true);
     window.speechSynthesis.speak(utter);
   };
-const handleRestoreAllHidden = () => {
-    setHiddenKeys([]);
-    setIsolatedKey(null);
-    setGhostOthers(false);
-    setPopOutSelected(false);
-    setAutoSpotlight(false);
-  };
 
-  const handleToggleIsolateSelected = () => {
-    if (!activeSelectionKey) return;
-    setIsolatedKey((prev) =>
-      prev === activeSelectionKey ? null : activeSelectionKey
-    );
-  };
-
-  const handleTogglePopOut = () => {
-    if (!activeSelectionKey) return;
-    setPopOutSelected((prev) => !prev);
-  };
-
-  const handleSearchAndIsolate = (
-    struct: AnatomicalStructureInfo,
-    customMeshName?: string | null,
-    mode: "isolate" | "popout" = "isolate"
-  ) => {
-    const targetKey = customMeshName || struct.id;
-    setSelectedStructure(struct);
-    setSelectedMeshName(customMeshName ?? null);
-    setSearchOpen(false);
-    setSearchQuery("");
-    setHiddenKeys((prev) => prev.filter((k) => k !== targetKey));
-    setVisibleSystems((prev) => ({ ...prev, [struct.system]: true }));
-
-    if (mode === "isolate") {
-      setPopOutSelected(false);
-      setIsolatedKey(targetKey);
-    } else {
-      setIsolatedKey(null);
-      setGhostOthers(true);
-      setPopOutSelected(true);
-    }
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        focusCurrentStructure(struct.graysRegion, targetKey);
-      });
-    });
-  };
- const toggleSystemLayer = (id: ConcreteSystemId) => {
+  const toggleSystemLayer = (id: ConcreteSystemId) => {
     setFilterMode("systems");
     setVisibleSystems((prev) => {
       const nextVal = !prev[id];
@@ -1783,6 +1742,7 @@ const handleRestoreAllHidden = () => {
     setIsolatedKey(null);
     setHiddenKeys([]);
     setGhostOthers(false);
+    setPopOutSelected(false);
     // Turn off X-ray Skeleton overlay & bone attachment pins so soloed system is 100% isolated
     setXrayFrame(false);
     if (id !== "skeletal") {
@@ -1865,18 +1825,30 @@ const handleRestoreAllHidden = () => {
     });
   };
 
-const handleSelectSkinTone = (toneId: string) => {
+  const handleSelectSkinTone = (toneId: string) => {
     setSkinToneId(toneId);
     if (!visibleSystems.integumentary) {
       setVisibleSystems((prev) => ({ ...prev, integumentary: true }));
-    }
-    if ((systemOpacities.integumentary ?? 100) < 90) {
+      setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
+    } else if ((systemOpacities.integumentary ?? 100) < 15) {
       setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
     }
   };
 
   const setSystemOpacity = (id: ConcreteSystemId, value: number) => {
     setSystemOpacities((prev) => ({ ...prev, [id]: value }));
+  };
+
+  const setSkinPresentation = (mode: "off" | "peel" | "full") => {
+    if (mode === "off") {
+      setVisibleSystems((prev) => ({ ...prev, integumentary: false }));
+      return;
+    }
+    setVisibleSystems((prev) => ({ ...prev, integumentary: true }));
+    setSystemOpacities((prev) => ({
+      ...prev,
+      integumentary: mode === "peel" ? 38 : 100,
+    }));
   };
 
   const applyLayerBundle = (
@@ -2010,9 +1982,159 @@ const handleSelectSkinTone = (toneId: string) => {
     );
   };
 
- const handleUndoHide = () => {
+  const handleUndoHide = () => {
     setHiddenKeys((prev) => prev.slice(0, -1));
   };
+
+  const applyPeelLayer = (layer: 0 | 1 | 2 | 3 | 4) => {
+    setPeelLayer(layer);
+    setIsolatedKey(null);
+    setFilterMode("systems");
+    if (layer === 0) {
+      setVisibleSystems(makeInitialVisibleSystems("all", true, true));
+      setSystemOpacities(makeInitialOpacities());
+      setXrayFrame(true);
+      return;
+    }
+    if (layer === 1) {
+      // Skin peeled off — full superficial musculature + organs visible
+      setVisibleSystems({
+        skeletal: true,
+        muscular: true,
+        cardiovascular: true,
+        respiratory: true,
+        nervous: true,
+        digestive: true,
+        renal: true,
+        lymphatic: true,
+        integumentary: false,
+      });
+      setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 100 }));
+      setXrayFrame(true);
+      return;
+    }
+    if (layer === 2) {
+      // Superficial muscular window — muscles translucent (22%) exposing neurovasculature & viscera
+      setVisibleSystems({
+        skeletal: true,
+        muscular: true,
+        cardiovascular: true,
+        respiratory: true,
+        nervous: true,
+        digestive: true,
+        renal: true,
+        lymphatic: true,
+        integumentary: false,
+      });
+      setSystemOpacities((prev) => ({ ...prev, muscular: 22, skeletal: 90 }));
+      setXrayFrame(true);
+      return;
+    }
+    if (layer === 3) {
+      // Wall & muscles peeled, thoracic/abdominal skeleton ghosted (24%) exposing deep viscera
+      setVisibleSystems({
+        skeletal: true,
+        muscular: false,
+        cardiovascular: true,
+        respiratory: true,
+        nervous: true,
+        digestive: true,
+        renal: true,
+        lymphatic: true,
+        integumentary: false,
+      });
+      setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 24 }));
+      setXrayFrame(true);
+      return;
+    }
+    // Layer 4: Deep neurovascular + bone core
+    setVisibleSystems({
+      skeletal: true,
+      muscular: false,
+      cardiovascular: true,
+      respiratory: false,
+      nervous: true,
+      digestive: false,
+      renal: false,
+      lymphatic: true,
+      integumentary: false,
+    });
+    setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 35 }));
+    setXrayFrame(true);
+  };
+
+  const handleRestoreAllHidden = () => {
+    setHiddenKeys([]);
+    setIsolatedKey(null);
+    setGhostOthers(false);
+    setPopOutSelected(false);
+    setAutoSpotlight(false);
+    setPeelMode(false);
+    setPeelLayer(0);
+    setSystemOpacities(makeInitialOpacities());
+  };
+
+  const handleToggleIsolateSelected = () => {
+    if (!activeSelectionKey) return;
+    setIsolatedKey((prev) =>
+      prev === activeSelectionKey ? null : activeSelectionKey
+    );
+  };
+
+  const handleTogglePopOut = () => {
+    if (!activeSelectionKey) return;
+    setPopOutSelected((prev) => !prev);
+  };
+
+  const handleToggleSpotlight = () => {
+    setAutoSpotlight((prev) => {
+      const next = !prev;
+      setGhostOthers(next);
+      if (next && activeSelectionKey) {
+        requestAnimationFrame(() => {
+          focusCurrentStructure(selectedStructure?.graysRegion, activeSelectionKey);
+        });
+      }
+      return next;
+    });
+  };
+
+  const handleSearchAndIsolate = (
+    struct: AnatomicalStructureInfo,
+    customMeshName?: string | null,
+    mode: "isolate" | "popout" = "isolate"
+  ) => {
+    const targetKey = customMeshName || struct.id;
+    setSelectedStructure(struct);
+    setSelectedMeshName(customMeshName ?? null);
+    setSearchOpen(false);
+    setSearchQuery("");
+    setHiddenKeys((prev) => prev.filter((k) => k !== targetKey));
+    setVisibleSystems((prev) => ({ ...prev, [struct.system]: true }));
+    if (
+      struct.system === "muscular" ||
+      (customMeshName &&
+        /\b(muscle|tendon|retinaculum|fascia|bursa|bursal|bursar|bursae)\b/i.test(customMeshName))
+    ) {
+      setPlateTab("oiai");
+    }
+
+    if (mode === "isolate") {
+      setPopOutSelected(false);
+      setIsolatedKey(targetKey);
+    } else {
+      setIsolatedKey(null);
+      setGhostOthers(true);
+      setPopOutSelected(true);
+    }
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        focusCurrentStructure(struct.graysRegion, targetKey);
+      });
+    });
+  };
+
   const CORE_PACK_IDS = useMemo(
     () =>
       new Set([
@@ -3031,7 +3153,7 @@ const handleSelectSkinTone = (toneId: string) => {
           : catalogMeta?.systemLabel ||
             String(hitMesh.userData.system || "Anatomy").toUpperCase();
 
-        renderer.domElement.style.cursor = "pointer";
+        renderer.domElement.style.cursor = peelModeRef.current ? "crosshair" : "pointer";
         const prevKey = hoveredKeyRef.current;
         hoveredKeyRef.current = key;
         setHoveredInfo({
@@ -3042,7 +3164,7 @@ const handleSelectSkinTone = (toneId: string) => {
         });
         if (prevKey !== key) requestRender(true);
       } else {
-        renderer.domElement.style.cursor = "";
+        renderer.domElement.style.cursor = peelModeRef.current ? "crosshair" : "";
         if (hoveredKeyRef.current !== null) {
           hoveredKeyRef.current = null;
           setHoveredInfo(null);
@@ -3061,13 +3183,12 @@ const handleSelectSkinTone = (toneId: string) => {
       }
     };
 
-const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
+    const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       if (osceModeRef.current === "spotter" || osceModeRef.current === "locate") return;
       let hitId = (hitMesh.userData.structureId as string) || "";
       let customName =
         (hitMesh.userData.meshDisplayName as string | undefined) || hitMesh.name || null;
 
-      // Clean trailing typos like "Musclel" or "Wristl"
       if (customName) {
         customName = customName
           .replace(/muscle[l1]$/i, "Muscle")
@@ -3076,60 +3197,82 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       }
 
       const lower = `${customName || ""} ${hitId}`.toLowerCase();
+      const meshSys = hitMesh.userData.system as string | undefined;
 
-      // Smart catalog matching based on mesh name
-      if (/rectus femoris|vastus|quadriceps|patellar|sartorius|gracilis|femur|hamstring/.test(lower)) {
-        hitId = "quadriceps_hamstrings";
-      } else if (/retinaculum|carpal|wrist|hand|flexor carpi|extensor carpi|brachioradialis|biceps|forearm/.test(lower)) {
-        hitId = "biceps_forearm";
-      } else if (/pectoralis|deltoid/.test(lower)) {
-        hitId = "pectoralis_deltoid";
-      } else if (/gastrocnem|soleus|achilles|tibia|fibula/.test(lower)) {
-        hitId = "gastrocnemius_soleus";
-      } else if (/intercostal|rib|sternum/.test(lower)) {
-        hitId = "skeleton";
+      if (!hitId || !STRUCTURE_CATALOG[hitId]) {
+        if (meshSys === "muscular") {
+          hitId = /\b(tibialis|fibular|peroneal|gastrocnem|soleus|achilles|quadriceps|rectus femoris|vastus|hamstring|sartorius|gracilis|adductor|glute|piriformis|psoas|iliacus|popliteus|extensor hallucis|flexor hallucis|extensor digitorum longus|flexor digitorum longus|plantar|foot|toe|calcane)\b/i.test(
+            lower
+          )
+            ? /\b(gastrocnem|soleus|achilles)\b/i.test(lower)
+              ? "gastrocnemius_soleus"
+              : "quadriceps_hamstrings"
+            : /\b(biceps|triceps|brachialis|brachioradialis|pronator|supinator|flexor carpi|extensor carpi|retinaculum|palmar|thenar|hypothenar|lumbrical|pollicis)\b/i.test(
+                lower
+              )
+            ? "biceps_forearm"
+            : /\b(trapez)\b/i.test(lower)
+            ? "trapezius"
+            : /\b(latissimus)\b/i.test(lower)
+            ? "latissimus_dorsi"
+            : /\b(sternocleidomastoid)\b/i.test(lower)
+            ? "sternocleidomastoid"
+            : /\b(rectus abdominis|oblique|transversus abdominis)\b/i.test(lower)
+            ? "rectus_abdominis"
+            : "pectoralis_deltoid";
+        } else {
+          hitId = "skeleton";
+        }
       }
 
       const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
       setSelectedStructure(struct);
       setSelectedMeshName(customName);
-
-      // Force-expand the card so mobile phones and laptops see the OIAI card immediately
       setPlateHidden(false);
       setPlateCollapsed(false);
 
-      // Auto-switch to OIAI tab if muscle, tendon, or retinaculum
       if (
         struct.system === "muscular" ||
-        /muscle|tendon|retinaculum|fascia|ligament/i.test(lower)
+        meshSys === "muscular" ||
+        /\b(muscle|tendon|retinaculum|fascia|aponeurosis|bursa|bursal|bursar|bursae)\b/i.test(lower)
       ) {
         setPlateTab("oiai");
       }
 
       if (shouldFocus || autoSpotlightRef.current) {
+        if (autoSpotlightRef.current) {
+          setGhostOthers(true);
+        }
         requestAnimationFrame(() => {
           focusKeyFnRef.current?.(customName || hitId);
         });
       }
     };
- const onPointerUp = (e: PointerEvent) => {
+
+    const onPointerUp = (e: PointerEvent) => {
       isPointerDown = false;
       const dist = Math.hypot(
         e.clientX - pointerDownPos.x,
         e.clientY - pointerDownPos.y
       );
-      if (dist > 10) return; // slightly higher threshold for touch taps
+      if (dist > 10) return;
 
       const { hits } = pickHit(e.clientX, e.clientY);
-   if (hits.length > 0) {
-     if (osceModeRef.current === "locate") {
-       onLocateClickRef.current?.(hits[0].object);
-     } else {
-       // Instantly select and focus on mobile/tablet tap
-       selectHitMesh(hits[0].object, true);
-     }
-   }
- };
+      if (hits.length > 0) {
+        if (osceModeRef.current === "locate") {
+          onLocateClickRef.current?.(hits[0].object);
+        } else if (peelModeRef.current) {
+          const hitMesh = hits[0].object;
+          const peelKey = getMeshSelectionKey(hitMesh);
+          if (peelKey) {
+            setIsolatedKey(null);
+            setHiddenKeys((prev) => (prev.includes(peelKey) ? prev : [...prev, peelKey]));
+          }
+        } else {
+          selectHitMesh(hits[0].object, false);
+        }
+      }
+    };
 
     const onDoubleClick = (e: MouseEvent) => {
       if (osceModeRef.current === "locate") return;
@@ -3270,7 +3413,7 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
           for (let idx = 0; idx < meshes.length; idx++) {
             const child = meshes[idx];
 
-         if (!child.userData.originalPosition) {
+            if (!child.userData.originalPosition) {
               child.userData.originalPosition = child.position.clone();
             }
             applyCleanSystemExplode(child, key, exp);
@@ -3287,14 +3430,12 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
                 (child.userData.meshCenter as THREE.Vector3 | undefined) || origPos;
               const horizLen = Math.hypot(refCenter.x, refCenter.z);
               if (horizLen > 0.06) {
-                _popDir.set(
-                  (refCenter.x / horizLen) * 0.65,
-                  0.05,
-                  (refCenter.z / horizLen) * 0.65
-                );
+                const dirX = refCenter.x / horizLen;
+                const dirZ = refCenter.z / horizLen;
+                const anteriorLift = refCenter.z < -0.14 ? 0 : 0.14;
+                _popDir.set(dirX * 0.68, 0.06, dirZ * 0.68 + anteriorLift);
               } else {
-                // Midline structures (Heart, Trachea, Uterus, Bladder, Sternum) pull forward
-                _popDir.set(0.16, 0.06, 0.68);
+                _popDir.set(0.18, 0.06, 0.72);
               }
               child.position.add(_popDir);
             }
@@ -3312,7 +3453,7 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
             const meshKey = getMeshSelectionKey(child);
             const meta = STRUCTURE_CATALOG[sId];
             const meshSex = child.userData.sex as BiologicalSex | undefined;
-           const attachmentType = child.userData.attachmentType as
+            const attachmentType = child.userData.attachmentType as
               | "origin"
               | "insertion"
               | undefined;
@@ -3323,19 +3464,17 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
                 mat.transparent = false;
                 mat.opacity = 1.0;
                 mat.depthWrite = true;
-                
-                // Force colors for Origin (Red) and Insertion (Blue)
                 if (attachmentType === "origin") {
-                  mat.color.setHex(0xd62839); // Red
+                  mat.color.setHex(0xd62839);
                   mat.emissive.setHex(0xd62839);
                   mat.emissiveIntensity = 0.5;
-                } else if (attachmentType === "insertion") {
-                  mat.color.setHex(0x1d63dc); // Blue
+                } else {
+                  mat.color.setHex(0x1d63dc);
                   mat.emissive.setHex(0x1d63dc);
                   mat.emissiveIntensity = 0.5;
                 }
               }
-              continue; // This prevents the system opacity/color logic from overwriting our O/I colors
+              continue;
             }
 
             if (meshSex === "female" && sex === "male") {
@@ -3505,14 +3644,21 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
                 mat.opacity = baseOpacity * targetSystemOpacity;
               }
             }
-if (key === "integumentary") {
+
+            if (key === "integumentary") {
               if (!isoKey && !isHidden) {
                 child.visible = groupVisible;
               }
-              const isTranslucentSkin = targetSystemOpacity < 0.96;
+              const isTranslucentSkin = targetSystemOpacity < 0.96 || (ghostMode && !isSelected);
+              const effectiveSkinOpacity =
+                ghostMode && !isSelected
+                  ? Math.min(targetSystemOpacity, isDark ? 0.12 : 0.14)
+                  : targetSystemOpacity;
+              child.renderOrder = isTranslucentSkin ? 2 : 0;
               mat.side = isTranslucentSkin ? THREE.FrontSide : THREE.DoubleSide;
-              mat.depthWrite = targetSystemOpacity >= 0.85;
-              mat.opacity = targetSystemOpacity;
+              // Keep depthWrite on front-most peel surface so overlapping skin capsules never double-darken
+              mat.depthWrite = true;
+              mat.opacity = effectiveSkinOpacity;
               if (mat.transparent !== isTranslucentSkin) {
                 mat.transparent = isTranslucentSkin;
                 mat.needsUpdate = true;
@@ -3525,7 +3671,7 @@ if (key === "integumentary") {
               const physMat = mat as THREE.MeshPhysicalMaterial;
               if (physMat.sheenColor) {
                 physMat.sheenColor.set(activeSkinPreset.sheenHex);
-                physMat.sheen = isTranslucentSkin ? 0.08 : 0.24;
+                physMat.sheen = isTranslucentSkin ? 0.1 : 0.24;
               }
             } else if (child.userData.skinToneSync) {
               if (mat.color) {
@@ -3872,7 +4018,7 @@ if (key === "integumentary") {
             {hoveredInfo.label}
           </div>
           <div className="text-[9px] text-sky-300 font-medium">
-            {hoveredInfo.systemLabel} · Double-click to focus
+            {hoveredInfo.systemLabel} · {peelMode ? "Click to peel layer away" : "Double-click to focus"}
           </div>
         </div>
       )}
@@ -3939,9 +4085,9 @@ if (key === "integumentary") {
       )}
 
       {/* Unified Non-Overlapping Top HUD Row */}
-     <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex flex-col-reverse md:flex-row items-start justify-between gap-2">
-     {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
-     <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0">
+      <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex flex-col-reverse md:flex-row items-stretch md:items-start justify-between gap-2">
+        {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
+        <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0">
           {osceMode && (
             <div className="w-[90vw] max-w-[385px] rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2 bg-[#F7FAFF] dark:bg-[#141923]">
@@ -4229,15 +4375,17 @@ if (key === "integumentary") {
                   <Maximize2 className="w-3 h-3 text-[#5A6270] dark:text-[#969EAE]" />
                 </button>
               ) : (
-                <div className="w-[90vw] sm:w-[355px] rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md overflow-hidden">
+                <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md overflow-hidden">
                          
                        {/* Header + Search Bar */}
               <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <span className="block truncate text-[11px] font-medium text-[#2563EB] dark:text-[#7BA8FA]">
-                    {selectedStructure
+                    {activeMuscleDetail
+                      ? `${activeMuscleDetail.graysChapter} · ${selectedStructure?.systemLabel || "Muscular System"}`
+                      : selectedStructure
                       ? `${selectedStructure.graysChapter} · ${selectedStructure.systemLabel}`
-                      : "Full Human 7-System Atlas"}
+                      : "Full Human 9-System Atlas"}
                   </span>
                 </div>
 
@@ -4317,115 +4465,57 @@ if (key === "integumentary") {
                     autoFocus
                     className="w-full px-3 py-1.5 rounded-xl border border-[#D8DFEB] dark:border-[#2F333E] bg-white dark:bg-[#1C1F26] text-xs text-[#1D222B] dark:text-[#E5E9F0] outline-none focus:border-[#2563EB]"
                   />
-                 <div className="max-h-48 overflow-y-auto space-y-1">
+                  <div className="max-h-48 overflow-y-auto space-y-1">
                     {glbSearchResults.length > 0 && (
                       <>
                         <div className="px-2 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
                           3D GLB Meshes ({glbMeshEntries.length})
                         </div>
-                        {glbSearchResults.map((entry) => {
-                          const meta =
-                            STRUCTURE_CATALOG[entry.structureId] ||
-                            STRUCTURE_CATALOG.skeleton;
-                          return (
-                            <div
-                              key={entry.displayName}
-                              className={`flex items-center gap-1 px-1.5 py-1 rounded-lg transition-colors ${
-                                selectedMeshName === entry.displayName
-                                  ? "bg-[#E8F0FE] dark:bg-[#222B3C]"
-                                  : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E]"
-                              }`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSelectStructure(meta, entry.displayName)
-                                }
-                                className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-1.5 text-[#2B303A] dark:text-[#D5DAE3]"
-                              >
-                                <span className="truncate font-medium">
-                                  {entry.displayName}
-                                </span>
-                                <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
-                                  {entry.systemLabel.split(" ")[0]}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSearchAndIsolate(
-                                    meta,
-                                    entry.displayName,
-                                    "isolate"
-                                  )
-                                }
-                                title="Isolate this mesh"
-                                className="shrink-0 px-1.5 py-0.5 rounded bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
-                              >
-                                Isolate
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleSearchAndIsolate(
-                                    meta,
-                                    entry.displayName,
-                                    "popout"
-                                  )
-                                }
-                                title="Pop out & ghost surrounding tissue"
-                                className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
-                              >
-                                Pop Out
-                              </button>
-                            </div>
-                          );
-                        })}
+                        {glbSearchResults.map((entry) => (
+                          <button
+                            key={entry.displayName}
+                            type="button"
+                            onClick={() => {
+                              const meta =
+                                STRUCTURE_CATALOG[entry.structureId] ||
+                                STRUCTURE_CATALOG.skeleton;
+                              handleSelectStructure(meta, entry.displayName);
+                            }}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
+                              selectedMeshName === entry.displayName
+                                ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
+                                : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
+                            }`}
+                          >
+                            <span className="truncate font-medium">
+                              {entry.displayName}
+                            </span>
+                            <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                              {entry.systemLabel.split(" ")[0]}
+                            </span>
+                          </button>
+                        ))}
                       </>
                     )}
                     <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4]">
                       Gray's Atlas Regions & Structures
                     </div>
                     {searchResults.map((s) => (
-                      <div
+                      <button
                         key={s.id}
-                        className={`flex items-center gap-1 px-1.5 py-1 rounded-lg transition-colors ${
+                        type="button"
+                        onClick={() => handleSelectStructure(s)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
                           selectedStructure?.id === s.id && !selectedMeshName
-                            ? "bg-[#E8F0FE] dark:bg-[#222B3C]"
-                            : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E]"
+                            ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
+                            : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleSelectStructure(s)}
-                          className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-1.5 text-[#2B303A] dark:text-[#D5DAE3]"
-                        >
-                          <span className="truncate font-medium">{s.name}</span>
-                          <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
-                            {s.systemLabel.split(" ")[0]}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleSearchAndIsolate(s, null, "isolate")
-                          }
-                          title="Isolate this structure"
-                          className="shrink-0 px-1.5 py-0.5 rounded bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
-                        >
-                          Isolate
-                        </button>
-                    <button
-                          type="button"
-                          onClick={() =>
-                            handleSearchAndIsolate(s, null, "popout")
-                          }
-                          title="Pop out & ghost surrounding tissue"
-                          className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
-                        >
-                          Pop Out
-                        </button>
-                      </div>
+                        <span className="truncate font-medium">{s.name}</span>
+                        <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                          {s.systemLabel.split(" ")[0]}
+                        </span>
+                      </button>
                     ))}
                     {searchResults.length === 0 && glbSearchResults.length === 0 && (
                       <p className="text-[11px] text-[#6B7280] px-2 py-2">
@@ -4436,17 +4526,19 @@ if (key === "integumentary") {
                 </div>
               )}
 
- {/* Structure Details */}
+              {/* Structure Details */}
               {!plateCollapsed && selectedStructure && (
-                <div className="px-3.5 py-3 space-y-2.5 max-h-[52vh] md:max-h-[calc(100vh-140px)] overflow-y-auto pb-66">
+                <div className="px-3.5 py-3 space-y-2.5 max-h-[38vh] md:max-h-[70vh] overflow-y-auto overscroll-y-contain pb-5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="font-display text-[15px] font-semibold leading-snug text-[#1B1F27] dark:text-[#E6EAEF]">
                         {activeDisplayTitle}
                       </h2>
-                      {selectedMeshName && (
+                      {(activeMuscleDetail || selectedMeshName) && (
                         <p className="text-[10px] text-[#6B7280] dark:text-[#969EAE] truncate">
-                          Group: {selectedStructure.name}
+                          {activeMuscleDetail
+                            ? activeMuscleDetail.compartment
+                            : `Group: ${selectedStructure.name}`}
                         </p>
                       )}
                     </div>
@@ -4479,16 +4571,16 @@ if (key === "integumentary") {
                     </div>
                   </div>
 
-           {/* Dissection Action Bar */}
+                  {/* Dissection Action Bar */}
                   <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
                       onClick={handleTogglePopOut}
-                      title="Pull this selected part out of the body to inspect its 3D shape"
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                      title="Pull this selected part outward to inspect its 3D shape"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         popOutSelected
                           ? "bg-emerald-600 text-white"
-                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
                       }`}
                     >
                       <Maximize2 className="w-3 h-3" />
@@ -4496,9 +4588,9 @@ if (key === "integumentary") {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAutoSpotlight((v) => !v)}
-                      title="Auto-focus camera and ghost surrounding tissues whenever you click a part"
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                      onClick={handleToggleSpotlight}
+                      title="Focus and ghost surrounding tissues to spotlight this structure"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         autoSpotlight
                           ? "bg-[#2563EB] text-white"
                           : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
@@ -4596,13 +4688,16 @@ if (key === "integumentary") {
                         <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
                           Relations:{" "}
                         </strong>
-                        {selectedStructure.relations}
+                        {activeMuscleDetail?.relations || selectedStructure.relations}
                       </p>
                       <p className="text-xs text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
                         <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
                           Neurovascular:{" "}
                         </strong>
-                        {selectedStructure.bloodSupply}
+                        {activeMuscleDetail?.bloodSupply || selectedStructure.bloodSupply}
+                        {activeMuscleDetail?.innervation && !activeMuscleDetail.bloodSupply.includes(activeMuscleDetail.innervation)
+                          ? ` · Nerve: ${activeMuscleDetail.innervation}`
+                          : ""}
                       </p>
                       {crossLinkedStructures.length > 0 && (
                         <div className="pt-1">
@@ -4660,10 +4755,18 @@ if (key === "integumentary") {
                             </strong>
                             {activeOiai.innervation}
                           </p>
+                          {activeMuscleDetail?.bloodSupply && (
+                            <p className="text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
+                              <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                                Artery:{" "}
+                              </strong>
+                              {activeMuscleDetail.bloodSupply}
+                            </p>
+                          )}
                         </>
                       ) : (
                         <p className="text-[11px] text-[#6B7280] dark:text-[#969EAE]">
-                          Select a muscle or muscle compartment to view Origin, Insertion, Action, and Innervation (OIAI).
+                          Select a muscle, tendon, or retinaculum to view Origin, Insertion, Action, and Innervation (OIAI).
                         </p>
                       )}
                     </div>
@@ -4674,13 +4777,13 @@ if (key === "integumentary") {
                       <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
                         Surface Markings:{" "}
                       </strong>
-                      {selectedStructure.surfaceAnatomy}
+                      {activeMuscleDetail?.surfaceAnatomy || selectedStructure.surfaceAnatomy}
                     </p>
                   )}
 
                   {plateTab === "clinic" && (
                     <p className="text-xs text-[#2563EB] dark:text-[#7BA8FA] leading-relaxed">
-                      {selectedStructure.clinicalPearl}
+                      {activeMuscleDetail?.clinicalPearl || selectedStructure.clinicalPearl}
                     </p>
                   )}
 
@@ -4698,7 +4801,11 @@ if (key === "integumentary") {
                         onAskStudyBuddy(
                           activeDisplayTitle,
                           selectedStructure.systemLabel,
-                          `${selectedStructure.graysChapter}. Surface: ${selectedStructure.surfaceAnatomy} Relations: ${selectedStructure.relations} Blood/Nerve: ${selectedStructure.bloodSupply}`
+                          `${activeMuscleDetail?.graysChapter || selectedStructure.graysChapter}. ${
+                            activeMuscleDetail
+                              ? `Origin: ${activeMuscleDetail.origin} Insertion: ${activeMuscleDetail.insertion} Action: ${activeMuscleDetail.action} Innervation: ${activeMuscleDetail.innervation} Blood: ${activeMuscleDetail.bloodSupply}`
+                              : `Surface: ${selectedStructure.surfaceAnatomy} Relations: ${selectedStructure.relations} Blood/Nerve: ${selectedStructure.bloodSupply}`
+                          }`
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E1ECFC] text-xs font-medium text-[#2563EB] dark:text-[#7BA8FA]"
@@ -4711,7 +4818,7 @@ if (key === "integumentary") {
                       onClick={() => {
                         setLabOpen(true);
                         void handleRunDissectionPrep(
-                          `Focus strictly on ${activeDisplayTitle} (${selectedStructure.graysChapter}). Surface Anatomy: ${selectedStructure.surfaceAnatomy} Relations: ${selectedStructure.relations}`
+                          `Focus strictly on ${activeDisplayTitle} (${activeMuscleDetail?.graysChapter || selectedStructure.graysChapter}). Surface Anatomy: ${activeMuscleDetail?.surfaceAnatomy || selectedStructure.surfaceAnatomy} Relations: ${activeMuscleDetail?.relations || selectedStructure.relations}`
                         );
                       }}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#2563EB] dark:bg-[#60A5FA] text-white dark:text-[#0F131A] text-xs font-medium"
@@ -4749,10 +4856,10 @@ if (key === "integumentary") {
           )}
         </div>
 
-     {/* Top-Center Always-Visible Z-Anatomy Search Bar & Floating Selected-Part Pill */}
+        {/* Top-Center Always-Visible Z-Anatomy Search Bar & Selected-Part Pill (desktop) */}
         {!osceMode && (
-          <div className="pointer-events-auto hidden md:flex flex-col items-center flex-1 max-w-lg mx-2 relative gap-1.5">
-            <div className="hidden lg:block w-full relative">
+          <div className="pointer-events-auto hidden lg:flex flex-col items-center gap-1.5 flex-1 max-w-md mx-2 relative">
+            <div className="w-full relative">
               <div className="relative flex items-center">
                 <Search className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#969EAE] absolute left-3 pointer-events-none" />
                 <input
@@ -4781,7 +4888,7 @@ if (key === "integumentary") {
               </div>
 
               {searchOpen && (
-                <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-2xl bg-white/98 dark:bg-[#191B20]/98 border border-[#DDE3EE] dark:border-[#2D313B] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
+                <div className="mt-1.5 rounded-2xl bg-white/98 dark:bg-[#191B20]/98 border border-[#DDE3EE] dark:border-[#2D313B] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
                   <div className="flex items-center justify-between px-2 pb-1 border-b border-[#EDF1F7] dark:border-[#252831]">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
                       Quick Jump, Isolate & Pop Out
@@ -4806,7 +4913,7 @@ if (key === "integumentary") {
                         return (
                           <div
                             key={entry.displayName}
-                            className="flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                            className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
                           >
                             <button
                               type="button"
@@ -4825,11 +4932,7 @@ if (key === "integumentary") {
                             <button
                               type="button"
                               onClick={() =>
-                                handleSearchAndIsolate(
-                                  meta,
-                                  entry.displayName,
-                                  "isolate"
-                                )
+                                handleSearchAndIsolate(meta, entry.displayName, "isolate")
                               }
                               className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
                             >
@@ -4838,11 +4941,7 @@ if (key === "integumentary") {
                             <button
                               type="button"
                               onClick={() =>
-                                handleSearchAndIsolate(
-                                  meta,
-                                  entry.displayName,
-                                  "popout"
-                                )
+                                handleSearchAndIsolate(meta, entry.displayName, "popout")
                               }
                               className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
                             >
@@ -4859,7 +4958,7 @@ if (key === "integumentary") {
                   {searchResults.slice(0, 10).map((s) => (
                     <div
                       key={s.id}
-                      className="flex items-center gap-1 px-1.5 py-1 rounded-lg hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                      className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
                     >
                       <button
                         type="button"
@@ -4873,18 +4972,14 @@ if (key === "integumentary") {
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          handleSearchAndIsolate(s, null, "isolate")
-                        }
+                        onClick={() => handleSearchAndIsolate(s, null, "isolate")}
                         className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
                       >
                         Isolate
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
-                          handleSearchAndIsolate(s, null, "popout")
-                        }
+                        onClick={() => handleSearchAndIsolate(s, null, "popout")}
                         className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
                       >
                         Pop Out
@@ -4900,10 +4995,44 @@ if (key === "integumentary") {
               )}
             </div>
 
-            {/* Edit 3E: Floating Selected-Part Study Bar */}
-            {activeSelectionKey && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md max-w-full">
-                <span className="text-[11px] font-semibold text-[#1D222B] dark:text-[#E5E9F0] truncate max-w-[150px] pl-1">
+            {/* Peel Tool Active Banner or Floating Selected-Part Study Bar */}
+            {peelMode ? (
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#111827]/95 dark:bg-[#0B57D0]/95 text-white border border-white/15 shadow-lg backdrop-blur-md">
+                <Scissors className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="text-[11px] font-semibold">
+                  Peel Mode · Tap any structure ({hiddenKeys.length} peeled)
+                </span>
+                <div className="inline-flex items-center gap-1 ml-1">
+                  {hiddenKeys.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndoHide}
+                      className="px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-[10px] font-semibold"
+                    >
+                      Undo
+                    </button>
+                  )}
+                  {(hiddenKeys.length > 0 || peelLayer > 0) && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreAllHidden}
+                      className="px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-[10px] font-semibold"
+                    >
+                      Restore
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPeelMode(false)}
+                    className="px-2 py-0.5 rounded-lg bg-white text-[#111827] text-[10px] font-semibold"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : activeSelectionKey && (
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md max-w-full">
+                <span className="text-[11px] font-semibold text-[#1D222B] dark:text-[#E5E9F0] truncate max-w-[140px] pl-1">
                   {activeDisplayTitle}
                 </span>
                 <span className="h-3.5 w-px bg-[#DDE3EE] dark:bg-[#2D313B]" />
@@ -4911,7 +5040,7 @@ if (key === "integumentary") {
                   type="button"
                   onClick={handleTogglePopOut}
                   title="Pull this selected part out of the body to inspect its 3D shape"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     popOutSelected
                       ? "bg-emerald-600 text-white"
                       : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
@@ -4924,7 +5053,7 @@ if (key === "integumentary") {
                   type="button"
                   onClick={handleToggleIsolateSelected}
                   title="Isolate only this structure or restore all"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     isolatedKey === activeSelectionKey
                       ? "bg-[#2563EB] text-white"
                       : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-[#E8F0FE] dark:hover:bg-[#232D42]"
@@ -4935,9 +5064,9 @@ if (key === "integumentary") {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAutoSpotlight((v) => !v)}
+                  onClick={handleToggleSpotlight}
                   title="Auto-focus and ghost surrounding tissues on click"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     autoSpotlight
                       ? "bg-[#2563EB] text-white"
                       : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
@@ -4946,16 +5075,37 @@ if (key === "integumentary") {
                   <Sparkles className="w-2.5 h-2.5" />
                   Spotlight
                 </button>
+                <button
+                  type="button"
+                  onClick={handleHideSelected}
+                  title="Peel / hide this selected structure to expose deep layers"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/35 text-[10px] font-semibold transition-colors"
+                >
+                  <Scissors className="w-2.5 h-2.5" />
+                  Peel
+                </button>
+                {hiddenKeys.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleUndoHide}
+                    title="Undo last peel"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                  >
+                    <Undo2 className="w-2.5 h-2.5" />
+                    Undo
+                  </button>
+                )}
                 {(popOutSelected ||
                   isolatedKey ||
                   ghostOthers ||
                   autoSpotlight ||
+                  peelLayer > 0 ||
                   hiddenKeys.length > 0) && (
                   <button
                     type="button"
                     onClick={handleRestoreAllHidden}
-                    title="Reset Pop Out, Isolate, Ghost, Spotlight & Hidden parts"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100"
+                    title="Reset Pop Out, Isolate, Ghost, Spotlight & Peeled parts"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
                     Reset
@@ -4965,8 +5115,110 @@ if (key === "integumentary") {
             )}
           </div>
         )}
-        {/* Top-Right Controls: Tree, Origins/Insertions, Snapshot, OSCE Exam, Zen, Lab */}
+
+        {/* Mobile & Tablet Floating Quick Selected-Part & Peel Strip */}
+        {!osceMode && (activeSelectionKey || peelMode || hiddenKeys.length > 0) && (
+          <div className="pointer-events-auto lg:hidden w-full flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setPeelMode((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                peelMode
+                  ? "bg-[#2563EB] text-white"
+                  : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+              }`}
+            >
+              <Scissors className="w-3 h-3" />
+              {peelMode ? `Tap to Peel (${hiddenKeys.length})` : "Peel Tool"}
+            </button>
+            {activeSelectionKey && !peelMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleHideSelected}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                >
+                  <EyeOff className="w-3 h-3" />
+                  Peel Part
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTogglePopOut}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                    popOutSelected
+                      ? "bg-emerald-600 text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                  }`}
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  {popOutSelected ? "Back" : "Pop Out"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleIsolateSelected}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                    isolatedKey === activeSelectionKey
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                  }`}
+                >
+                  <Box className="w-3 h-3" />
+                  {isolatedKey === activeSelectionKey ? "All" : "Isolate"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleSpotlight}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                    autoSpotlight
+                      ? "bg-[#2563EB] text-white"
+                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                  }`}
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Spot
+                </button>
+              </>
+            )}
+            {hiddenKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoHide}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0"
+              >
+                <Undo2 className="w-3 h-3" />
+                Undo
+              </button>
+            )}
+            {(popOutSelected || isolatedKey || ghostOthers || autoSpotlight || peelLayer > 0 || hiddenKeys.length > 0) && (
+              <button
+                type="button"
+                onClick={handleRestoreAllHidden}
+                title="Reset all peeled & isolated parts"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-[11px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Top-Right Controls: Tree, Peel Tool, Origins/Insertions, Snapshot, OSCE Exam, Zen, Lab */}
         <div className="pointer-events-auto flex items-start gap-1.5 shrink-0 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setPeelMode((v) => !v)}
+            title="Click-to-Peel Tool: tap any structure directly on the 3D body to peel it away"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
+              peelMode
+                ? "bg-[#2563EB] text-white border-[#2563EB]"
+                : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB]"
+            }`}
+          >
+            <Scissors className="w-4 h-4" />
+            <span className="hidden xl:inline">{peelMode ? "Peel On" : "Peel"}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setTreeOpen((v) => !v)}
@@ -5870,7 +6122,7 @@ if (key === "integumentary") {
             </div>
 
             {hudExpanded && (
-              <div className="px-3 pb-3 pt-1.5 border-t border-[#EDF1F7] dark:border-[#252831] space-y-2.5">
+              <div className="px-3 pb-3 pt-1.5 border-t border-[#EDF1F7] dark:border-[#252831] space-y-2.5 max-h-[38vh] md:max-h-none overflow-y-auto">
                 {/* Row 1: System Toggles with Inline 0-100% Opacity Sliders */}
                 {filterMode === "systems" ? (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -5995,18 +6247,45 @@ if (key === "integumentary") {
                 {/* Row 2: Skin Ghost, X-Ray, Pulse, Pins, Explode, Slice */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleSystemLayer("integumentary")}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
-                        showSkinShell
-                          ? "bg-[#E8F0FE] dark:bg-[#222D42] border-[#93B8FA] dark:border-[#395589] text-[#2563EB] dark:text-[#7BA8FA]"
-                          : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] text-[#5A6270] dark:text-[#969EAE]"
-                      }`}
-                    >
-                      Skin Shell
-                    </button>
-                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D]">
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D] text-[10.5px] font-semibold">
+                      <span className="px-1.5 text-[#5A6270] dark:text-[#969EAE]">Skin:</span>
+                      <button
+                        type="button"
+                        onClick={() => setSkinPresentation("off")}
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          !showSkinShell
+                            ? "bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] shadow-2xs"
+                            : "text-[#5A6270] dark:text-[#969EAE]"
+                        }`}
+                      >
+                        Off
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSkinPresentation("peel")}
+                        title="Translucent skin peel (38%) showing deep muscles & neurovasculature"
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          showSkinShell && (systemOpacities.integumentary ?? 100) < 90
+                            ? "bg-[#2563EB] text-white"
+                            : "text-[#5A6270] dark:text-[#969EAE]"
+                        }`}
+                      >
+                        Peel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSkinPresentation("full")}
+                        title="Realistic opaque surface skin (100%)"
+                        className={`px-2 py-0.5 rounded-md transition-colors ${
+                          showSkinShell && (systemOpacities.integumentary ?? 100) >= 90
+                            ? "bg-[#2563EB] text-white"
+                            : "text-[#5A6270] dark:text-[#969EAE]"
+                        }`}
+                      >
+                        Full
+                      </button>
+                    </div>
+                    <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D]">
                       {SKIN_TONE_PRESETS.map((tone) => (
                         <button
                           key={tone.id}
@@ -6021,21 +6300,6 @@ if (key === "integumentary") {
                           style={{ backgroundColor: tone.hex }}
                         />
                       ))}
-      {showSkinShell && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSystemOpacity(
-                              "integumentary",
-                              (systemOpacities.integumentary ?? 100) >= 90 ? 40 : 100
-                            )
-                          }
-                          title="Toggle between realistic solid skin (100%) and translucent dissection peel (40%)"
-                          className="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white dark:bg-[#171920] text-[#2563EB] dark:text-[#7BA8FA] border border-[#DCE4F0] dark:border-[#303542]"
-                        >
-                          {(systemOpacities.integumentary ?? 100) >= 90 ? "Full Skin" : "Peel"}
-                        </button>
-                      )}
                     </div>
                     <button
                       type="button"
@@ -6087,6 +6351,50 @@ if (key === "integumentary") {
                         Pathology ({pathologyMeshCount})
                       </button>
                     )}
+
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D] text-[10.5px] font-semibold">
+                      <span className="px-1.5 text-[#5A6270] dark:text-[#969EAE]">Peel Layer:</span>
+                      <button
+                        type="button"
+                        onClick={() => applyPeelLayer(Math.max(0, peelLayer - 1) as 0 | 1 | 2 | 3 | 4)}
+                        disabled={peelLayer === 0}
+                        title="Restore 1 anatomical layer outward"
+                        className="px-1.5 py-0.5 rounded-md bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] disabled:opacity-40"
+                      >
+                        −
+                      </button>
+                      {(
+                        [
+                          { lvl: 0, label: "Intact" },
+                          { lvl: 1, label: "No Skin" },
+                          { lvl: 2, label: "Muscle Ghost" },
+                          { lvl: 3, label: "Deep Viscera" },
+                          { lvl: 4, label: "Core" },
+                        ] as const
+                      ).map((step) => (
+                        <button
+                          key={step.lvl}
+                          type="button"
+                          onClick={() => applyPeelLayer(step.lvl)}
+                          className={`px-1.5 py-0.5 rounded-md transition-colors ${
+                            peelLayer === step.lvl
+                              ? "bg-[#2563EB] text-white"
+                              : "text-[#5A6270] dark:text-[#969EAE] hover:text-[#1D222B] dark:hover:text-white"
+                          }`}
+                        >
+                          {step.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => applyPeelLayer(Math.min(4, peelLayer + 1) as 0 | 1 | 2 | 3 | 4)}
+                        disabled={peelLayer === 4}
+                        title="Peel 1 anatomical layer deeper"
+                        className="px-1.5 py-0.5 rounded-md bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] disabled:opacity-40"
+                      >
+                        +
+                      </button>
+                    </div>
 
                     <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D]">
                       <span className="text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC]">

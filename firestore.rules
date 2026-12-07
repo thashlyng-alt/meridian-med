@@ -1,10 +1,58 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each signed-in person can read and write only their own data.
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function isSignedIn() {
+      return request.auth != null;
     }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 140
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMetaDoc(data) {
+      return data.keys().hasAll(['updatedAt', 'deviceId', 'version', 'chunks'])
+        && data.keys().hasOnly(['updatedAt', 'deviceId', 'version', 'chunks', 'data'])
+        && (data.updatedAt is int || data.updatedAt is float)
+        && data.updatedAt >= 0
+        && data.deviceId is string
+        && data.deviceId.size() > 0
+        && data.deviceId.size() <= 120
+        && data.version is string
+        && data.version.size() > 0
+        && data.version.size() <= 120
+        && data.chunks is int
+        && data.chunks >= 0
+        && data.chunks <= 25
+        && (!('data' in data) || (data.data is string && data.data.size() <= 250000));
+    }
+
+    function isValidChunkDoc(data) {
+      return data.keys().hasAll(['version', 'data'])
+        && data.keys().hasOnly(['version', 'data'])
+        && data.version is string
+        && data.version.size() > 0
+        && data.version.size() <= 120
+        && data.data is string
+        && data.data.size() <= 250000;
+    }
+
+    // Per-user synchronized workspace entries and chunked slices
+    match /users/{userId}/sync/{syncDocId} {
+      allow get: if isOwner(userId) && isValidId(syncDocId);
+      allow list: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && isValidId(syncDocId)
+        && (isValidMetaDoc(request.resource.data) || isValidChunkDoc(request.resource.data));
+      allow delete: if isOwner(userId) && isValidId(syncDocId);
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

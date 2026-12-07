@@ -12,17 +12,20 @@ import {
   Sparkles,
   Target,
   Trash2,
+  WifiOff,
   XCircle,
   Zap,
 } from "lucide-react";
 import type {
   AskLaterItem,
   ExamTrack,
+  FlashcardDeck,
   SavedQuiz,
   SmartStudyItem,
   SmartStudySet,
   WeakSpotTopic,
 } from "../types";
+import { buildOfflineSmartStudySet } from "../utils/offlineStudyEngine";
 
 interface SmartStudyTabProps {
   track: ExamTrack;
@@ -30,6 +33,7 @@ interface SmartStudyTabProps {
   onSaveSmartStudySet: (setItem: SmartStudySet) => void;
   onDeleteSmartStudySet: (id: string) => void;
   quizzes: SavedQuiz[];
+  decks?: FlashcardDeck[];
   weakSpots: WeakSpotTopic[];
   onLogWeakSpot: (topic: string, source: WeakSpotTopic["source"], detail: string) => void;
   onQueueAskLater?: (item: Omit<AskLaterItem, "id" | "queuedAt" | "status">) => void;
@@ -105,6 +109,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   smartStudySets,
   onSaveSmartStudySet,
   onDeleteSmartStudySet,
+  decks = [],
   weakSpots,
   onLogWeakSpot,
   onQueueAskLater,
@@ -234,6 +239,25 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
     }
   };
 
+  const handleBuildOfflineSmartSet = () => {
+    setGenError(null);
+    const built = buildOfflineSmartStudySet({
+      topic: topic.trim(),
+      notes: notes.trim(),
+      decks,
+      count: itemCount,
+      track,
+    });
+    if (built.items.length === 0) {
+      setGenError(
+        "Add bullet notes (e.g. 'Term: Explanation' or clinical sentences) or create a flashcard deck first to build an offline Smart Study loop."
+      );
+      return;
+    }
+    onSaveSmartStudySet(built);
+    resetSessionForSet(built);
+  };
+
   const evaluateResult = (isCorrect: boolean, chosenLabel?: string) => {
     if (!activeItem || revealedFeedback) return;
     setRevealedFeedback({ correct: isCorrect, chosen: chosenLabel });
@@ -330,14 +354,24 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             placeholder="Topic (e.g. Cranial Nerve Palsies, Antibiotics, ECG Rhythms)..."
             className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional key points or guidelines to drill..."
-              className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+              placeholder="Paste Term: Explanation lines or clinical points..."
+              className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
             />
+            <button
+              type="button"
+              onClick={handleBuildOfflineSmartSet}
+              disabled={!topic.trim() && !notes.trim() && decks.length === 0}
+              title="Parse notes or saved flashcards into a cloze/MCQ mastery loop 100% offline"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <WifiOff className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              Build Offline
+            </button>
             <button
               type="button"
               onClick={handleGenerateSmartSet}
@@ -358,6 +392,10 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             </button>
           </div>
         </div>
+
+        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+          Offline-ready: use <strong>Build Offline</strong> to turn pasted notes or your Active Recall decks into an instant cloze, typing, and MCQ loop with zero internet.
+        </p>
 
         {activeWeakSpots.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E2E5] dark:border-[#333537]">
