@@ -2268,8 +2268,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 {selectedSources.length} of {sources.length} active · Pin/reorder
               </p>
             </div>
-            <div className="flex items-center gap-1">
-     <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setShowAddSource(true)}
@@ -2279,25 +2278,6 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 Add
               </button>
             </div>
-                <button
-                  type="button"
-                  onClick={handleSaveStudioToSources}
-                  title="Pin this Studio note into Sources"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                  To Sources
-                </button>
-              </>
-            )}
-          </div>
-            <button
-              onClick={() => setShowAddSource(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-cyan-500/15 hover:bg-[#D3E3FD] dark:hover:bg-cyan-500/25 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add
-            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-4">
@@ -2635,10 +2615,12 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
                       : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
                   }`}
-                >
+                >>
                   <PanelRight className="w-3 h-3" />
                   Studio
                 </button>
+              </div>
+            </div>
           )}
 
           {/* Chat Stream */}
