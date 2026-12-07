@@ -2269,35 +2269,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </p>
             </div>
             <div className="flex items-center gap-1">
-        <button
-                  type="button"
-                  onClick={() => {
-                    // This toggles between showing the studio (three_pane) 
-                    // and hiding it (sources_chat)
-                    onNotebookLayoutChange?.(
-                      showDesktopStudio ? "sources_chat" : "three_pane"
-                    );
-                  }}
-                  title="Toggle Studio Panel"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
-                    showDesktopStudio
-                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
-                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
-                  }`}
-                >
-                  <PanelRight className="w-3 h-3" />
-                  Studio
-                </button>
-            {studioOutput && !studioLoading && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setStudioExpanded(true)}
-                  title="Expand Studio Reader"
-                  className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 transition cursor-pointer"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
+     <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setShowAddSource(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-cyan-500/15 hover:bg-[#D3E3FD] dark:hover:bg-cyan-500/25 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add
+              </button>
+            </div>
                 <button
                   type="button"
                   onClick={handleSaveStudioToSources}
@@ -2641,29 +2622,30 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onNotebookLayoutChange(
-                      isSwapped ? "three_pane" : "swapped_studio"
-                    )
-                  }
-                  title="Swap Sources & Studio sides"
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl transition-colors cursor-pointer ${
-                    isSwapped
-                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300"
+                  onClick={() => {
+                    if (showDesktopStudio) {
+                      onNotebookLayoutChange?.(showDesktopSources ? "sources_chat" : "focus_chat");
+                    } else {
+                      onNotebookLayoutChange?.(showDesktopSources ? "three_pane" : "chat_studio");
+                    }
+                  }}
+                  title={showDesktopStudio ? "Collapse Studio Panel" : "Expand Studio Panel"}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    showDesktopStudio
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
                       : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
                   }`}
                 >
-                  <ArrowLeftRight className="w-3 h-3" />
+                  <PanelRight className="w-3 h-3" />
+                  Studio
                 </button>
-              </div>
-            </div>
           )}
 
           {/* Chat Stream */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-7 pt-6 pb-6">
             <div className="max-w-2xl mx-auto">
               {messages.length === 0 ? (
-                <div className="pt-8 sm:pt-12 space-y-8">
+              <div className="pt-6 sm:pt-8 pb-12 space-y-6">
                   <div className="space-y-2">
                     <div className="inline-flex items-center gap-2 text-xs text-[#5F6368] dark:text-slate-400">
                       <GeminiSpark size={18} />
@@ -3161,9 +3143,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               void handleDroppedFiles(Array.from(e.dataTransfer.files));
             }
           }}
-          className={`${
+         className={`${
             mobileTab === "studio" ? "flex" : "hidden"
-          } lg:flex ${studioOrderCls} relative flex-1 flex-col min-w-0 bg-[#FAFBFD] dark:bg-[#0E121B] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
+          } ${showDesktopStudio ? "lg:flex" : "lg:hidden"} ${studioOrderCls} flex-col w-full lg:w-[320px] xl:w-[360px] shrink-0 bg-[#FAFBFD] dark:bg-[#0E121B] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
             isStudioDragOver
               ? "border-cyan-500 ring-2 ring-cyan-500/40"
               : "border-[#E3E9F2] dark:border-white/10"
