@@ -2269,18 +2269,23 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </p>
             </div>
             <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() =>
-                onNotebookLayoutChange?.(
-                  showDesktopSources ? "sources_chat" : "three_pane"
-                )
-              }
-              title="Collapse Studio Panel (Focus Mode)"
-              className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-slate-500 dark:text-slate-300 transition cursor-pointer"
-            >
-              <Minimize2 className="w-3.5 h-3.5" />
-            </button>
+        <button
+                  type="button"
+                  onClick={() => {
+                    // If currently showing studio, hide it (switch to sources_chat). 
+                    // Otherwise, show it (three_pane).
+                    onNotebookLayoutChange?.(showDesktopStudio ? "sources_chat" : "three_pane");
+                  }}
+                  title="Toggle Studio Panel"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    showDesktopStudio
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <PanelRight className="w-3 h-3" />
+                  Studio
+                </button>
             {studioOutput && !studioLoading && (
               <>
                 <button
