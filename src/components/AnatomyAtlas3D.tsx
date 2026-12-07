@@ -582,31 +582,7 @@ function resolveDynamicOiai(
     insertion: "Distal skeletal attachment site crossing the joint.",
     action: "Produces joint movement, stabilization, and tensile load transfer.",
     innervation: "Segmental peripheral nerve innervation.",
-  };
-}
-  structureId: string,
-  meshName: string | null
-): { origin: string; insertion: string; action: string; innervation: string } | null {
-  const m = `${meshName || ""} ${structureId}`.toLowerCase();
-  
-  if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
-  if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
-  if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
-  if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
-  if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
-  if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
-  if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
-  if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
-  if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator/.test(m)) return OIAI_LOOKUP.biceps_forearm;
-  if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
-
-  return OIAI_LOOKUP[structureId] || {
-    origin: "Proximal skeletal attachment site on bone or tendon.",
-    insertion: "Distal skeletal attachment site crossing one or more joints.",
-    action: "Produces joint movement and postural stabilization.",
-    innervation: "Segmental nerve supply from peripheral nerve branches.",
-  };
-}
+ 
 function makeInitialVisibleSystems(
   initial: BodySystemId,
   includeMuscularOnAll = false,
