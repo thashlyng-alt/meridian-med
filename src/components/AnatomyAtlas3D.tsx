@@ -581,8 +581,10 @@ function resolveDynamicOiai(
     origin: "Proximal skeletal attachment site on bone or fascia.",
     insertion: "Distal skeletal attachment site crossing the joint.",
     action: "Produces joint movement, stabilization, and tensile load transfer.",
-    innervation: "Segmental peripheral nerve innervation.",
- 
+ innervation: "Segmental peripheral nerve innervation.",
+  };
+}
+
 function makeInitialVisibleSystems(
   initial: BodySystemId,
   includeMuscularOnAll = false,
@@ -3101,45 +3103,6 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
         struct.system === "muscular" ||
         /muscle|tendon|retinaculum|fascia|ligament/i.test(lower)
       ) {
-        setPlateTab("oiai");
-      }
-
-      if (shouldFocus || autoSpotlightRef.current) {
-        requestAnimationFrame(() => {
-          focusKeyFnRef.current?.(customName || hitId);
-        });
-      }
-    };
-      if (osceModeRef.current === "spotter" || osceModeRef.current === "locate") return;
-      let hitId = (hitMesh.userData.structureId as string) || "";
-      let customName =
-        (hitMesh.userData.meshDisplayName as string | undefined) || hitMesh.name || null;
-
-      // Clean trailing typos like "Musclel"
-      if (customName) {
-        customName = customName.replace(/muscle[l1]$/i, "Muscle").trim();
-      }
-
-      // Smart catalog fallback if GLB structureId is generic or misassigned
-      const lower = `${customName || ""} ${hitId}`.toLowerCase();
-      if (/rectus femoris|vastus|quadriceps|patellar|sartorius|gracilis|femur|hamstring/.test(lower)) {
-        hitId = "quadriceps_hamstrings";
-      } else if (/biceps brachii|brachialis|triceps|pronator|supinator/.test(lower)) {
-        hitId = "biceps_forearm";
-      } else if (/pectoralis|deltoid/.test(lower)) {
-        hitId = "pectoralis_deltoid";
-      } else if (/gastrocnem|soleus|achilles/.test(lower)) {
-        hitId = "gastrocnemius_soleus";
-      }
-
- const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
-      setSelectedStructure(struct);
-      setSelectedMeshName(customName);
-      
-      // Auto-expand panel and switch to OIAI on click
-      setPlateHidden(false);
-      setPlateCollapsed(false);
-      if (struct.system === "muscular" || /muscle|tendon/i.test(lower)) {
         setPlateTab("oiai");
       }
 
