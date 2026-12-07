@@ -3046,9 +3046,16 @@ const handleSelectSkinTone = (toneId: string) => {
       const hitId = hitMesh.userData.structureId as string;
       const customName =
         (hitMesh.userData.meshDisplayName as string | undefined) || null;
-      if (hitId && STRUCTURE_CATALOG[hitId]) {
-        setSelectedStructure(STRUCTURE_CATALOG[hitId]);
+     if (hitId && STRUCTURE_CATALOG[hitId]) {
+        const struct = STRUCTURE_CATALOG[hitId];
+        setSelectedStructure(struct);
         setSelectedMeshName(customName);
+        
+        // This switches the tab to OIAI automatically if it's a muscle
+        if (struct.system === "muscular") {
+          setPlateTab("oiai");
+        }
+
         if (shouldFocus || autoSpotlightRef.current) {
           requestAnimationFrame(() => {
             focusKeyFnRef.current?.(customName || hitId);
@@ -3256,7 +3263,7 @@ const handleSelectSkinTone = (toneId: string) => {
             const meshKey = getMeshSelectionKey(child);
             const meta = STRUCTURE_CATALOG[sId];
             const meshSex = child.userData.sex as BiologicalSex | undefined;
-            const attachmentType = child.userData.attachmentType as
+           const attachmentType = child.userData.attachmentType as
               | "origin"
               | "insertion"
               | undefined;
@@ -3267,21 +3274,19 @@ const handleSelectSkinTone = (toneId: string) => {
                 mat.transparent = false;
                 mat.opacity = 1.0;
                 mat.depthWrite = true;
+                
+                // Force colors for Origin (Red) and Insertion (Blue)
                 if (attachmentType === "origin") {
-                  mat.color.setHex(0xd62839); // Bright Red for Origin
-                  if (mat.emissive) {
-                    mat.emissive.setHex(0xd62839);
-                    mat.emissiveIntensity = 0.45;
-                  }
+                  mat.color.setHex(0xd62839); // Red
+                  mat.emissive.setHex(0xd62839);
+                  mat.emissiveIntensity = 0.5;
                 } else if (attachmentType === "insertion") {
-                  mat.color.setHex(0x1d63dc); // Bright Blue for Insertion
-                  if (mat.emissive) {
-                    mat.emissive.setHex(0x1d63dc);
-                    mat.emissiveIntensity = 0.45;
-                  }
+                  mat.color.setHex(0x1d63dc); // Blue
+                  mat.emissive.setHex(0x1d63dc);
+                  mat.emissiveIntensity = 0.5;
                 }
               }
-              continue;
+              continue; // This prevents the system opacity/color logic from overwriting our O/I colors
             }
 
             if (meshSex === "female" && sex === "male") {
