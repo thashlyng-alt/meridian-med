@@ -3064,11 +3064,13 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
         hitId = "gastrocnemius_soleus";
       }
 
-      const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
+ const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
       setSelectedStructure(struct);
       setSelectedMeshName(customName);
       
-      // Auto switch tab to OIAI if muscular
+      // Auto-expand panel and switch to OIAI on click
+      setPlateHidden(false);
+      setPlateCollapsed(false);
       if (struct.system === "muscular" || /muscle|tendon/i.test(lower)) {
         setPlateTab("oiai");
       }
