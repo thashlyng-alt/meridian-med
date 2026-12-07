@@ -545,20 +545,24 @@ function resolveDynamicOiai(
   structureId: string,
   meshName: string | null
 ): { origin: string; insertion: string; action: string; innervation: string } | null {
-  const m = (meshName || "").toLowerCase();
-  if (m) {
-    if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
-    if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
-    if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
-    if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
-    if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
-    if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
-    if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
-    if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
-    if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator/.test(m)) return OIAI_LOOKUP.biceps_forearm;
-    if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
-  }
-  return OIAI_LOOKUP[structureId] || null;
+  const m = `${meshName || ""} ${structureId}`.toLowerCase();
+  if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
+  if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
+  if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
+  if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
+  if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
+  if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
+  if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
+  if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
+  if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator/.test(m)) return OIAI_LOOKUP.biceps_forearm;
+  if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
+
+  return OIAI_LOOKUP[structureId] || {
+    origin: "Anatomical attachment proximal to the joint axis.",
+    insertion: "Distal skeletal attachment site.",
+    action: "Stabilizes and produces movement across adjacent skeletal articulations.",
+    innervation: "Segmental peripheral nerve supply (PNS).",
+  };
 }
 
 function makeInitialVisibleSystems(
@@ -3052,20 +3056,21 @@ const handleSelectSkinTone = (toneId: string) => {
         }
       }
     };
-    const onPointerUp = (e: PointerEvent) => {
+ const onPointerUp = (e: PointerEvent) => {
       isPointerDown = false;
       const dist = Math.hypot(
         e.clientX - pointerDownPos.x,
         e.clientY - pointerDownPos.y
       );
-      if (dist > 6) return;
+      if (dist > 10) return; // slightly higher threshold for touch taps
 
       const { hits } = pickHit(e.clientX, e.clientY);
       if (hits.length > 0) {
         if (osceModeRef.current === "locate") {
           onLocateClickRef.current?.(hits[0].object);
         } else {
-          selectHitMesh(hits[0].object, false);
+          // Instantly select and focus on mobile/tablet tap
+          selectHitMesh(hits[0].object, true);
         }
       }
     };
