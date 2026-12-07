@@ -546,6 +546,7 @@ function resolveDynamicOiai(
   meshName: string | null
 ): { origin: string; insertion: string; action: string; innervation: string } | null {
   const m = `${meshName || ""} ${structureId}`.toLowerCase();
+  
   if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
   if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
   if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
@@ -558,13 +559,12 @@ function resolveDynamicOiai(
   if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
 
   return OIAI_LOOKUP[structureId] || {
-    origin: "Anatomical attachment proximal to the joint axis.",
-    insertion: "Distal skeletal attachment site.",
-    action: "Stabilizes and produces movement across adjacent skeletal articulations.",
-    innervation: "Segmental peripheral nerve supply (PNS).",
+    origin: "Proximal skeletal attachment site on bone or tendon.",
+    insertion: "Distal skeletal attachment site crossing one or more joints.",
+    action: "Produces joint movement and postural stabilization.",
+    innervation: "Segmental nerve supply from peripheral nerve branches.",
   };
 }
-
 function makeInitialVisibleSystems(
   initial: BodySystemId,
   includeMuscularOnAll = false,
@@ -3261,8 +3261,26 @@ const handleSelectSkinTone = (toneId: string) => {
               | "insertion"
               | undefined;
 
-            if (attachmentType && !attachmentsOn) {
-              child.visible = false;
+            if (attachmentType) {
+              child.visible = attachmentsOn;
+              if (attachmentsOn) {
+                mat.transparent = false;
+                mat.opacity = 1.0;
+                mat.depthWrite = true;
+                if (attachmentType === "origin") {
+                  mat.color.setHex(0xd62839); // Bright Red for Origin
+                  if (mat.emissive) {
+                    mat.emissive.setHex(0xd62839);
+                    mat.emissiveIntensity = 0.45;
+                  }
+                } else if (attachmentType === "insertion") {
+                  mat.color.setHex(0x1d63dc); // Bright Blue for Insertion
+                  if (mat.emissive) {
+                    mat.emissive.setHex(0x1d63dc);
+                    mat.emissiveIntensity = 0.45;
+                  }
+                }
+              }
               continue;
             }
 
