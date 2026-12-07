@@ -2575,25 +2575,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
             </div>
           )}
-          {onNotebookLayoutChange && (
-            <div className="hidden lg:flex items-center justify-between px-4 py-2.5 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F]/80 text-[11px]">
+      {onNotebookLayoutChange && (
+            <div className="hidden lg:flex items-center justify-between px-4 py-2 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F]/80 text-[11px]">
               <span className="text-[#5F6368] dark:text-slate-400 font-medium">
                 {selectedSources.length} active sources grounded
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() =>
                     onNotebookLayoutChange(
-                      showDesktopSources
-                        ? showDesktopStudio
-                          ? "chat_studio"
-                          : "focus_chat"
-                        : showDesktopStudio
-                        ? "three_pane"
-                        : "sources_chat"
+                      showDesktopSources ? "sources_chat" : "three_pane"
                     )
                   }
+                  title="Toggle Sources Pane"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
                     showDesktopSources
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
@@ -2607,31 +2602,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   type="button"
                   onClick={() =>
                     onNotebookLayoutChange(
-                      notebookLayout === "focus_chat" ? "three_pane" : "focus_chat"
+                      showDesktopStudio ? "sources_chat" : "three_pane"
                     )
                   }
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
-                    notebookLayout === "focus_chat"
-                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
-                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
-                  }`}
-                >
-                  <Maximize2 className="w-3 h-3" />
-                  Focus
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNotebookLayoutChange(
-                      showDesktopStudio
-                        ? showDesktopSources
-                          ? "sources_chat"
-                          : "focus_chat"
-                        : showDesktopSources
-                        ? "three_pane"
-                        : "chat_studio"
-                    )
-                  }
+                  title="Collapse Studio Panel (Focus Mode)"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
                     showDesktopStudio
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
@@ -2640,6 +2614,23 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 >
                   <PanelRight className="w-3 h-3" />
                   Studio
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNotebookLayoutChange(
+                      notebookLayout === "focus_chat" ? "three_pane" : "focus_chat"
+                    )
+                  }
+                  title="True Focus Mode (Hide both sidebars)"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
+                    notebookLayout === "focus_chat"
+                      ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
+                      : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
+                  }`}
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  Focus
                 </button>
                 <button
                   type="button"
@@ -2660,7 +2651,6 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
             </div>
           )}
-
           {noticeBanner && (
             <div className="mx-4 mt-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-300">
               {noticeBanner}
