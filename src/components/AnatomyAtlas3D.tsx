@@ -3041,26 +3041,42 @@ const handleSelectSkinTone = (toneId: string) => {
       }
     };
 
-   const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
+const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       if (osceModeRef.current === "spotter" || osceModeRef.current === "locate") return;
-      const hitId = hitMesh.userData.structureId as string;
-      const customName =
-        (hitMesh.userData.meshDisplayName as string | undefined) || null;
-     if (hitId && STRUCTURE_CATALOG[hitId]) {
-        const struct = STRUCTURE_CATALOG[hitId];
-        setSelectedStructure(struct);
-        setSelectedMeshName(customName);
-        
-        // This switches the tab to OIAI automatically if it's a muscle
-        if (struct.system === "muscular") {
-          setPlateTab("oiai");
-        }
+      let hitId = (hitMesh.userData.structureId as string) || "";
+      let customName =
+        (hitMesh.userData.meshDisplayName as string | undefined) || hitMesh.name || null;
 
-        if (shouldFocus || autoSpotlightRef.current) {
-          requestAnimationFrame(() => {
-            focusKeyFnRef.current?.(customName || hitId);
-          });
-        }
+      // Clean trailing typos like "Musclel"
+      if (customName) {
+        customName = customName.replace(/muscle[l1]$/i, "Muscle").trim();
+      }
+
+      // Smart catalog fallback if GLB structureId is generic or misassigned
+      const lower = `${customName || ""} ${hitId}`.toLowerCase();
+      if (/rectus femoris|vastus|quadriceps|patellar|sartorius|gracilis|femur|hamstring/.test(lower)) {
+        hitId = "quadriceps_hamstrings";
+      } else if (/biceps brachii|brachialis|triceps|pronator|supinator/.test(lower)) {
+        hitId = "biceps_forearm";
+      } else if (/pectoralis|deltoid/.test(lower)) {
+        hitId = "pectoralis_deltoid";
+      } else if (/gastrocnem|soleus|achilles/.test(lower)) {
+        hitId = "gastrocnemius_soleus";
+      }
+
+      const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
+      setSelectedStructure(struct);
+      setSelectedMeshName(customName);
+      
+      // Auto switch tab to OIAI if muscular
+      if (struct.system === "muscular" || /muscle|tendon/i.test(lower)) {
+        setPlateTab("oiai");
+      }
+
+      if (shouldFocus || autoSpotlightRef.current) {
+        requestAnimationFrame(() => {
+          focusKeyFnRef.current?.(customName || hitId);
+        });
       }
     };
  const onPointerUp = (e: PointerEvent) => {
@@ -4387,9 +4403,9 @@ if (key === "integumentary") {
                 </div>
               )}
 
-              {/* Structure Details */}
+ {/* Structure Details */}
               {!plateCollapsed && selectedStructure && (
-                <div className="px-3.5 py-3 space-y-2.5 max-h-[75vh] overflow-y-auto">
+                <div className="px-3.5 py-3 space-y-2.5 max-h-[calc(100vh-140px)] overflow-y-auto pb-6">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h2 className="font-display text-[15px] font-semibold leading-snug text-[#1B1F27] dark:text-[#E6EAEF]">
