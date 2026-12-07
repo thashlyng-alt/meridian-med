@@ -2600,7 +2600,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   <Maximize2 className="w-3 h-3" />
                   Focus
                 </button>
-                <button
+              <button
                   type="button"
                   onClick={() => {
                     if (showDesktopStudio) {
@@ -2615,7 +2615,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
                       : "text-[#5F6368] dark:text-slate-400 hover:bg-[#E4EBF5] dark:hover:bg-white/5"
                   }`}
-                >>
+                >
                   <PanelRight className="w-3 h-3" />
                   Studio
                 </button>
