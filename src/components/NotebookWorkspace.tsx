@@ -2268,6 +2268,41 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 {selectedSources.length} of {sources.length} active · Pin/reorder
               </p>
             </div>
+            <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                onNotebookLayoutChange?.(
+                  showDesktopSources ? "sources_chat" : "three_pane"
+                )
+              }
+              title="Collapse Studio Panel (Focus Mode)"
+              className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-slate-500 dark:text-slate-300 transition cursor-pointer"
+            >
+              <Minimize2 className="w-3.5 h-3.5" />
+            </button>
+            {studioOutput && !studioLoading && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStudioExpanded(true)}
+                  title="Expand Studio Reader"
+                  className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 transition cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveStudioToSources}
+                  title="Pin this Studio note into Sources"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  To Sources
+                </button>
+              </>
+            )}
+          </div>
             <button
               onClick={() => setShowAddSource(true)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-cyan-500/15 hover:bg-[#D3E3FD] dark:hover:bg-cyan-500/25 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400 transition-colors whitespace-nowrap cursor-pointer"
