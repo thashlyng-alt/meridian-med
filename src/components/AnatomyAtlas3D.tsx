@@ -547,6 +547,48 @@ function resolveDynamicOiai(
 ): { origin: string; insertion: string; action: string; innervation: string } | null {
   const m = `${meshName || ""} ${structureId}`.toLowerCase();
   
+  // Retinacula & Special Fibrous Bands
+  if (/flexor retinaculum|transverse carpal ligament/.test(m)) {
+    return {
+      origin: "Tubercle of scaphoid & crest of trapezium (radial / lateral attachment).",
+      insertion: "Hook of hamate & pisiform bone (ulnar / medial attachment).",
+      action: "Forms the roof of the Carpal Tunnel; prevents bowstringing of flexor tendons and maintains carpal arch.",
+      innervation: "Not a muscle (fibrous connective band). Contains Median Nerve in tunnel beneath it; Ulnar Nerve passes superficially via Guyon's canal.",
+    };
+  }
+  if (/extensor retinaculum/.test(m)) {
+    return {
+      origin: "Lateral margin of distal radius.",
+      insertion: "Medial side of triquetral & pisiform bones; styloid process of ulna.",
+      action: "Holds 6 extensor tendon compartments in place over the wrist joint preventing bowstringing during extension.",
+      innervation: "Fibrous connective band (no direct motor innervation; overlying sensation by superficial radial & dorsal ulnar cutaneous nerves).",
+    };
+  }
+
+  // Muscles
+  if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
+  if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
+  if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
+  if (/supraspinatus|infraspinatus|teres minor|subscapularis/.test(m)) return OIAI_LOOKUP.rotator_cuff;
+  if (/glute/.test(m)) return OIAI_LOOKUP.gluteus;
+  if (/gastrocnem|soleus|achilles|calcaneal tendon/.test(m)) return OIAI_LOOKUP.gastrocnemius_soleus;
+  if (/rectus abdominis|oblique|transversus abdominis/.test(m)) return OIAI_LOOKUP.rectus_abdominis;
+  if (/pectoralis|deltoid/.test(m)) return OIAI_LOOKUP.pectoralis_deltoid;
+  if (/quadriceps|rectus femoris|vastus|hamstring|semitend|semimemb|sartorius|gracilis|adductor/.test(m)) return OIAI_LOOKUP.quadriceps_hamstrings;
+  if (/biceps|brachialis|brachioradialis|triceps|flexor|extensor|pronator|supinator|carpi|digitorum|pollicis/.test(m)) return OIAI_LOOKUP.biceps_forearm;
+
+  return OIAI_LOOKUP[structureId] || {
+    origin: "Proximal skeletal attachment site on bone or fascia.",
+    insertion: "Distal skeletal attachment site crossing the joint.",
+    action: "Produces joint movement, stabilization, and tensile load transfer.",
+    innervation: "Segmental peripheral nerve innervation.",
+  };
+}
+  structureId: string,
+  meshName: string | null
+): { origin: string; insertion: string; action: string; innervation: string } | null {
+  const m = `${meshName || ""} ${structureId}`.toLowerCase();
+  
   if (/trapez/.test(m)) return OIAI_LOOKUP.trapezius;
   if (/latissimus/.test(m)) return OIAI_LOOKUP.latissimus_dorsi;
   if (/sternocleidomastoid/.test(m)) return OIAI_LOOKUP.sternocleidomastoid;
@@ -3047,6 +3089,56 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
       let customName =
         (hitMesh.userData.meshDisplayName as string | undefined) || hitMesh.name || null;
 
+      // Clean trailing typos like "Musclel" or "Wristl"
+      if (customName) {
+        customName = customName
+          .replace(/muscle[l1]$/i, "Muscle")
+          .replace(/wrist[l1]$/i, "Wrist")
+          .trim();
+      }
+
+      const lower = `${customName || ""} ${hitId}`.toLowerCase();
+
+      // Smart catalog matching based on mesh name
+      if (/rectus femoris|vastus|quadriceps|patellar|sartorius|gracilis|femur|hamstring/.test(lower)) {
+        hitId = "quadriceps_hamstrings";
+      } else if (/retinaculum|carpal|wrist|hand|flexor carpi|extensor carpi|brachioradialis|biceps|forearm/.test(lower)) {
+        hitId = "biceps_forearm";
+      } else if (/pectoralis|deltoid/.test(lower)) {
+        hitId = "pectoralis_deltoid";
+      } else if (/gastrocnem|soleus|achilles|tibia|fibula/.test(lower)) {
+        hitId = "gastrocnemius_soleus";
+      } else if (/intercostal|rib|sternum/.test(lower)) {
+        hitId = "skeleton";
+      }
+
+      const struct = STRUCTURE_CATALOG[hitId] || STRUCTURE_CATALOG.skeleton;
+      setSelectedStructure(struct);
+      setSelectedMeshName(customName);
+
+      // Force-expand the card so mobile phones and laptops see the OIAI card immediately
+      setPlateHidden(false);
+      setPlateCollapsed(false);
+
+      // Auto-switch to OIAI tab if muscle, tendon, or retinaculum
+      if (
+        struct.system === "muscular" ||
+        /muscle|tendon|retinaculum|fascia|ligament/i.test(lower)
+      ) {
+        setPlateTab("oiai");
+      }
+
+      if (shouldFocus || autoSpotlightRef.current) {
+        requestAnimationFrame(() => {
+          focusKeyFnRef.current?.(customName || hitId);
+        });
+      }
+    };
+      if (osceModeRef.current === "spotter" || osceModeRef.current === "locate") return;
+      let hitId = (hitMesh.userData.structureId as string) || "";
+      let customName =
+        (hitMesh.userData.meshDisplayName as string | undefined) || hitMesh.name || null;
+
       // Clean trailing typos like "Musclel"
       if (customName) {
         customName = customName.replace(/muscle[l1]$/i, "Muscle").trim();
@@ -3098,6 +3190,8 @@ const selectHitMesh = (hitMesh: THREE.Object3D, shouldFocus: boolean) => {
           selectHitMesh(hits[0].object, true);
         }
       }
+   setPlateHidden(false);
+          setPlateCollapsed(false);
     };
 
     const onDoubleClick = (e: MouseEvent) => {
