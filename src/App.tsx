@@ -1854,15 +1854,14 @@ export default function App() {
               <span>Meridian Med</span>
             </span>
           </div>
-
-          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-[#5F6368] dark:text-[#9AA0A6] min-w-0 overflow-x-auto">
+<nav className="flex items-center gap-3 text-xs sm:text-sm font-medium text-[#5F6368] dark:text-[#9AA0A6] min-w-0 overflow-x-auto no-scrollbar px-2">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => setActiveView(item.id)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === item.id
-                    ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#1F1F1F] dark:text-[#E3E3E3]"
+                    ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#1F1F1F] dark:text-[#E3E3E3] font-semibold"
                     : "border-transparent hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
                 }`}
               >
@@ -1870,7 +1869,6 @@ export default function App() {
               </button>
             ))}
           </nav>
-
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
