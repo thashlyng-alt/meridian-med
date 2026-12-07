@@ -2575,8 +2575,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
             </div>
           )}
-      {onNotebookLayoutChange && (
-            <div className="hidden lg:flex items-center justify-between px-4 py-2 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F]/80 text-[11px]">
+    {onNotebookLayoutChange && (
+            <div className="hidden lg:flex items-center justify-between px-4 py-2.5 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F]/80 text-[11px]">
               <span className="text-[#5F6368] dark:text-slate-400 font-medium">
                 {selectedSources.length} active sources grounded
               </span>
@@ -2588,7 +2588,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       showDesktopSources ? "sources_chat" : "three_pane"
                     )
                   }
-                  title="Toggle Sources Pane"
+                  title="Toggle Sources Sidebar"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
                     showDesktopSources
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
@@ -2605,7 +2605,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       showDesktopStudio ? "sources_chat" : "three_pane"
                     )
                   }
-                  title="Collapse Studio Panel (Focus Mode)"
+                  title="Toggle Studio Panel (Collapse / Expand)"
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
                     showDesktopStudio
                       ? "bg-[#D3E3FD]/70 dark:bg-cyan-500/15 text-[#041E49] dark:text-cyan-300 font-semibold"
@@ -2649,11 +2649,6 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   <ArrowLeftRight className="w-3 h-3" />
                 </button>
               </div>
-            </div>
-          )}
-          {noticeBanner && (
-            <div className="mx-4 mt-3 rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 px-3.5 py-2 text-xs text-emerald-800 dark:text-emerald-300">
-              {noticeBanner}
             </div>
           )}
 
