@@ -6,12 +6,115 @@
     --font-display: "Outfit", "Google Sans", -apple-system, sans-serif;
     --font-sans: "Plus Jakarta Sans", "Google Sans Text", -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --meridian-accent: #1A73E8;
+    --meridian-accent: #2E9E73;
+    --color-accent: #2E9E73;
+    --color-accent-soft: rgba(46, 158, 115, 0.12);
+    --bg-canvas: #F6FAF6;
+    --bg-sidebar: #EEF5EE;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F1F7F2;
+    --border-bright: #D6E4D8;
+    --border-dim: #E4EFE6;
+    --text-primary: #223028;
+    --text-muted: #5F7165;
   }
 
-  [data-accent="uct_navy"] { --meridian-accent: #003B73; }
-  [data-accent="sage"] { --meridian-accent: #1E8E68; }
-  [data-accent="coral"] { --meridian-accent: #D95D5B; }
+  [data-theme="matcha-cute"] {
+    --bg-canvas: #F6FAF6;
+    --bg-sidebar: #EEF5EE;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F1F7F2;
+    --border-bright: #D6E4D8;
+    --border-dim: #E4EFE6;
+    --text-primary: #223028;
+    --text-muted: #5F7165;
+  }
+
+  [data-theme="rose-oat"] {
+    --bg-canvas: #FDF7F6;
+    --bg-sidebar: #F8EDEB;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #FBF1EF;
+    --border-bright: #EBD4D0;
+    --border-dim: #F3E4E1;
+    --text-primary: #332527;
+    --text-muted: #786164;
+  }
+
+  [data-theme="lavender-mist"] {
+    --bg-canvas: #F6F5FC;
+    --bg-sidebar: #ECEAF7;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F2F0FA;
+    --border-bright: #DCD7F0;
+    --border-dim: #EAE7F6;
+    --text-primary: #26243B;
+    --text-muted: #65627E;
+  }
+
+  [data-theme="claude-warm"] {
+    --bg-canvas: #FAF8F5;
+    --bg-sidebar: #F2EDE4;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F5F1EB;
+    --border-bright: #E2DBD0;
+    --border-dim: #EDE7DD;
+    --text-primary: #2D2926;
+    --text-muted: #706B65;
+  }
+
+  [data-theme="thea-obsidian"] {
+    --bg-canvas: #0F1115;
+    --bg-sidebar: #14171D;
+    --bg-surface: #171B22;
+    --bg-elevated: #1F242E;
+    --border-bright: #2E3543;
+    --border-dim: #222732;
+    --text-primary: #E6EDF3;
+    --text-muted: #919BA8;
+  }
+
+  [data-theme="notebook-slate"] {
+    --bg-canvas: #0F172A;
+    --bg-sidebar: #131C31;
+    --bg-surface: #1E293B;
+    --bg-elevated: #283549;
+    --border-bright: #475569;
+    --border-dim: #2D3B50;
+    --text-primary: #F8FAFC;
+    --text-muted: #94A3B8;
+  }
+
+  [data-accent="sage"] {
+    --meridian-accent: #2E9E73;
+    --color-accent: #2E9E73;
+    --color-accent-soft: rgba(46, 158, 115, 0.13);
+  }
+  [data-accent="rose"] {
+    --meridian-accent: #E15B78;
+    --color-accent: #E15B78;
+    --color-accent-soft: rgba(225, 91, 120, 0.13);
+  }
+  [data-accent="lavender"] {
+    --meridian-accent: #8B6CE8;
+    --color-accent: #8B6CE8;
+    --color-accent-soft: rgba(139, 108, 232, 0.13);
+  }
+  [data-accent="indigo"] {
+    --meridian-accent: #5B6EE1;
+    --color-accent: #5B6EE1;
+    --color-accent-soft: rgba(91, 110, 225, 0.13);
+  }
+  [data-accent="cyan"] {
+    --meridian-accent: #0EA5B7;
+    --color-accent: #0EA5B7;
+    --color-accent-soft: rgba(14, 165, 183, 0.13);
+  }
+  [data-accent="amber"] {
+    --meridian-accent: #D9822B;
+    --color-accent: #D9822B;
+    --color-accent-soft: rgba(217, 130, 43, 0.13);
+  }
 
   html {
     font-family: var(--font-sans);
@@ -20,14 +123,9 @@
   }
 
   body {
-    background-color: #F6F8FC;
-    color: #20252D;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  .dark body {
-    background-color: #131518;
-    color: #E2E5EC;
   }
 
   h1, h2, h3, .font-display {
@@ -94,22 +192,15 @@
   }
 }
 
-/* Gemini & Google AI Studio Dynamic Gradient Text */
+/* Gentle Accent Gradient Text */
 .gemini-greeting-gradient {
-  background: linear-gradient(90deg, #1A73E8 0%, #4B7BEC 50%, #7B61FF 100%);
+  background: linear-gradient(90deg, var(--color-accent) 0%, #6366F1 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.dark .gemini-greeting-gradient {
-  background: linear-gradient(90deg, #8AB4F8 0%, #A8C7FA 45%, #C5B4FF 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-/* NotebookLM & Gemini-Grade Clinical Reading Prose */
+/* NotebookLM & Editorial Clinical Reading Prose */
 .prose-medical {
   font-size: 15px;
   line-height: 1.78;
@@ -131,14 +222,8 @@
   margin-top: 1.45rem;
   margin-bottom: 0.55rem;
   padding-left: 0.7rem;
-  border-left: 3px solid #0B57D0;
-  color: #0F2D5C;
-}
-
-.dark .prose-medical h1,
-.dark .prose-medical h2 {
-  border-left-color: #38BDF8;
-  color: #E0F2FE;
+  border-left: 3px solid var(--color-accent);
+  color: var(--text-primary);
 }
 
 .prose-medical h3 {
@@ -147,11 +232,7 @@
   font-weight: 650;
   margin-top: 1.1rem;
   margin-bottom: 0.4rem;
-  color: #1A5FB4;
-}
-
-.dark .prose-medical h3 {
-  color: #7DD3FC;
+  color: var(--color-accent);
 }
 
 .prose-medical h4 {
@@ -162,11 +243,7 @@
   letter-spacing: 0.04em;
   margin-top: 0.9rem;
   margin-bottom: 0.3rem;
-  color: #5F6368;
-}
-
-.dark .prose-medical h4 {
-  color: #94A3B8;
+  color: var(--text-muted);
 }
 
 .prose-medical p {
@@ -192,38 +269,25 @@
 }
 
 .prose-medical li::marker {
-  color: #0B57D0;
+  color: var(--color-accent);
   font-weight: 600;
 }
 
-.dark .prose-medical li::marker {
-  color: #38BDF8;
-}
-
-/* Important Clinical Details stand out in Display Font + Soft Highlight */
+/* Important Clinical Details stand out in Display Font + Soft Accent Highlight */
 .prose-medical strong {
   font-family: var(--font-display);
   font-weight: 650;
-  color: #0B3D91;
-  background-color: rgba(11, 87, 208, 0.07);
+  color: var(--text-primary);
+  background-color: var(--color-accent-soft);
   padding: 0.04rem 0.32rem;
   border-radius: 5px;
-}
-
-.dark .prose-medical strong {
-  color: #7DD3FC;
-  background-color: rgba(56, 189, 248, 0.12);
 }
 
 .prose-medical hr {
   border: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, #DDE3EA, transparent);
+  background: linear-gradient(to right, transparent, var(--border-bright), transparent);
   margin: 1.25rem 0;
-}
-
-.dark .prose-medical hr {
-  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.14), transparent);
 }
 
 /* Soft Comparison Table */
@@ -233,45 +297,27 @@
   border-spacing: 0;
   margin: 0.25rem 0;
   font-size: 13px;
-  border: 1px solid #DDE3EA;
+  border: 1px solid var(--border-dim);
   border-radius: 14px;
   overflow: hidden;
-  background-color: #FAFBFD;
-}
-
-.dark .prose-medical table {
-  border-color: rgba(255, 255, 255, 0.12);
-  background-color: #141923;
+  background-color: var(--bg-surface);
 }
 
 .prose-medical thead {
-  background-color: #EAF0F9;
+  background-color: var(--bg-elevated);
   font-family: var(--font-display);
-}
-
-.dark .prose-medical thead {
-  background-color: #1C2433;
 }
 
 .prose-medical th,
 .prose-medical td {
   padding: 0.7rem 0.9rem;
   text-align: left;
-  border-bottom: 1px solid #E4E9F2;
+  border-bottom: 1px solid var(--border-dim);
   vertical-align: top;
 }
 
-.dark .prose-medical th,
-.dark .prose-medical td {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-
 .prose-medical tbody tr:nth-child(even) {
-  background-color: rgba(240, 244, 249, 0.45);
-}
-
-.dark .prose-medical tbody tr:nth-child(even) {
-  background-color: rgba(255, 255, 255, 0.025);
+  background-color: var(--bg-elevated);
 }
 
 .prose-medical tr:last-child td {
@@ -282,15 +328,10 @@
   font-family: var(--font-mono);
   font-size: 0.85em;
   font-weight: 500;
-  background-color: #EFF3F9;
-  color: #0B57D0;
+  background-color: var(--bg-elevated);
+  color: var(--color-accent);
   padding: 0.15rem 0.42rem;
   border-radius: 6px;
-}
-
-.dark .prose-medical code {
-  background-color: #1E293B;
-  color: #93C5FD;
 }
 /* Smooth custom scrollbar */
 ::-webkit-scrollbar {

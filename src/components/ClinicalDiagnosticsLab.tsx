@@ -1,24 +1,32 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
   Calculator,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Clock,
+  Copy,
   Eye,
   FileText,
   Flame,
   Heart,
   HelpCircle,
   Info,
+  Pause,
   Pill,
+  Play,
+  RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
   Stethoscope,
+  Volume2,
+  VolumeX,
   Wind,
   Zap,
 } from "lucide-react";
@@ -26,12 +34,11 @@ import type { UserProfile } from "../types";
 import { FileDropzone } from "./FileDropzone";
 import { extractAnyFile } from "../utils/fileVault";
 
-
 interface ClinicalDiagnosticsLabProps {
   profile: UserProfile;
 }
 
-type LabModule = "ecg" | "differential" | "rx_advisor" | "abg" | "cxr";
+type LabModule = "ecg" | "differential" | "rx_advisor" | "abg" | "cxr" | "resus";
 
 // ============================================================================
 // 1. ECG DATA & RHYTHMS
@@ -487,8 +494,117 @@ const CXR_CASES: CxrCase[] = [
   },
 ];
 
+const HS_AND_TS = [
+  { id: "hypovolemia", title: "Hypovolemia", category: "H", clue: "Collapsed neck veins, trauma, active bleeding, dehydration", intervention: "2x large-bore IVs, rapid crystalloid / blood products (MTP)" },
+  { id: "hypoxia", title: "Hypoxia", category: "H", clue: "Cyanosis, airway soiling, desaturation, displaced ETT", intervention: "100% FiO2, bag-valve-mask, verify ETT position with EtCO2" },
+  { id: "hydrogen", title: "Hydrogen ion (Acidosis)", category: "H", clue: "Known DKA, severe sepsis, ABG pH < 7.0", intervention: "Adequate minute ventilation; consider NaHCO3 50–100 mmol IV" },
+  { id: "hypo_hyper_k", title: "Hypo- / Hyperkalemia", category: "H", clue: "Renal failure, peaked T waves, wide QRS", intervention: "10% Calcium Gluconate 10–30 mL IV + Insulin-Dextrose + Salbutamol" },
+  { id: "hypothermia", title: "Hypothermia", category: "H", clue: "Drowning, cold exposure, core temp < 32°C", intervention: "Active internal core rewarming; continue CPR until warm" },
+  { id: "tension_ptx", title: "Tension Pneumothorax", category: "T", clue: "Tracheal deviation, unilateral hyper-resonance, distended neck veins", intervention: "Needle decompression 2nd ICS MCL or finger thoracostomy 5th ICS" },
+  { id: "tamponade", title: "Cardiac Tamponade", category: "T", clue: "Beck's triad (muffled heart sounds, distended neck veins, hypotension)", intervention: "Ultrasound-guided emergency subxiphoid pericardiocentesis" },
+  { id: "toxins", title: "Toxins / Overdose", category: "T", clue: "Pinpoint pupils (opioids), wide QRS (TCAs), bradycardia (CCB/BB)", intervention: "Naloxone, Flumazenil, High-dose Insulin, Sodium Bicarb" },
+  { id: "thrombosis_pulm", title: "Thrombosis (Pulmonary PE)", category: "T", clue: "Acute RV strain, sudden collapse, DVT history", intervention: "Thrombolysis with Alteplase / Tenecteplase during CPR; 60–90m CPR" },
+  { id: "thrombosis_cor", title: "Thrombosis (Coronary STEMI)", category: "T", clue: "Chest pain preceding arrest, post-ROSC ST elevations", intervention: "Post-ROSC 12-lead ECG, immediate cath lab activation for primary PCI" },
+];
+
 export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ profile }) => {
   const [activeTab, setActiveTab] = useState<LabModule>("ecg");
+
+  // Resuscitation & Acute Care State
+  const [selectedResus, setSelectedResus] = useState<
+    "acls_arrest" | "anaphylaxis" | "sepsis6" | "status_epilepticus" | "hyperkalemia"
+  >("acls_arrest");
+  const [arrestRhythmType, setArrestRhythmType] = useState<"shockable" | "non_shockable">("shockable");
+  const [cprSeconds, setCprSeconds] = useState<number>(120);
+  const [cprRunning, setCprRunning] = useState<boolean>(false);
+  const [cprCycleCount, setCprCycleCount] = useState<number>(1);
+  const [epiDoseCount, setEpiDoseCount] = useState<number>(0);
+  const [shocksDelivered, setShocksDelivered] = useState<number>(0);
+  const [metronomeActive, setMetronomeActive] = useState<boolean>(false);
+  const [eliminatedHsAndTs, setEliminatedHsAndTs] = useState<Record<string, boolean>>({});
+  const [copiedResusNote, setCopiedResusNote] = useState<boolean>(false);
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const metronomeIntervalRef = useRef<number | null>(null);
+
+  // Metronome audio click generator (110 bpm ~ 545ms)
+  const playMetronomeBeep = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    } catch {
+      // Audio autoplay restrictions
+    }
+  };
+
+  useEffect(() => {
+    if (metronomeActive && cprRunning) {
+      metronomeIntervalRef.current = window.setInterval(playMetronomeBeep, 545); // 110 bpm
+    } else {
+      if (metronomeIntervalRef.current) {
+        window.clearInterval(metronomeIntervalRef.current);
+        metronomeIntervalRef.current = null;
+      }
+    }
+    return () => {
+      if (metronomeIntervalRef.current) {
+        window.clearInterval(metronomeIntervalRef.current);
+      }
+    };
+  }, [metronomeActive, cprRunning]);
+
+  // CPR 2-minute cycle timer countdown
+  useEffect(() => {
+    if (!cprRunning) return;
+    const timer = window.setInterval(() => {
+      setCprSeconds((prev) => {
+        if (prev <= 1) {
+          setCprCycleCount((c) => c + 1);
+          return 120;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cprRunning]);
+
+  const handleCopyResusNote = async () => {
+    let text = "";
+    if (selectedResus === "acls_arrest") {
+      text = `=== ACLS CARDIAC ARREST CODE LOG ===\nRhythm Track: ${arrestRhythmType === "shockable" ? "Shockable (VF / Pulseless VT)" : "Non-Shockable (PEA / Asystole)"}\nCPR Cycles Completed: ${cprCycleCount}\nDefibrillations Delivered: ${shocksDelivered}\nEpinephrine 1mg IV Doses: ${epiDoseCount}\nReversible Causes Evaluated (5 H's & 5 T's):\n` +
+        HS_AND_TS.map((item) => `- [${eliminatedHsAndTs[item.id] ? "X" : " "}] ${item.title}: ${item.intervention}`).join("\n");
+    } else if (selectedResus === "anaphylaxis") {
+      text = `=== ACUTE ANAPHYLAXIS RESUSCITATION NOTE ===\nFirst-line: Adrenaline 1:1000 IM anterolateral thigh administered (Adult 0.5 mg = 0.5 mL).\nPosition: Patient flat, legs elevated. High-flow O2 (15 L/min non-rebreather).\nFluids: Rapid crystalloid bolus 1–2 L 0.9% NaCl running.\nAdjuncts: IV Hydrocortisone 200 mg + IV Promethazine 25 mg given.`;
+    } else if (selectedResus === "sepsis6") {
+      text = `=== SEPSIS-6 / HOUR-1 BUNDLE INITIATION ===\nGive 3: High-flow O2, Broad-spectrum IV Antibiotics, 30 mL/kg Crystalloid bolus.\nTake 3: Blood cultures x2 sets drawn, Blood lactate measured, Foley catheter inserted for hourly UOP.\nTarget: MAP >= 65 mmHg, Lactate clearance > 20% in 2h, UOP >= 0.5 mL/kg/h.`;
+    } else if (selectedResus === "status_epilepticus") {
+      text = `=== STATUS EPILEPTICUS RESUSCITATION LOG ===\n0–5m: Airway protected, 100% O2, POC Glucose verified.\n5–10m: First-line Lorazepam 4 mg IV given (or Diazepam 10 mg IV).\n10–20m: Second-line Levetiracetam 60 mg/kg IV infusion running.\nICU & Anesthetic team alerted for refractory RSI if seizure > 20 mins.`;
+    } else {
+      text = `=== ACUTE HYPERKALEMIA (C-BIG-K-DROP) RESUSCITATION ===\n1. Myocardial stabilization: 10% Calcium Gluconate 10 mL IV over 5 mins.\n2. Intracellular shift: 10U Actrapid Insulin in 50 mL 50% Dextrose over 20 min + Salbutamol 10 mg nebulised.\n3. Potassium elimination: Furosemide 40 mg IV + emergent nephrology consult for hemodialysis.`;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedResusNote(true);
+      window.setTimeout(() => setCopiedResusNote(false), 2000);
+    } catch {}
+  };
 
   // ECG Module State
   const [selectedEcg, setSelectedEcg] = useState<EcgCase>(ECG_CASES[0]);
@@ -525,7 +641,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
     const parsed = await extractAnyFile(file, { maxPdfPages: 10 });
     const text = (parsed.fullText || parsed.previewText).toLowerCase();
 
-    if (text.includes("ph") || text.includes("pco2") || text.includes("hco3") || text.includes("bicarb")) {
+    if (text.includes("arrest") || text.includes("acls") || text.includes("resus") || text.includes("cpr") || text.includes("anaphylaxis") || text.includes("sepsis")) {
+      setActiveTab("resus");
+      setDroppedFeedback(`Extracted "${file.name}" → Routed to Emergency Resuscitation Protocols`);
+    } else if (text.includes("ph") || text.includes("pco2") || text.includes("hco3") || text.includes("bicarb")) {
       setActiveTab("abg");
       setDroppedFeedback(`Extracted "${file.name}" → Routed to ABG Acid-Base Calculator`);
     } else if (text.includes("cxr") || text.includes("chest x-ray") || text.includes("silhouette") || text.includes("consolidation") || text.includes("pneumothorax")) {
@@ -659,28 +778,28 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
   const abgResult = getAbgAnalysis();
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F8F9FA] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-hidden">
+    <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
       {/* Header Banner */}
-      <div className="px-6 py-4 bg-white dark:bg-[#1E1F20] border-b border-[#E0E2E5] dark:border-[#333537] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] text-xs font-semibold mb-1">
-            <Zap className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
-            AMBOSS & STG-Grade Clinical Diagnostics Lab
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)] mb-0.5">
+            <Zap className="w-3.5 h-3.5" />
+            <span>AMBOSS &amp; STG-Grade Clinical Diagnostics Lab</span>
           </div>
-          <h1 className="text-xl font-bold tracking-tight">Diagnostics, ECG & Imaging Suite</h1>
-          <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-            12-Lead ECG simulator, emergency differential solver, SA STG prescribing advisor, ABG acid-base calculator & CXR reviewer.
+          <h1 className="text-xl font-bold tracking-tight">Diagnostics, ECG &amp; Imaging Suite</h1>
+          <p className="text-xs text-[var(--text-muted)]">
+            12-Lead ECG simulator, emergency differential solver, SA STG prescribing advisor, ABG acid-base calculator &amp; CXR reviewer.
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] overflow-x-auto max-w-full shrink-0">
+        <div className="flex items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto max-w-full shrink-0">
           <button
             onClick={() => setActiveTab("ecg")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "ecg"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -689,10 +808,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
           <button
             onClick={() => setActiveTab("differential")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "differential"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" />
@@ -701,10 +820,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
           <button
             onClick={() => setActiveTab("rx_advisor")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "rx_advisor"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Pill className="w-3.5 h-3.5" />
@@ -713,10 +832,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
           <button
             onClick={() => setActiveTab("abg")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "abg"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Wind className="w-3.5 h-3.5" />
@@ -725,14 +844,26 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
           <button
             onClick={() => setActiveTab("cxr")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "cxr"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
             <span>CXR Reviewer</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab("resus")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+              activeTab === "resus"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>Resus & Acute Care</span>
           </button>
         </div>
       </div>
@@ -741,7 +872,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
         {/* Universal Diagnostic Drop Box */}
         <div className="max-w-5xl mx-auto">
-          <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-3 shadow-xs">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-3 shadow-xs">
             <FileDropzone
               compact
               title="Drop ECG strip, CXR report, ABG panel, or patient lab PDF here"
@@ -772,17 +903,17 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     setShowEcgAnswer(false);
                     setEcgReadStep(1);
                   }}
-                  className={`text-left p-3.5 rounded-2xl border transition-all ${
+                  className={`text-left p-3.5 rounded-2xl border transition-colors ${
                     selectedEcg.id === item.id
-                      ? "border-[#0B57D0] bg-[#D3E3FD]/20 dark:bg-[#004A77]/25 shadow-xs"
-                      : "border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] hover:border-gray-400"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                      : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--border-bright)]"
                   }`}
                 >
-                  <span className="text-[10px] font-mono uppercase text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                  <span className="text-[10px] font-mono uppercase text-[var(--color-accent)] font-bold tabular-nums">
                     {item.rateBpm} BPM
                   </span>
                   <h3 className="font-semibold text-xs mt-0.5 line-clamp-1">{item.name}</h3>
-                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-1 line-clamp-1">
+                  <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-1">
                     {item.leadsAffected}
                   </p>
                 </button>
@@ -790,14 +921,14 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
             </div>
 
             {/* Rhythm Strip Display (Standard ECG Grid) */}
-            <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
                 <div className="flex items-center gap-2">
                   <Activity className="w-5 h-5 text-rose-600 dark:text-rose-400" />
                   <div>
                     <h2 className="text-base font-bold">{selectedEcg.name}</h2>
-                    <span className="text-xs font-mono text-[#5F6368] dark:text-[#9AA0A6]">
-                      Paper Speed: 25 mm/s • Voltage: 10 mm/mV • Lead II Continuous Strip
+                    <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                      Paper Speed: 25 mm/s · Voltage: 10 mm/mV · Lead II Continuous Strip
                     </span>
                   </div>
                 </div>
@@ -805,7 +936,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => setShowEcgAnswer((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold hover:bg-[#0842a0] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>{showEcgAnswer ? "Hide Interpretation" : "Reveal Answer & Management"}</span>
@@ -868,8 +999,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               </div>
 
               {/* 5-Step Systematic Clinical Read Tool */}
-              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] space-y-3">
-                <span className="text-xs font-mono uppercase tracking-wider text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+                <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
                   Systematic 5-Step ECG Read Checklist
                 </span>
 
@@ -886,14 +1017,14 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       onClick={() => setEcgReadStep(s.step)}
                       className={`p-2 rounded-xl text-left border transition-all ${
                         ecgReadStep === s.step
-                          ? "bg-white dark:bg-[#1E1F20] border-[#0B57D0] shadow-xs"
-                          : "border-transparent hover:bg-white/50 dark:hover:bg-[#1E1F20]/50"
+                          ? "bg-[var(--bg-surface)] border-[var(--color-accent)] shadow-xs"
+                          : "border-transparent hover:bg-[var(--bg-surface)]/70"
                       }`}
                     >
-                      <span className="block text-[11px] font-bold text-[#5F6368] dark:text-[#9AA0A6]">
+                      <span className="block text-[11px] font-bold text-[var(--text-muted)]">
                         {s.title}
                       </span>
-                      <span className="text-xs font-semibold truncate block mt-0.5">{s.value}</span>
+                      <span className="text-xs font-semibold truncate block mt-0.5 tabular-nums">{s.value}</span>
                     </button>
                   ))}
                 </div>
@@ -946,9 +1077,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
         {activeTab === "differential" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Chief Complaint Selector */}
-            <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
+            <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
               <div>
-                <span className="text-xs font-mono uppercase tracking-wider text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
                   AMBOSS-Style Diagnostic Probability Matrix
                 </span>
                 <h2 className="text-lg font-bold mt-1">Select Chief Complaint or Symptom Presentation</h2>
@@ -962,10 +1093,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       setSelectedDiffPreset(preset);
                       setSelectedEmergency(null);
                     }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                       selectedDiffPreset.id === preset.id
-                        ? "bg-[#0B57D0] text-white shadow-xs"
-                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5] hover:bg-gray-200"
+                        ? "bg-[var(--color-accent)] text-white shadow-xs"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--border-bright)] border border-[var(--border-dim)]"
                     }`}
                   >
                     {preset.chiefComplaint}
@@ -973,8 +1104,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 ))}
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs flex items-center gap-2">
-                <Info className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+              <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs flex items-center gap-2">
+                <Info className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                 <span>
                   <strong>Clinical Vignette: </strong>
                   {selectedDiffPreset.demographicHint}
@@ -1001,18 +1132,18 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     <div
                       key={idx}
                       onClick={() => setSelectedEmergency(em)}
-                      className="p-3.5 rounded-2xl bg-white dark:bg-[#1E1F20] border border-rose-200 dark:border-rose-800/40 shadow-xs cursor-pointer hover:border-rose-500 transition-all space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-rose-200 dark:border-rose-800/40 shadow-xs cursor-pointer hover:border-rose-500 transition-all space-y-2"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-xs">{em.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200 text-[10px] font-bold">
+                        <span className="text-[10px] font-mono font-bold text-rose-700 dark:text-rose-300 shrink-0 tabular-nums">
                           {em.probability}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed line-clamp-2">
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed line-clamp-2">
                         {em.distinguishingSigns}
                       </p>
-                      <div className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] flex items-center gap-1 pt-1">
+                      <div className="text-[11px] font-medium text-[var(--color-accent)] flex items-center gap-1 pt-1">
                         <span>Best Initial: {em.bestInitialTest}</span>
                         <ArrowRight className="w-3 h-3" />
                       </div>
@@ -1022,14 +1153,14 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               </div>
 
               {/* Column 2: Most Likely Diagnoses */}
-              <div className="rounded-3xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-950/10 p-5 space-y-4">
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 p-5 space-y-4">
                 <div className="flex items-center gap-2">
-                  <ClipboardList className="w-5 h-5 text-blue-600" />
+                  <ClipboardList className="w-5 h-5 text-[var(--color-accent)]" />
                   <div>
-                    <h3 className="font-bold text-sm text-blue-900 dark:text-blue-200">
+                    <h3 className="font-bold text-sm text-[var(--text-primary)]">
                       Most Common / Likely
                     </h3>
-                    <span className="text-[11px] text-blue-700 dark:text-blue-400">High pre-test probability</span>
+                    <span className="text-[11px] text-[var(--text-muted)]">High pre-test probability</span>
                   </div>
                 </div>
 
@@ -1037,18 +1168,18 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   {selectedDiffPreset.mostLikely.map((lk, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-2xl bg-white dark:bg-[#1E1F20] border border-blue-200 dark:border-blue-800/40 shadow-xs space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs space-y-2"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-xs">{lk.name}</span>
-                        <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-200 text-[10px] font-bold">
+                        <span className="text-[10px] font-mono font-bold text-[var(--color-accent)] shrink-0 tabular-nums">
                           {lk.probability}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                         {lk.distinguishingSigns}
                       </p>
-                      <div className="p-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-[11px]">
+                      <div className="p-2 rounded-xl bg-[var(--bg-elevated)] text-[11px]">
                         <strong>First-line STG: </strong>
                         <span>{lk.saStgAction}</span>
                       </div>
@@ -1073,17 +1204,17 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   {selectedDiffPreset.lookAlikesTraps.map((tr, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-2xl bg-white dark:bg-[#1E1F20] border border-amber-200 dark:border-amber-800/40 shadow-xs space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-amber-200 dark:border-amber-800/40 shadow-xs space-y-2"
                     >
                       <span className="font-bold text-xs text-amber-900 dark:text-amber-200 block">
                         {tr.name}
                       </span>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                         <strong>Why it mimics: </strong>
                         {tr.whyItMimics}
                       </p>
                       <div className="p-2.5 rounded-xl bg-amber-100/70 dark:bg-amber-950/40 text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
-                        💡 <strong>Key Distinction: </strong>
+                        <strong>Key Distinction: </strong>
                         {tr.highYieldPearl}
                       </div>
                     </div>
@@ -1094,32 +1225,32 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
             {/* Emergency Detail Focus Modal / Card */}
             {selectedEmergency && (
-              <div className="p-5 rounded-3xl border border-[#0B57D0] bg-white dark:bg-[#1E1F20] shadow-md space-y-3 animate-in fade-in duration-200">
-                <div className="flex items-center justify-between border-b border-[#E0E2E5] dark:border-[#333537] pb-2">
+              <div className="p-5 rounded-3xl border border-[var(--color-accent)] bg-[var(--bg-surface)] shadow-md space-y-3 animate-in fade-in duration-200">
+                <div className="flex items-center justify-between border-b border-[var(--border-dim)] pb-2">
                   <div className="flex items-center gap-2">
                     <ShieldAlert className="w-5 h-5 text-rose-600" />
                     <h3 className="text-sm font-bold">{selectedEmergency.name} — Workup & STG Action</h3>
                   </div>
                   <button
                     onClick={() => setSelectedEmergency(null)}
-                    className="text-xs text-[#5F6368] hover:text-black dark:hover:text-white"
+                    className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
-                    ✕ Close
+                    Close
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-1">
                   <div>
-                    <span className="font-bold text-[#5F6368] dark:text-[#9AA0A6] block mb-1">
+                    <span className="font-bold text-[var(--text-muted)] block mb-1">
                       Best Initial Screening:
                     </span>
-                    <p className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                    <p className="font-semibold text-[var(--color-accent)]">
                       {selectedEmergency.bestInitialTest}
                     </p>
                   </div>
 
                   <div>
-                    <span className="font-bold text-[#5F6368] dark:text-[#9AA0A6] block mb-1">
+                    <span className="font-bold text-[var(--text-muted)] block mb-1">
                       Confirmatory Gold Standard:
                     </span>
                     <p className="font-semibold text-emerald-700 dark:text-emerald-300">
@@ -1128,7 +1259,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   </div>
 
                   <div>
-                    <span className="font-bold text-[#5F6368] dark:text-[#9AA0A6] block mb-1">
+                    <span className="font-bold text-[var(--text-muted)] block mb-1">
                       Emergency STG Treatment:
                     </span>
                     <p className="leading-relaxed">{selectedEmergency.saStgAction}</p>
@@ -1147,9 +1278,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
             {/* Condition Selector & Renal Calculator */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Prescribing Selector */}
-              <div className="lg:col-span-2 rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
+              <div className="lg:col-span-2 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
                 <div>
-                  <span className="text-xs font-mono uppercase tracking-wider text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                  <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
                     South African STG/EML Hospital Prescribing
                   </span>
                   <h2 className="text-lg font-bold mt-1">Select Clinical Condition</h2>
@@ -1160,10 +1291,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     <button
                       key={g.id}
                       onClick={() => setSelectedRx(g)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                         selectedRx.id === g.id
-                          ? "bg-[#0B57D0] text-white shadow-xs"
-                          : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5] hover:bg-gray-200"
+                          ? "bg-[var(--color-accent)] text-white shadow-xs"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-dim)] hover:border-[var(--border-bright)]"
                       }`}
                     >
                       {g.condition}
@@ -1172,39 +1303,39 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 </div>
 
                 {/* Patient Context Toggles */}
-                <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2">
                     <input
                       type="checkbox"
                       id="penicillinAllergy"
                       checked={hasPenicillinAllergy}
                       onChange={(e) => setHasPenicillinAllergy(e.target.checked)}
-                      className="rounded accent-[#0B57D0] w-4 h-4"
+                      className="rounded accent-[var(--color-accent)] w-4 h-4"
                     />
                     <label htmlFor="penicillinAllergy" className="font-semibold cursor-pointer">
                       Patient Has Penicillin / Beta-Lactam Allergy
                     </label>
                   </div>
 
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 font-semibold text-[11px]">
+                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold text-[11px]">
                     Pregnancy Safety: {selectedRx.pregnancySafety}
                   </span>
                 </div>
 
                 {/* Prescribing Guidance Card */}
                 <div className="space-y-4 pt-2">
-                  <div className="p-4 rounded-2xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/30 dark:bg-blue-950/15 space-y-2">
-                    <span className="text-xs font-bold text-blue-900 dark:text-blue-200 block">
+                  <div className="p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--color-accent-soft)] space-y-2">
+                    <span className="text-xs font-bold text-[var(--text-primary)] block">
                       {hasPenicillinAllergy
-                        ? "⚠️ Penicillin-Allergic Alternative Regimen:"
-                        : "✓ First-Line Empiric Regimen (SA STG):"}
+                        ? "Penicillin-Allergic Alternative Regimen:"
+                        : "First-Line Empiric Regimen (SA STG):"}
                     </span>
-                    <p className="text-sm font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                    <p className="text-sm font-semibold text-[var(--color-accent)]">
                       {hasPenicillinAllergy
                         ? selectedRx.penicillinAllergyAlternative
                         : selectedRx.firstLineRegimen}
                     </p>
-                    <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] block">
+                    <span className="text-xs text-[var(--text-muted)] block tabular-nums">
                       Standard Duration: {selectedRx.durationDays}
                     </span>
                   </div>
@@ -1221,11 +1352,11 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   </div>
 
                   {/* High-Yield Clinical Pearls */}
-                  <div className="p-4 rounded-2xl bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] space-y-2">
-                    <span className="text-xs font-mono uppercase tracking-wider text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-2">
+                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
                       National STG Clinical Pearls & Ward Rules:
                     </span>
-                    <ul className="space-y-1.5 text-xs text-[#444746] dark:text-[#C4C7C5]">
+                    <ul className="space-y-1.5 text-xs text-[var(--text-primary)]">
                       {selectedRx.highYieldStgPearls.map((pearl, idx) => (
                         <li key={idx} className="flex items-start gap-2">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
@@ -1238,12 +1369,12 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               </div>
 
               {/* Side Panel: Cockcroft-Gault Renal Function Calculator */}
-              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-5">
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
                 <div className="flex items-center gap-2">
-                  <Calculator className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <Calculator className="w-5 h-5 text-[var(--color-accent)]" />
                   <div>
                     <h3 className="font-bold text-sm">Cockcroft-Gault CrCl</h3>
-                    <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       Estimate creatinine clearance for drug dosing
                     </span>
                   </div>
@@ -1251,43 +1382,43 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
 
                 <div className="space-y-3 text-xs">
                   <div>
-                    <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
                       Patient Age (Years)
                     </label>
                     <input
                       type="number"
                       value={patientAge}
                       onChange={(e) => setPatientAge(Number(e.target.value) || 18)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold tabular-nums"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
                       Weight (kg)
                     </label>
                     <input
                       type="number"
                       value={patientWeightKg}
                       onChange={(e) => setPatientWeightKg(Number(e.target.value) || 40)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold tabular-nums"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
                       Serum Creatinine (µmol/L)
                     </label>
                     <input
                       type="number"
                       value={patientSerumCr}
                       onChange={(e) => setPatientSerumCr(Number(e.target.value) || 50)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold tabular-nums"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
                       Gender
                     </label>
                     <div className="flex gap-2">
@@ -1295,8 +1426,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                         onClick={() => setPatientGender("male")}
                         className={`flex-1 py-1.5 rounded-xl border text-xs font-semibold ${
                           patientGender === "male"
-                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                            : "border-[#DDE3EA] dark:border-[#333537]"
+                            ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                            : "border-[var(--border-dim)]"
                         }`}
                       >
                         Male
@@ -1305,8 +1436,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                         onClick={() => setPatientGender("female")}
                         className={`flex-1 py-1.5 rounded-xl border text-xs font-semibold ${
                           patientGender === "female"
-                            ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                            : "border-[#DDE3EA] dark:border-[#333537]"
+                            ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                            : "border-[var(--border-dim)]"
                         }`}
                       >
                         Female (0.85)
@@ -1316,14 +1447,14 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 </div>
 
                 {/* Result Card */}
-                <div className="p-4 rounded-2xl bg-[#D3E3FD]/30 dark:bg-[#004A77]/30 border border-[#0B57D0]/30 text-center space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                <div className="p-4 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 text-center space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-[var(--color-accent)] font-bold">
                     Estimated Creatinine Clearance
                   </span>
-                  <div className="text-2xl font-bold font-mono text-[#0B57D0] dark:text-[#A8C7FA]">
+                  <div className="text-2xl font-bold font-mono text-[var(--color-accent)] tabular-nums">
                     {calculatedCrCl} <span className="text-xs font-normal">mL/min</span>
                   </div>
-                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] block">
+                  <span className="text-[11px] text-[var(--text-muted)] block">
                     {calculatedCrCl > 60
                       ? "Normal Renal Function"
                       : calculatedCrCl >= 30
@@ -1342,19 +1473,19 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
         {activeTab === "abg" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Presets Header */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-3xl border border-[#DDE3EA] dark:border-[#333537] p-5 shadow-xs space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-5 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
-                    <Wind className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <Wind className="w-5 h-5 text-[var(--color-accent)]" />
                     Arterial Blood Gas & Acid-Base Diagnostic Engine
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Calculates primary acid-base disorder, Winter&apos;s formula respiratory compensation, Serum Anion Gap, and Delta-Delta (Δ-Δ) ratio.
                   </p>
                 </div>
-                <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full bg-[#E8F0FE] dark:bg-[#003355] text-[#0B57D0] dark:text-[#A8C7FA] self-start sm:self-auto">
-                  Henderson-Hasselbalch & Winter&apos;s Protocol
+                <span className="text-[11px] font-mono font-semibold text-[var(--color-accent)] self-start sm:self-auto">
+                  Henderson-Hasselbalch · Winter&apos;s Protocol
                 </span>
               </div>
 
@@ -1366,12 +1497,12 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     onClick={() => handleSelectAbgPreset(preset)}
                     className={`p-2.5 rounded-2xl border text-left transition-all ${
                       selectedAbgPreset.id === preset.id
-                        ? "border-[#0B57D0] bg-[#D3E3FD]/25 dark:bg-[#004A77]/30 shadow-xs"
-                        : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] hover:border-gray-400"
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                        : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)]"
                     }`}
                   >
-                    <span className="text-[10px] font-mono text-[#0B57D0] dark:text-[#A8C7FA] font-bold block">
-                      pH {preset.pH} | PaCO₂ {preset.pco2}
+                    <span className="text-[10px] font-mono text-[var(--color-accent)] font-bold block tabular-nums">
+                      pH {preset.pH} · PaCO₂ {preset.pco2}
                     </span>
                     <span className="text-xs font-semibold block truncate mt-0.5">{preset.name}</span>
                   </button>
@@ -1379,11 +1510,11 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               </div>
 
               {/* Clinical Scenario Banner */}
-              <div className="p-3.5 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] flex items-start gap-3">
-                <Info className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-start gap-3">
+                <Info className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                 <div className="text-xs">
-                  <span className="font-semibold text-[#1F1F1F] dark:text-white">Active Vignette: </span>
-                  <span className="text-[#5F6368] dark:text-[#C4C7C5]">{selectedAbgPreset.clinicalScenario}</span>
+                  <span className="font-semibold text-[var(--text-primary)]">Active Vignette: </span>
+                  <span className="text-[var(--text-muted)]">{selectedAbgPreset.clinicalScenario}</span>
                 </div>
               </div>
             </div>
@@ -1391,13 +1522,13 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
             {/* Interactive Grid: Sliders / Inputs & Real-Time Math */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left Column: Blood Gas & Electrolyte Inputs */}
-              <div className="lg:col-span-5 rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-5">
-                <div className="flex items-center justify-between pb-3 border-b border-[#E0E2E5] dark:border-[#333537]">
+              <div className="lg:col-span-5 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
                   <h3 className="font-bold text-sm flex items-center gap-2">
-                    <Calculator className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <Calculator className="w-4 h-4 text-[var(--color-accent)]" />
                     Measured Laboratory Values
                   </h3>
-                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">Adjust values in real-time</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">Adjust values in real-time</span>
                 </div>
 
                 <div className="space-y-4">
@@ -1406,13 +1537,13 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-semibold">Arterial pH</label>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">Ref: 7.35–7.45</span>
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">Ref: 7.35–7.45</span>
                         <input
                           type="number"
                           step="0.01"
                           value={abgPh}
                           onChange={(e) => setAbgPh(Number(e.target.value) || 7.4)}
-                          className="w-16 px-2 py-0.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-bold text-right text-[#0B57D0] dark:text-[#A8C7FA]"
+                          className="w-16 px-2 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-bold text-right text-[var(--color-accent)] tabular-nums"
                         />
                       </div>
                     </div>
@@ -1423,9 +1554,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       step="0.01"
                       value={abgPh}
                       onChange={(e) => setAbgPh(Number(e.target.value))}
-                      className="w-full accent-[#0B57D0]"
+                      className="w-full accent-[var(--color-accent)]"
                     />
-                    <div className="flex justify-between text-[10px] text-[#5F6368] dark:text-[#9AA0A6] px-0.5">
+                    <div className="flex justify-between text-[10px] text-[var(--text-muted)] px-0.5 tabular-nums">
                       <span>Severe Acidemia (6.80)</span>
                       <span>7.40</span>
                       <span>Severe Alkalemia (7.80)</span>
@@ -1437,12 +1568,12 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-semibold">PaCO₂ (Respiratory Parameter)</label>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">Ref: 35–45 mmHg</span>
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">Ref: 35–45 mmHg</span>
                         <input
                           type="number"
                           value={abgPco2}
                           onChange={(e) => setAbgPco2(Number(e.target.value) || 40)}
-                          className="w-16 px-2 py-0.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-bold text-right"
+                          className="w-16 px-2 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-bold text-right tabular-nums"
                         />
                       </div>
                     </div>
@@ -1452,7 +1583,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       max="100"
                       value={abgPco2}
                       onChange={(e) => setAbgPco2(Number(e.target.value))}
-                      className="w-full accent-[#0B57D0]"
+                      className="w-full accent-[var(--color-accent)]"
                     />
                   </div>
 
@@ -1461,12 +1592,12 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-xs font-semibold">HCO₃⁻ (Metabolic Parameter)</label>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">Ref: 22–26 mmol/L</span>
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">Ref: 22–26 mmol/L</span>
                         <input
                           type="number"
                           value={abgHco3}
                           onChange={(e) => setAbgHco3(Number(e.target.value) || 24)}
-                          className="w-16 px-2 py-0.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-bold text-right"
+                          className="w-16 px-2 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-bold text-right tabular-nums"
                         />
                       </div>
                     </div>
@@ -1476,59 +1607,59 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       max="50"
                       value={abgHco3}
                       onChange={(e) => setAbgHco3(Number(e.target.value))}
-                      className="w-full accent-[#0B57D0]"
+                      className="w-full accent-[var(--color-accent)]"
                     />
                   </div>
 
                   {/* Electrolytes: Na+ and Cl- */}
-                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#E0E2E5] dark:border-[#333537]">
+                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[var(--border-dim)]">
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[11px] font-semibold">Serum Na⁺</label>
-                        <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">135–145</span>
+                        <span className="text-[10px] text-[var(--text-muted)] tabular-nums">135–145</span>
                       </div>
                       <div className="relative">
                         <input
                           type="number"
                           value={abgNa}
                           onChange={(e) => setAbgNa(Number(e.target.value) || 140)}
-                          className="w-full px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-semibold"
+                          className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-semibold tabular-nums"
                         />
-                        <span className="absolute right-2.5 top-2 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">mmol/L</span>
+                        <span className="absolute right-2.5 top-2 text-[10px] text-[var(--text-muted)]">mmol/L</span>
                       </div>
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[11px] font-semibold">Serum Cl⁻</label>
-                        <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">98–106</span>
+                        <span className="text-[10px] text-[var(--text-muted)] tabular-nums">98–106</span>
                       </div>
                       <div className="relative">
                         <input
                           type="number"
                           value={abgCl}
                           onChange={(e) => setAbgCl(Number(e.target.value) || 100)}
-                          className="w-full px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-semibold"
+                          className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-semibold tabular-nums"
                         />
-                        <span className="absolute right-2.5 top-2 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">mmol/L</span>
+                        <span className="absolute right-2.5 top-2 text-[10px] text-[var(--text-muted)]">mmol/L</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Arterial PaO2 */}
-                  <div className="pt-2 border-t border-[#E0E2E5] dark:border-[#333537]">
+                  <div className="pt-2 border-t border-[var(--border-dim)]">
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-semibold">PaO₂ (Arterial Oxygenation)</label>
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">Ref: 80–100 mmHg</span>
+                      <span className="text-[10px] text-[var(--text-muted)] tabular-nums">Ref: 80–100 mmHg</span>
                     </div>
                     <div className="relative">
                       <input
                         type="number"
                         value={abgPo2}
                         onChange={(e) => setAbgPo2(Number(e.target.value) || 90)}
-                        className="w-full px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-mono font-semibold"
+                        className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono font-semibold tabular-nums"
                       />
-                      <span className="absolute right-2.5 top-2 text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">mmHg</span>
+                      <span className="absolute right-2.5 top-2 text-[10px] text-[var(--text-muted)]">mmHg</span>
                     </div>
                   </div>
                 </div>
@@ -1537,23 +1668,23 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               {/* Right Column: Real-time Analysis, Winter's Compensation, AG & Management */}
               <div className="lg:col-span-7 space-y-5">
                 {/* Primary Diagnosis Banner */}
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E0E2E5] dark:border-[#333537]">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                     <div>
-                      <span className="text-[10px] font-mono uppercase text-[#0B57D0] dark:text-[#A8C7FA] font-bold">
+                      <span className="text-[10px] font-mono uppercase text-[var(--color-accent)] font-bold">
                         Diagnostic Synthesis
                       </span>
-                      <h3 className="text-lg font-bold text-[#1F1F1F] dark:text-white">
+                      <h3 className="text-lg font-bold text-[var(--text-primary)]">
                         {abgResult.primaryDisorder}
                       </h3>
                     </div>
                     <span
-                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold self-start sm:self-auto ${
+                      className={`text-xs font-semibold self-start sm:self-auto ${
                         abgPh < 7.35
-                          ? "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-200 dark:border-red-800"
+                          ? "text-rose-600 dark:text-rose-400"
                           : abgPh > 7.45
-                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800"
-                          : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-emerald-600 dark:text-emerald-400"
                       }`}
                     >
                       {abgResult.phStatus}
@@ -1563,18 +1694,18 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   {/* 3 Metric Summary Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {/* Anion Gap */}
-                    <div className="p-3.5 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537] text-center">
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] uppercase font-mono font-bold block">
+                    <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono font-bold block">
                         Serum Anion Gap
                       </span>
-                      <div className="text-xl font-bold font-mono text-[#0B57D0] dark:text-[#A8C7FA] my-0.5">
+                      <div className="text-xl font-bold font-mono text-[var(--color-accent)] my-0.5 tabular-nums">
                         {anionGap} <span className="text-[11px] font-normal">mmol/L</span>
                       </div>
                       <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full inline-block ${
+                        className={`text-[10px] font-semibold inline-block tabular-nums ${
                           isHighAnionGap
-                            ? "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                            : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         {isHighAnionGap ? "Elevated (> 12)" : "Normal (8–12)"}
@@ -1582,27 +1713,27 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     </div>
 
                     {/* Winter's Expected PaCO2 */}
-                    <div className="p-3.5 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537] text-center">
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] uppercase font-mono font-bold block">
+                    <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono font-bold block">
                         Winter&apos;s PaCO₂ Target
                       </span>
-                      <div className="text-xl font-bold font-mono text-[#1F1F1F] dark:text-white my-0.5">
+                      <div className="text-xl font-bold font-mono text-[var(--text-primary)] my-0.5 tabular-nums">
                         {wintersLower}–{wintersUpper} <span className="text-[11px] font-normal">mmHg</span>
                       </div>
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] font-mono block">
+                      <span className="text-[10px] text-[var(--text-muted)] font-mono block tabular-nums">
                         (1.5 × {abgHco3}) + 8 ± 2
                       </span>
                     </div>
 
                     {/* Delta-Delta Ratio */}
-                    <div className="p-3.5 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537] text-center">
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] uppercase font-mono font-bold block">
+                    <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                      <span className="text-[10px] text-[var(--text-muted)] uppercase font-mono font-bold block">
                         Delta-Delta (Δ-Δ)
                       </span>
-                      <div className="text-xl font-bold font-mono text-[#1F1F1F] dark:text-white my-0.5">
+                      <div className="text-xl font-bold font-mono text-[var(--text-primary)] my-0.5 tabular-nums">
                         {deltaRatio}
                       </div>
-                      <span className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] font-mono block">
+                      <span className="text-[10px] text-[var(--text-muted)] font-mono block">
                         (Δ AG / Δ HCO₃⁻)
                       </span>
                     </div>
@@ -1611,11 +1742,11 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   {/* Compensation & Pathophysiology Notes */}
                   <div className="space-y-2 text-xs">
                     {abgResult.compensationNote && (
-                      <div className="p-3 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0 mt-0.5" />
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                         <div>
-                          <span className="font-semibold text-[#1F1F1F] dark:text-white">Compensation: </span>
-                          <span className="text-[#444746] dark:text-[#C4C7C5]">{abgResult.compensationNote}</span>
+                          <span className="font-semibold text-[var(--text-primary)]">Compensation: </span>
+                          <span className="text-[var(--text-muted)]">{abgResult.compensationNote}</span>
                         </div>
                       </div>
                     )}
@@ -1631,61 +1762,61 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     )}
 
                     {/* Oxygenation Status */}
-                    <div className="p-3 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537] flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#5F6368] dark:text-[#9AA0A6]">Oxygenation Status:</span>
-                      <span className={`font-semibold font-mono ${abgPo2 < 60 ? "text-red-600 dark:text-red-400 font-bold" : "text-[#1F1F1F] dark:text-white"}`}>
+                    <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-center justify-between text-xs">
+                      <span className="font-medium text-[var(--text-muted)]">Oxygenation Status:</span>
+                      <span className={`font-semibold font-mono tabular-nums ${abgPo2 < 60 ? "text-rose-600 dark:text-rose-400 font-bold" : "text-[var(--text-primary)]"}`}>
                         {abgResult.oxygenationStatus}
                       </span>
                     </div>
                   </div>
 
                   {/* SA STG Management Protocol */}
-                  <div className="pt-3 border-t border-[#E0E2E5] dark:border-[#333537] space-y-2">
+                  <div className="pt-3 border-t border-[var(--border-dim)] space-y-2">
                     <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
                       <h4 className="font-bold text-xs">SA STG / Emergency Clinical Protocol</h4>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-[#D3E3FD]/20 dark:bg-[#004A77]/20 border border-[#0B57D0]/20 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    <div className="p-3.5 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/20 text-xs leading-relaxed text-[var(--text-primary)]">
                       {selectedAbgPreset.managementSA}
                     </div>
                   </div>
                 </div>
 
                 {/* High-Yield Board Exam Differential Mnemonics Card */}
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-xs space-y-3">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-3">
                   <h4 className="font-bold text-xs flex items-center gap-2">
-                    <Flame className="w-4 h-4 text-[#B3261E] dark:text-[#F2B8B5]" />
+                    <Flame className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                     High-Yield Acidosis Differential Pearls (GOLD MARK & MUDPILES)
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537]">
-                      <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] block mb-1">
+                    <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                      <span className="font-bold text-[var(--color-accent)] block mb-1">
                         High AG Acidosis (GOLD MARK):
                       </span>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
-                        <strong className="text-[#1F1F1F] dark:text-white">G</strong>lycols,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">O</strong>xoproline (paracetamol),{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">L</strong>-Lactate,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">D</strong>-Lactate,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">M</strong>ethanol,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">A</strong>spirin (Salicylate),{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">R</strong>enal failure (Uremia),{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">K</strong>etoacidosis (DKA, starvation, alcohol).
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        <strong className="text-[var(--text-primary)]">G</strong>lycols,{" "}
+                        <strong className="text-[var(--text-primary)]">O</strong>xoproline (paracetamol),{" "}
+                        <strong className="text-[var(--text-primary)]">L</strong>-Lactate,{" "}
+                        <strong className="text-[var(--text-primary)]">D</strong>-Lactate,{" "}
+                        <strong className="text-[var(--text-primary)]">M</strong>ethanol,{" "}
+                        <strong className="text-[var(--text-primary)]">A</strong>spirin (Salicylate),{" "}
+                        <strong className="text-[var(--text-primary)]">R</strong>enal failure (Uremia),{" "}
+                        <strong className="text-[var(--text-primary)]">K</strong>etoacidosis (DKA, starvation, alcohol).
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537]">
-                      <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] block mb-1">
+                    <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                      <span className="font-bold text-[var(--color-accent)] block mb-1">
                         Normal AG Acidosis (HARDASS):
                       </span>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
-                        <strong className="text-[#1F1F1F] dark:text-white">H</strong>yperalimentation,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">A</strong>cetazolamide,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">R</strong>enal Tubular Acidosis (Types 1, 2, 4),{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">D</strong>iarrhea / GI bicarbonate fistula,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">A</strong>ddison&apos;s disease,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">S</strong>pironolactone,{" "}
-                        <strong className="text-[#1F1F1F] dark:text-white">S</strong>aline (0.9% NaCl resuscitation excess).
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        <strong className="text-[var(--text-primary)]">H</strong>yperalimentation,{" "}
+                        <strong className="text-[var(--text-primary)]">A</strong>cetazolamide,{" "}
+                        <strong className="text-[var(--text-primary)]">R</strong>enal Tubular Acidosis (Types 1, 2, 4),{" "}
+                        <strong className="text-[var(--text-primary)]">D</strong>iarrhea / GI bicarbonate fistula,{" "}
+                        <strong className="text-[var(--text-primary)]">A</strong>ddison&apos;s disease,{" "}
+                        <strong className="text-[var(--text-primary)]">S</strong>pironolactone,{" "}
+                        <strong className="text-[var(--text-primary)]">S</strong>aline (0.9% NaCl resuscitation excess).
                       </p>
                     </div>
                   </div>
@@ -1701,19 +1832,19 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
         {activeTab === "cxr" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Header & Case Picker */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-3xl border border-[#DDE3EA] dark:border-[#333537] p-5 shadow-xs space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-5 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <FileText className="w-5 h-5 text-[var(--color-accent)]" />
                     Systematic CXR & Thoracic Imaging Reviewer
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Master the systematic ABCDE radiological review method with interactive board-exam silhouette sign correlations.
                   </p>
                 </div>
-                <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full bg-[#E8F0FE] dark:bg-[#003355] text-[#0B57D0] dark:text-[#A8C7FA] self-start sm:self-auto">
-                  RCR & AMBOSS Imaging Standard
+                <span className="text-[11px] font-mono font-semibold text-[var(--color-accent)] self-start sm:self-auto">
+                  RCR · AMBOSS Imaging Standard
                 </span>
               </div>
 
@@ -1728,15 +1859,15 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     }}
                     className={`p-3.5 rounded-2xl border text-left transition-all ${
                       selectedCxr.id === item.id
-                        ? "border-[#0B57D0] bg-[#D3E3FD]/25 dark:bg-[#004A77]/30 shadow-xs"
-                        : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] hover:border-gray-400"
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                        : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)]"
                     }`}
                   >
-                    <span className="text-[10px] font-mono uppercase text-[#0B57D0] dark:text-[#A8C7FA] font-bold block">
+                    <span className="text-[10px] font-mono uppercase text-[var(--color-accent)] font-bold block">
                       Case Study
                     </span>
                     <h3 className="font-semibold text-xs mt-0.5 line-clamp-1">{item.title}</h3>
-                    <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-1 line-clamp-2">
+                    <p className="text-[11px] text-[var(--text-muted)] mt-1 line-clamp-2">
                       {item.clinicalPresentation}
                     </p>
                   </button>
@@ -1747,19 +1878,19 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
             {/* Systematic Review Workspace */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left Column: Interactive Anatomical Radiographic Schematic */}
-              <div className="lg:col-span-6 rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs flex flex-col space-y-4">
+              <div className="lg:col-span-6 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs flex flex-col space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Eye className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <Eye className="w-4 h-4 text-[var(--color-accent)]" />
                     <h3 className="font-bold text-sm">Radiographic Anatomy & Pathology</h3>
                   </div>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <span className="text-[10px] font-mono text-[var(--text-muted)]">
                     PA Projection Simulator
                   </span>
                 </div>
 
                 {/* ABCDE Interactive Step Selector Bar */}
-                <div className="flex items-center p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] overflow-x-auto">
+                <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto">
                   {(
                     [
                       { key: "airway", label: "A - Airway" },
@@ -1774,8 +1905,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       onClick={() => setActiveAbcdeStep(step.key)}
                       className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                         activeAbcdeStep === step.key
-                          ? "bg-[#0B57D0] text-white shadow-xs"
-                          : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F]"
+                          ? "bg-[var(--color-accent)] text-white shadow-xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {step.label}
@@ -1968,7 +2099,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 {/* Toggle Silhouette Sign Hint */}
                 <button
                   onClick={() => setShowCxrSilhouetteHint(!showCxrSilhouetteHint)}
-                  className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] text-[#0B57D0] dark:text-[#A8C7FA] hover:opacity-90 font-medium"
+                  className="flex items-center justify-between text-xs px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--color-accent)] hover:opacity-90 font-medium"
                 >
                   <span className="flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -1980,8 +2111,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 </button>
 
                 {showCxrSilhouetteHint && (
-                  <div className="p-3.5 rounded-2xl bg-[#E8F0FE]/60 dark:bg-[#004A77]/25 border border-[#0B57D0]/20 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
-                    <strong className="text-[#0B57D0] dark:text-[#A8C7FA]">The Silhouette Sign: </strong>
+                  <div className="p-3.5 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/20 text-xs text-[var(--text-primary)] leading-relaxed">
+                    <strong className="text-[var(--color-accent)]">The Silhouette Sign: </strong>
                     {selectedCxr.classicSilhouetteSign}
                   </div>
                 )}
@@ -1990,15 +2121,15 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               {/* Right Column: Step Breakdown, Pearls & SA STG Emergency Protocols */}
               <div className="lg:col-span-6 space-y-5">
                 {/* Active ABCDE Step Finding Card */}
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-[#E0E2E5] dark:border-[#333537]">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-[#0B57D0] text-white flex items-center justify-center font-bold text-xs uppercase">
+                      <div className="w-7 h-7 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center font-bold text-xs uppercase">
                         {activeAbcdeStep[0]}
                       </div>
                       <div>
                         <h4 className="font-bold text-sm capitalize">{activeAbcdeStep} Analysis</h4>
-                        <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        <span className="text-[11px] text-[var(--text-muted)]">
                           Systematic search pattern for {selectedCxr.title}
                         </span>
                       </div>
@@ -2006,13 +2137,13 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   </div>
 
                   {/* Finding Text */}
-                  <div className="p-4 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537] text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs leading-relaxed text-[var(--text-primary)]">
                     {selectedCxr.abcdeAnalysis[activeAbcdeStep]}
                   </div>
 
                   {/* Key Radiographic Checklist */}
                   <div className="space-y-2">
-                    <h5 className="font-bold text-xs flex items-center gap-1.5 text-[#5F6368] dark:text-[#9AA0A6] uppercase tracking-wide">
+                    <h5 className="font-bold text-xs flex items-center gap-1.5 text-[var(--text-muted)] uppercase tracking-wide">
                       <ClipboardList className="w-3.5 h-3.5" />
                       Key Radiological Hallmarks
                     </h5>
@@ -2020,7 +2151,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                       {selectedCxr.keyFindings.map((finding, idx) => (
                         <div
                           key={idx}
-                          className="flex items-start gap-2 p-2.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs text-[#1F1F1F] dark:text-[#E3E3E3]"
+                          className="flex items-start gap-2 p-2.5 rounded-xl bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                           <span>{finding}</span>
@@ -2041,18 +2172,600 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   </div>
 
                   {/* SA STG / Clinical Management */}
-                  <div className="pt-3 border-t border-[#E0E2E5] dark:border-[#333537] space-y-2">
+                  <div className="pt-3 border-t border-[var(--border-dim)] space-y-2">
                     <div className="flex items-center gap-2">
-                      <Stethoscope className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
                       <h4 className="font-bold text-xs">SA STG / Clinical Resuscitation Protocol</h4>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-[#D3E3FD]/20 dark:bg-[#004A77]/20 border border-[#0B57D0]/20 text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    <div className="p-3.5 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/20 text-xs leading-relaxed text-[var(--text-primary)]">
                       {selectedCxr.saStgManagement}
                     </div>
                   </div>
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 6: EMERGENCY RESUSCITATION & ACUTE ALGORITHMS                */}
+        {/* ================================================================= */}
+        {activeTab === "resus" && (
+          <div className="max-w-6xl mx-auto space-y-6">
+            {/* Resus Header & Protocol Switcher */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                    Emergency Resuscitation &amp; Acute Care Algorithms
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    ACLS Adult Cardiac Arrest · Anaphylaxis · Sepsis-6 · Status Epilepticus · Hyperkalemia
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyResusNote}
+                  className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                >
+                  {copiedResusNote ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="text-emerald-600">Copied Code Note!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Resus Note</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Protocol Selector Pills */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {[
+                { id: "acls_arrest", label: "ACLS Cardiac Arrest", icon: Heart },
+                { id: "anaphylaxis", label: "Acute Anaphylaxis", icon: ShieldAlert },
+                { id: "sepsis6", label: "Sepsis-6 / Hour-1 Bundle", icon: Activity },
+                { id: "status_epilepticus", label: "Status Epilepticus", icon: AlertTriangle },
+                { id: "hyperkalemia", label: "Hyperkalemia (C-BIG-K)", icon: Flame },
+              ].map((proto) => {
+                const Icon = proto.icon;
+                const active = selectedResus === proto.id;
+                return (
+                  <button
+                    key={proto.id}
+                    type="button"
+                    onClick={() => setSelectedResus(proto.id as any)}
+                    className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-colors border ${
+                      active
+                        ? "bg-[var(--color-accent)] border-transparent text-white shadow-xs"
+                        : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{proto.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* PROTOCOL 1: ACLS CARDIAC ARREST */}
+            {selectedResus === "acls_arrest" && (
+              <div className="space-y-6">
+                {/* 2-Minute CPR & Code Command Center */}
+                <div className="p-6 rounded-3xl border border-rose-300 dark:border-rose-900/60 bg-gradient-to-br from-rose-50/50 via-[var(--bg-surface)] to-[var(--bg-surface)] dark:from-rose-950/20 dark:via-[var(--bg-surface)] dark:to-[var(--bg-surface)] shadow-xs space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <span className="text-[10px] font-mono font-semibold tracking-wider uppercase text-rose-600 dark:text-rose-400">
+                        Code Command Center · High-Quality CPR Loop
+                      </span>
+                      <h4 className="font-display text-lg font-bold text-[var(--text-primary)]">
+                        Cycle {cprCycleCount} · 2-Minute Rhythm &amp; Pulse Check Loop
+                      </h4>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Target 100–120 compressions/min, 5–6 cm depth, complete chest recoil, minimize interruptions.
+                      </p>
+                    </div>
+
+                    {/* Digital Countdown Timer & Metronome Control */}
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs">
+                        <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400 animate-pulse" />
+                        <span className="font-mono text-xl font-bold tabular-nums text-[var(--text-primary)]">
+                          {Math.floor(cprSeconds / 60)}:
+                          {String(cprSeconds % 60).padStart(2, "0")}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setCprRunning((r) => !r)}
+                        className={`p-2.5 rounded-2xl text-white shadow-xs transition-colors ${
+                          cprRunning
+                            ? "bg-amber-600 hover:bg-amber-700"
+                            : "bg-rose-600 hover:bg-rose-700"
+                        }`}
+                        title={cprRunning ? "Pause CPR Cycle" : "Start CPR Cycle"}
+                      >
+                        {cprRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCprRunning(false);
+                          setCprSeconds(120);
+                        }}
+                        className="p-2.5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                        title="Reset 2-Minute Timer"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setMetronomeActive((m) => !m)}
+                        className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold border transition-colors ${
+                          metronomeActive
+                            ? "bg-emerald-600 border-transparent text-white shadow-xs"
+                            : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                        title="Audio CPR Metronome (110 bpm clicks)"
+                      >
+                        {metronomeActive ? (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5" />
+                            <span>110 bpm Click ON</span>
+                          </>
+                        ) : (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5" />
+                            <span>Metronome</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Track Selection & Action Buttons */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-dim)]">
+                    {/* Rhythm Branch Selector */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold block text-[var(--text-muted)] uppercase tracking-wide">
+                        Arrest Rhythm Branch
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setArrestRhythmType("shockable")}
+                          className={`p-3 rounded-2xl text-left border transition-colors ${
+                            arrestRhythmType === "shockable"
+                              ? "bg-rose-600 text-white border-transparent shadow-xs"
+                              : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <p className="font-bold text-xs">Shockable Track</p>
+                          <p className={`text-[11px] ${arrestRhythmType === "shockable" ? "text-white/80" : "text-[var(--text-muted)]"}`}>
+                            VF / Pulseless VT
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setArrestRhythmType("non_shockable")}
+                          className={`p-3 rounded-2xl text-left border transition-colors ${
+                            arrestRhythmType === "non_shockable"
+                              ? "bg-indigo-600 text-white border-transparent shadow-xs"
+                              : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <p className="font-bold text-xs">Non-Shockable Track</p>
+                          <p className={`text-[11px] ${arrestRhythmType === "non_shockable" ? "text-white/80" : "text-[var(--text-muted)]"}`}>
+                            PEA / Asystole
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Resus Medication & Shock Counters */}
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold block text-[var(--text-muted)] uppercase tracking-wide">
+                        Quick Action Counters
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {arrestRhythmType === "shockable" && (
+                          <button
+                            type="button"
+                            onClick={() => setShocksDelivered((s) => s + 1)}
+                            className="flex-1 px-3 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                          >
+                            <Zap className="w-3.5 h-3.5" />
+                            <span>Shock Delivered (200J): {shocksDelivered}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEpiDoseCount((d) => d + 1)}
+                          className="flex-1 px-3 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                        >
+                          <Pill className="w-3.5 h-3.5" />
+                          <span>Epinephrine 1mg IV: {epiDoseCount}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Step-by-Step Flowchart Card for Selected Rhythm */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Left: Stepwise Protocol Steps */}
+                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xs">
+                    <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
+                      <h5 className="font-display text-sm font-bold">
+                        {arrestRhythmType === "shockable" ? "⚡ VF / Pulseless VT Protocol" : "🛑 PEA / Asystole Protocol"}
+                      </h5>
+                      <span className="text-[11px] font-mono text-[var(--color-accent)] font-semibold">
+                        AHA / ERC / Resus Council SA
+                      </span>
+                    </div>
+
+                    {arrestRhythmType === "shockable" ? (
+                      <div className="space-y-3 text-xs leading-relaxed">
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-rose-600 dark:text-rose-400">Step 1: Shock Immediately</p>
+                          <p className="text-[var(--text-primary)]">
+                            Deliver 1 shock (200 J biphasic). Instantly resume CPR without checking pulse or rhythm for 2 full minutes.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-rose-600 dark:text-rose-400">Step 2: Rhythm Check &amp; Shock 2 + Epinephrine</p>
+                          <p className="text-[var(--text-primary)]">
+                            After 2 mins CPR, brief rhythm check (&lt; 5s). If still VF/pVT, deliver Shock 2. Resume CPR instantly. Establish IV/IO access and administer <strong>Epinephrine 1 mg IV stat</strong> (repeat every 3–5 mins / alternate cycle).
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-rose-600 dark:text-rose-400">Step 3: Shock 3 + Amiodarone Stat</p>
+                          <p className="text-[var(--text-primary)]">
+                            If still refractory VF/pVT after Shock 3, give <strong>Amiodarone 300 mg IV bolus</strong> (diluted in 20 mL 5% Dextrose) or Lidocaine 1–1.5 mg/kg. Prepare second dose <strong>Amiodarone 150 mg IV</strong> after shock 5.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-amber-900 dark:text-amber-200 space-y-1">
+                          <p className="font-bold">Airway &amp; Capnography Tip:</p>
+                          <p className="text-amber-800 dark:text-amber-300">
+                            Continuous waveform capnography: PETCO2 &lt; 10 mmHg indicates inadequate compressions; sudden persistent jump to &gt; 35–40 mmHg is the earliest indicator of ROSC (Return of Spontaneous Circulation).
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 text-xs leading-relaxed">
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-indigo-600 dark:text-indigo-400">Step 1: Resume CPR &amp; Early Epinephrine</p>
+                          <p className="text-[var(--text-primary)]">
+                            Do NOT shock asystole or PEA. Immediately start high-quality CPR for 2 mins. Give <strong>Epinephrine 1 mg IV as soon as possible</strong>, then repeat Q3–5 minutes.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-indigo-600 dark:text-indigo-400">Step 2: 2-Minute Rhythm &amp; Pulse Checks</p>
+                          <p className="text-[var(--text-primary)]">
+                            Every 2 minutes, check rhythm: if asystole/PEA persists, continue CPR. If an organized rhythm appears, check carotid pulse for max 10 seconds. If shockable VF/pVT develops, switch immediately to the shockable pathway.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                          <p className="font-bold text-indigo-600 dark:text-indigo-400">Step 3: Relentlessly Target Reversible Causes</p>
+                          <p className="text-[var(--text-primary)]">
+                            Survival from PEA/asystole requires finding and treating the underlying reversible trigger. Actively eliminate the 5 H's and 5 T's below.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right: Interactive 5 H's and 5 T's Elimination Tracker */}
+                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-3 shadow-xs">
+                    <div className="flex items-center justify-between pb-2 border-b border-[var(--border-dim)]">
+                      <div>
+                        <h5 className="font-display text-sm font-bold">5 H's &amp; 5 T's Reversible Causes</h5>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Click each item as your resuscitation team rules it out or treats it
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono font-bold text-[var(--color-accent)]">
+                        {Object.values(eliminatedHsAndTs).filter(Boolean).length}/10 Evaluated
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-1">
+                      {HS_AND_TS.map((item) => {
+                        const checked = Boolean(eliminatedHsAndTs[item.id]);
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() =>
+                              setEliminatedHsAndTs((prev) => ({
+                                ...prev,
+                                [item.id]: !prev[item.id],
+                              }))
+                            }
+                            className={`p-3 rounded-2xl border cursor-pointer transition-colors text-xs flex items-start gap-2.5 ${
+                              checked
+                                ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800"
+                                : "bg-[var(--bg-elevated)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
+                            }`}
+                          >
+                            <div className="mt-0.5">
+                              {checked ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                              ) : (
+                                <div className="w-4 h-4 rounded-full border border-[var(--border-dim)]" />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`font-bold ${checked ? "line-through text-emerald-700 dark:text-emerald-300" : "text-[var(--text-primary)]"}`}>
+                                  {item.title}
+                                </span>
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)]">
+                                  {item.category}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                                <strong>Clue:</strong> {item.clue}
+                              </p>
+                              <p className="text-[11px] text-[var(--color-accent)] mt-0.5 font-medium">
+                                <strong>Bedside Action:</strong> {item.intervention}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* PROTOCOL 2: ACUTE ANAPHYLAXIS */}
+            {selectedResus === "anaphylaxis" && (
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
+                  <div>
+                    <h4 className="font-display text-base font-bold text-rose-600 dark:text-rose-400">
+                      Emergency Anaphylaxis Resuscitation Protocol
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Standard Treatment Guidelines &amp; Essential Medicines List (SA STG/EML)
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+                    First-Line: Adrenaline IM (Never IV Bolus!)
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400">1. IM Adrenaline Dosing</p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      Inject <strong>Adrenaline 1:1000 (1 mg/mL) IM</strong> into the anterolateral mid-thigh immediately:
+                    </p>
+                    <ul className="text-xs space-y-1 text-[var(--text-muted)]">
+                      <li>• <strong>Adult &gt; 12y:</strong> 0.5 mg (0.5 mL)</li>
+                      <li>• <strong>Child 6–12y:</strong> 0.3 mg (0.3 mL)</li>
+                      <li>• <strong>Child &lt; 6y:</strong> 0.15 mg (0.15 mL)</li>
+                    </ul>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold pt-1">
+                      Repeat every 5–15 mins if clinical response is inadequate.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400">2. Positioning &amp; Fluids</p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>Posture:</strong> Lie patient flat with legs elevated. <em>Never stand or sit up abruptly</em> (causes catastrophic empty-ventricle arrest).
+                    </p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>Oxygen:</strong> 15 L/min via non-rebreather mask.
+                    </p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>Fluids:</strong> 1–2 L 0.9% NaCl or Ringer's Lactate stat in adults (20 mL/kg in children).
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="text-xs font-bold text-rose-600 dark:text-rose-400">3. Second-Line Adjuncts</p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>IV Hydrocortisone:</strong> 200 mg IV in adults (4 mg/kg in children) to reduce biphasic late reactions (4–8h).
+                    </p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>Antihistamine:</strong> Promethazine 25–50 mg IV/IM or Chlorphenamine.
+                    </p>
+                    <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                      <strong>Bronchospasm:</strong> Salbutamol 5 mg nebulised every 20 mins.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* PROTOCOL 3: SEPSIS-6 & HOUR-1 BUNDLE */}
+            {selectedResus === "sepsis6" && (
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
+                  <div>
+                    <h4 className="font-display text-base font-bold text-emerald-700 dark:text-emerald-400">
+                      Sepsis-6 / Hour-1 Golden Resuscitation Bundle
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Surviving Sepsis Campaign &amp; South African National Guidelines
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                    Complete all 6 steps within 60 minutes
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Give 3 */}
+                  <div className="space-y-3">
+                    <h5 className="font-bold text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-4 h-4" />
+                      3 Interventions to GIVE:
+                    </h5>
+                    <div className="space-y-2 text-xs">
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">1. Oxygen:</strong> Titrate high-flow oxygen to maintain SpO2 94–98% (88–92% in chronic hypercapnic respiratory failure / COPD).
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">2. IV Antibiotics:</strong> Administer maximum therapeutic empiric IV broad-spectrum antibiotics within 1 hour (e.g. Ceftriaxone 2g IV + Gentamicin 5mg/kg per SA STG).
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">3. IV Fluid Resuscitation:</strong> Rapid crystalloid bolus <strong>30 mL/kg</strong> (Ringer's Lactate or 0.9% NaCl) for hypotension (MAP &lt; 65 mmHg) or serum lactate ≥ 4.0 mmol/L.
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Take 3 */}
+                  <div className="space-y-3">
+                    <h5 className="font-bold text-xs uppercase tracking-wide text-sky-700 dark:text-sky-400 flex items-center gap-1.5">
+                      <ClipboardList className="w-4 h-4" />
+                      3 Investigations to TAKE:
+                    </h5>
+                    <div className="space-y-2 text-xs">
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">4. Blood Cultures:</strong> Draw 2 sets (aerobic + anaerobic) from separate venepuncture sites BEFORE starting antimicrobial therapy.
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">5. Blood Lactate:</strong> Obtain point-of-care venous or arterial lactate. Remeasure at 2–4 hours to guide resuscitation (target lactate clearance &gt; 20%).
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                        <strong className="text-[var(--text-primary)]">6. Urine Output:</strong> Place an indwelling urinary catheter with hourly urometer. Target strict urine output ≥ 0.5 mL/kg/h.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                  <strong>Refractory Septic Shock Alert:</strong> If MAP remains &lt; 65 mmHg after 30 mL/kg fluid bolus, start <strong>Noradrenaline (Norepinephrine)</strong> infusion via central/dedicated line (titrate 0.05–0.5 mcg/kg/min).
+                </div>
+              </div>
+            )}
+
+            {/* PROTOCOL 4: STATUS EPILEPTICUS */}
+            {selectedResus === "status_epilepticus" && (
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
+                  <div>
+                    <h4 className="font-display text-base font-bold text-indigo-600 dark:text-indigo-400">
+                      Status Epilepticus Stepwise Escalation
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Time-critical protocol for ongoing seizure activity &gt; 5 minutes
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-xs font-semibold">
+                    Time is Brain: Stop within 30 min
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <span className="text-[10px] font-mono font-bold text-[var(--color-accent)]">0 – 5 MINUTES</span>
+                    <p className="font-bold text-xs text-[var(--text-primary)]">Airway &amp; Glucose Check</p>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      Protect airway, high-flow O2, check capillary blood glucose immediately (give 50 mL 50% Dextrose if hypoglycemic). Establish IV access.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <span className="text-[10px] font-mono font-bold text-[var(--color-accent)]">5 – 10 MINUTES</span>
+                    <p className="font-bold text-xs text-[var(--text-primary)]">1st-Line Benzodiazepine</p>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      <strong>Lorazepam 4 mg IV</strong> over 2 min (or <strong>Diazepam 10 mg IV</strong> at 2–5 mg/min; or <strong>Midazolam 10 mg buccal/IM</strong>). Repeat once after 5 mins if still seizing.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <span className="text-[10px] font-mono font-bold text-[var(--color-accent)]">10 – 20 MINUTES</span>
+                    <p className="font-bold text-xs text-[var(--text-primary)]">2nd-Line IV Antiepileptic</p>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      <strong>Levetiracetam (Keppra) 60 mg/kg IV</strong> (max 4.5 g) over 10 min OR <strong>Sodium Valproate 40 mg/kg IV</strong> over 10 min OR <strong>Phenytoin 20 mg/kg IV</strong> (max 50 mg/min, cardiac monitor).
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <span className="text-[10px] font-mono font-bold text-[var(--color-accent)]">&gt; 20 – 30 MINUTES</span>
+                    <p className="font-bold text-xs text-[var(--text-primary)]">Refractory: RSI &amp; ICU</p>
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      General anesthesia &amp; endotracheal intubation with <strong>Propofol</strong> infusion (2–10 mg/kg/h) or <strong>Midazolam</strong> infusion. Continuous EEG monitoring in ICU.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* PROTOCOL 5: HYPERKALEMIA (C-BIG-K-DROP) */}
+            {selectedResus === "hyperkalemia" && (
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
+                  <div>
+                    <h4 className="font-display text-base font-bold text-amber-600 dark:text-amber-400">
+                      Acute Severe Hyperkalemia (K⁺ &gt; 6.5 mmol/L or ECG Changes)
+                    </h4>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      The Classic &ldquo;C-BIG-K-Drop&rdquo; Resuscitation Pathway
+                    </p>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold">
+                    1. Stabilize Myocardium First!
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="font-bold text-amber-600 dark:text-amber-400">1. C: Calcium (Membrane Stabilization)</p>
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      <strong>10% Calcium Gluconate:</strong> 10–30 mL IV slow push over 5–10 min (or 10% Calcium Chloride 10 mL via central line).
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Does NOT lower potassium level; immediately restores cardiac resting potential and prevents lethal VF arrest. Lasts 30–60 mins; repeat if ECG widens.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="font-bold text-amber-600 dark:text-amber-400">2. BIG: Drive K⁺ into Cells</p>
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      <strong>B (Beta-2):</strong> Salbutamol 10–20 mg nebulised in 4 mL saline over 15 mins.
+                    </p>
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      <strong>I &amp; G (Insulin &amp; Glucose):</strong> 10 units Actrapid insulin in 50 mL 50% Dextrose (or 100 mL 20% Dextrose) infused over 20–30 min.
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Lowers serum K⁺ by 0.5–1.2 mmol/L within 15–30 mins.
+                    </p>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                    <p className="font-bold text-amber-600 dark:text-amber-400">3. K &amp; Drop: Eliminate K⁺ from Body</p>
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      <strong>K (Kayexalate / Patiromer):</strong> Sodium polystyrene sulfonate 15–30 g PO/PR.
+                    </p>
+                    <p className="leading-relaxed text-[var(--text-primary)]">
+                      <strong>Drop (Diuresis / Dialysis):</strong> Furosemide 40–80 mg IV if renal function permits.
+                    </p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+                      Alert Nephrology for urgent Hemodialysis if anuric, refractory, or severe metabolic acidosis.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

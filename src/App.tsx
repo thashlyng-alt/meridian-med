@@ -4,15 +4,17 @@ import {
   BookOpen,
   Box,
   CalendarCheck,
+  ChevronDown,
+  ChevronRight,
   FolderArchive,
   FolderKanban,
   Gamepad2,
   GraduationCap,
-  Headphones,
   Hospital,
   Layers,
   Menu,
   Moon,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -25,10 +27,10 @@ import {
   HardDriveDownload,
   WifiOff,
   ShieldAlert,
-  Pill,
-  Scan,
-  Calculator,
-  Clock,
+  Timer,
+  Play,
+  Pause,
+  Sparkles,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -65,13 +67,7 @@ import type {
 } from "./types";
 import { StudyLabView, type StudyLabTab } from "./components/StudyLabView";
 import { OfflineHubView } from "./components/OfflineHubView";
-import { ECGAnalyzerView } from "./components/ECGAnalyzerView";
-import { PharmacologyMatrix } from "./components/PharmacologyMatrix";
-import { RadiologyViewer } from "./components/RadiologyViewer";
-import { MedicalCalculatorsView } from "./components/MedicalCalculatorsView";
-import { AmbossQbankView } from "./components/AmbossQbankView";
-import { DifferentialMatrixView } from "./components/DifferentialMatrixView";
-import { UWorldExamBuilderView } from "./components/UWorldExamBuilderView";
+import { useTheme } from "./ThemeContext";
 
 import {
   DEFAULT_USER_PROFILE,
@@ -92,7 +88,6 @@ import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
 import { StudyPlanner } from "./components/StudyPlanner";
 import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
 import { MedArcade } from "./components/MedArcade";
-import { AudioBriefingStudio } from "./components/AudioBriefingStudio";
 import { OsceSimulatorView } from "./components/OsceSimulatorView";
 import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
@@ -107,12 +102,64 @@ import {
 } from "./components/WardLogView";
 import { ResourcesVaultView } from "./components/ResourcesVaultView";
 import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
+import { ThemeModal } from "./components/ThemeModal";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
 import { AIBridge } from "./components/AIBridge";
 import { ClinicalToolkitModal } from "./components/ClinicalToolkitModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
+import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
+import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
+
+const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
+  onOpenFocusStats,
+}) => {
+  const {
+    timerMode,
+    secondsRemaining,
+    isTimerRunning,
+    isActiveSession,
+    toggleTimerRunning,
+    formatTimer,
+  } = useFocusTimer();
+
+  if (!isActiveSession) return null;
+
+  const modeLabel =
+    timerMode === "focus"
+      ? "Focus"
+      : timerMode === "shortBreak"
+      ? "Break"
+      : "Long Break";
+
+  return (
+    <div className="inline-flex items-center rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] text-[var(--text-primary)] overflow-hidden shrink-0">
+      <button
+        type="button"
+        onClick={onOpenFocusStats}
+        title={`Open Study Lab Timer (${modeLabel})`}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold tabular-nums text-[var(--color-accent)] hover:brightness-95 transition cursor-pointer whitespace-nowrap"
+      >
+        <Timer className="w-3.5 h-3.5 shrink-0" />
+        <span>{formatTimer(secondsRemaining)}</span>
+      </button>
+      <button
+        type="button"
+        onClick={toggleTimerRunning}
+        aria-label={isTimerRunning ? "Pause focus timer" : "Resume focus timer"}
+        title={isTimerRunning ? "Pause timer" : "Resume timer"}
+        className="px-2 py-1.5 border-l border-[var(--color-accent)]/25 text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white transition-colors cursor-pointer"
+      >
+        {isTimerRunning ? (
+          <Pause className="w-3 h-3" />
+        ) : (
+          <Play className="w-3 h-3" />
+        )}
+      </button>
+    </div>
+  );
+};
 
 const STORAGE_KEYS = {
   sessions: "meridian_med_sessions_v2",
@@ -216,7 +263,28 @@ function stripHeavyAttachments(list: StudySession[]): StudySession[] {
   }));
 }
 
-const REMOVED_VIEWS = new Set(["microscope", "media_organizer", "offline_hub"]);
+const REMOVED_VIEWS = new Set([
+  "microscope",
+  "media_organizer",
+  "offline_hub",
+  "ecg_lab",
+  "pharmacology",
+  "radiology",
+  "calculators",
+  "amboss_qbank",
+  "differential_matrix",
+  "audio_briefing",
+  "uworld_exam",
+]);
+
+const CORE_VIEW_IDS: ReadonlySet<WorkspaceView> = new Set([
+  "notebook",
+  "anatomy",
+  "cases",
+  "recall",
+  "study_lab",
+  "planner",
+]);
 
 const V7_NEW_VIEWS: WorkspaceView[] = [
   "resources_vault",
@@ -224,19 +292,11 @@ const V7_NEW_VIEWS: WorkspaceView[] = [
   "planner",
   "recall",
   "arcade",
-  "audio_briefing",
   "osce_sim",
   "diagnostics_lab",
   "ward_log",
   "study_lab",
   "offline_backup",
-  "ecg_lab",
-  "pharmacology",
-  "radiology",
-  "calculators",
-  "amboss_qbank",
-  "differential_matrix",
-  "uworld_exam",
 ];
 
 
@@ -291,19 +351,11 @@ const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   courses: "Courses Hub",
   resources_vault: "Resources Vault",
   recall: "Spaced Repetition Recall",
-  study_lab: "Study Lab",
-  uworld_exam: "UWorld Timed Exam",
-  amboss_qbank: "AMBOSS Qbank",
+  study_lab: "Study Lab & Timed Exam",
   osce_sim: "OSCE Simulator",
   diagnostics_lab: "Diagnostics Lab",
-  ecg_lab: "12-Lead ECG Lab",
-  pharmacology: "Pharmacology Matrix",
-  radiology: "Radiology Viewer",
-  calculators: "Clinical Calculators",
-  differential_matrix: "Differential Matrix",
   planner: "Study Planner",
   arcade: "Med Arcade",
-  audio_briefing: "Audio Briefings",
   ward_log: "Ward Logbook",
   offline_backup: "Offline & Sync Hub",
 };
@@ -464,9 +516,7 @@ function processMeridianAction(
 }
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState<boolean>(() =>
-    loadFromStorage(STORAGE_KEYS.theme, false)
-  );
+  const { isDark: darkMode, toggleDarkLight } = useTheme();
   const [profile, setProfile] = useState<UserProfile>(() => {
     const saved = loadFromStorage<Partial<UserProfile>>(
       STORAGE_KEYS.profile,
@@ -512,12 +562,21 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [toolsDrawerOpen, setToolsDrawerOpen] = useState<boolean>(false);
+  const [showAllSessions, setShowAllSessions] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
+  const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     profile.defaultView && profile.visibleViews.includes(profile.defaultView)
       ? profile.defaultView
       : profile.visibleViews[0] || "notebook"
   );
+
+  useEffect(() => {
+    if (!CORE_VIEW_IDS.has(activeView)) {
+      setToolsDrawerOpen(true);
+    }
+  }, [activeView]);
 
   const [track, setTrack] = useState<ExamTrack>(() =>
     normalizeTrack(loadFromStorage(STORAGE_KEYS.track, "uct_clinical"))
@@ -624,6 +683,49 @@ export default function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+
+  const handlePomodoroComplete = useCallback(() => {
+    const d = new Date();
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+    setStudyStats((prevStats) => {
+      const currentDay = prevStats.dailyHistory[today] || {
+        date: today,
+        studyMinutes: 0,
+        questionsAnswered: 0,
+        pomodorosCompleted: 0,
+      };
+      const yest = new Date();
+      yest.setDate(yest.getDate() - 1);
+      const yesterday = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(
+        2,
+        "0"
+      )}-${String(yest.getDate()).padStart(2, "0")}`;
+      const nextStreak =
+        prevStats.lastStudyDate === today
+          ? Math.max(1, prevStats.currentStreakDays || 1)
+          : prevStats.lastStudyDate === yesterday
+          ? (prevStats.currentStreakDays || 0) + 1
+          : 1;
+      return {
+        ...prevStats,
+        currentStreakDays: nextStreak,
+        bestStreakDays: Math.max(nextStreak, prevStats.bestStreakDays || 1),
+        lastStudyDate: today,
+        totalPomodoros: prevStats.totalPomodoros + 1,
+        dailyHistory: {
+          ...prevStats.dailyHistory,
+          [today]: {
+            ...currentDay,
+            studyMinutes: currentDay.studyMinutes + 25,
+            pomodorosCompleted: currentDay.pomodorosCompleted + 1,
+          },
+        },
+      };
+    });
+  }, []);
 
   const syncedSessions = useMemo(() => stripHeavyAttachments(sessions), [sessions]);
 
@@ -824,14 +926,6 @@ export default function App() {
 
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (darkMode) root.classList.add("dark");
-    else root.classList.remove("dark");
-    saveToStorage(STORAGE_KEYS.theme, darkMode);
-  }, [darkMode]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-accent", profile.accentTheme);
     saveToStorage(STORAGE_KEYS.profile, profile);
   }, [profile]);
 
@@ -1837,7 +1931,7 @@ export default function App() {
         label: "Cases & LOs",
         shortLabel: "Cases",
         icon: FolderKanban,
-        badge: openCaseObjectiveCount,
+        badge: openCaseObjectiveCount > 0 ? openCaseObjectiveCount : undefined,
       },
       courses: {
         id: "courses",
@@ -1863,26 +1957,20 @@ export default function App() {
         label: "Planner & Tasks",
         shortLabel: "Planner",
         icon: CalendarCheck,
-        badge: pendingTaskCount,
+        badge: pendingTaskCount > 0 ? pendingTaskCount : undefined,
       },
       recall: {
         id: "recall",
         label: "Active Recall",
         shortLabel: "Recall",
         icon: Layers,
-        badge: dueCardCount,
+        badge: dueCardCount > 0 ? dueCardCount : undefined,
       },
       arcade: {
         id: "arcade",
         label: "MedArcade & De-Stress",
         shortLabel: "Arcade",
         icon: Gamepad2,
-      },
-      audio_briefing: {
-        id: "audio_briefing",
-        label: "Audio Briefings",
-        shortLabel: "Briefings",
-        icon: Headphones,
       },
       osce_sim: {
         id: "osce_sim",
@@ -1904,7 +1992,7 @@ export default function App() {
       },
       study_lab: {
         id: "study_lab",
-        label: "Study Lab",
+        label: "Study Lab & Timed Exam",
         shortLabel: "Study Lab",
         icon: GraduationCap,
         badge: weakSpots.filter((w) => !w.resolved).length || undefined,
@@ -1915,48 +2003,6 @@ export default function App() {
         shortLabel: "Offline Hub",
         icon: isOnline ? HardDriveDownload : WifiOff,
         badge: askLaterQueue.length || undefined,
-      },
-      ecg_lab: {
-        id: "ecg_lab",
-        label: "ECG & Rhythm Lab",
-        shortLabel: "ECG Lab",
-        icon: Activity,
-      },
-      pharmacology: {
-        id: "pharmacology",
-        label: "Pharmacology Matrix",
-        shortLabel: "Pharm",
-        icon: Pill,
-      },
-      radiology: {
-        id: "radiology",
-        label: "Radiology & Imaging Lab",
-        shortLabel: "Radiology",
-        icon: Scan,
-      },
-      calculators: {
-        id: "calculators",
-        label: "Clinical Calculators",
-        shortLabel: "Calculators",
-        icon: Calculator,
-      },
-      amboss_qbank: {
-        id: "amboss_qbank",
-        label: "AMBOSS Qbank Simulator",
-        shortLabel: "AMBOSS Qbank",
-        icon: BookOpen,
-      },
-      differential_matrix: {
-        id: "differential_matrix",
-        label: "Differential Diagnosis Matrix",
-        shortLabel: "Differentials",
-        icon: Stethoscope,
-      },
-      uworld_exam: {
-        id: "uworld_exam",
-        label: "UWorld Qbank & Timed Exam",
-        shortLabel: "UWorld Exam",
-        icon: Clock,
       },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
@@ -1971,23 +2017,42 @@ export default function App() {
     askLaterQueue.length,
   ]);
 
+  const coreNavItems = useMemo(
+    () => navItems.filter((item) => CORE_VIEW_IDS.has(item.id)),
+    [navItems]
+  );
+
+  const extraNavItems = useMemo(
+    () => navItems.filter((item) => !CORE_VIEW_IDS.has(item.id)),
+    [navItems]
+  );
+
+  const topBarNavItems = useMemo(() => {
+    const activeExtra = extraNavItems.find((item) => item.id === activeView);
+    return activeExtra ? [...coreNavItems, activeExtra] : coreNavItems;
+  }, [coreNavItems, extraNavItems, activeView]);
+
+  const displayedSessions = useMemo(
+    () => (showAllSessions ? sessions : sessions.slice(0, 4)),
+    [sessions, showAllSessions]
+  );
 
   const studentDisplay = `${profile.salutation ? `${profile.salutation} ` : ""}${profile.preferredName || "Doctor"}`;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#F3F6FA] dark:bg-[#191B1F] text-[#1F242B] dark:text-[#E5E7EB] p-3 select-none overflow-y-auto">
+    <div className="flex flex-col h-full bg-[var(--bg-sidebar)] text-[var(--text-primary)] p-3 select-none overflow-y-auto transition-colors">
       {/* Top Fixed Actions */}
-      <div className="shrink-0 space-y-3 pb-2 border-b border-[#DDE3EA] dark:border-[#333537]">
+      <div className="shrink-0 space-y-2.5 pb-3 border-b border-[var(--border-dim)]">
         <button
           onClick={handleNewSession}
-          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[#E4EBF5] dark:bg-[#282A2C] hover:bg-[#D7E1F0] dark:hover:bg-[#333537] text-sm font-medium transition-colors whitespace-nowrap shadow-2xs"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-sm font-medium transition-colors whitespace-nowrap shadow-2xs cursor-pointer"
         >
-          <Plus className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+          <Plus className="w-4 h-4 text-[var(--color-accent)]" />
           New Notebook Chat
         </button>
 
-        <div className="px-1">
-          <label className="block text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+        <div className="px-0.5">
+          <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
             Workspace Preset
           </label>
           <select
@@ -1995,7 +2060,7 @@ export default function App() {
             onChange={(e) =>
               handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
             }
-            className="w-full px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-xs font-medium cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none"
           >
             <option value="custom">Custom Layout</option>
             {WORKSPACE_PRESETS.map((p) => (
@@ -2008,44 +2073,118 @@ export default function App() {
       </div>
 
       {/* Main Navigation Links */}
-      <nav className="shrink-0 mt-3 space-y-1 pb-3 border-b border-[#DDE3EA] dark:border-[#333537]">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeView === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => {
-                setActiveView(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                active
-                  ? "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] shadow-2xs"
-                  : "text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C]"
-              }`}
-            >
-              <span className="flex items-center gap-3">
-                <Icon className="w-4 h-4 shrink-0" />
-                {item.label}
-              </span>
-              {item.badge !== undefined && (
-                <span className="text-xs font-mono tabular-nums opacity-80">
-                  {item.badge}
+      <nav className="shrink-0 mt-3 space-y-3 pb-3 border-b border-[var(--border-dim)]">
+        <div className="space-y-0.5">
+          <p className="px-2.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Core Study
+          </p>
+          {coreNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveView(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)] font-semibold border border-[var(--color-accent)]/25"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? "text-[var(--color-accent)]" : ""
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
                 </span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--color-accent)] font-semibold">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {extraNavItems.length > 0 && (
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setToolsDrawerOpen((o) => !o)}
+              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <span>Clinical &amp; Library Tools</span>
+              {toolsDrawerOpen ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
               )}
             </button>
-          );
-        })}
+
+            {toolsDrawerOpen && (
+              <div className="space-y-0.5 pt-0.5">
+                {extraNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setActiveView(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)] font-semibold border border-[var(--color-accent)]/25"
+                          : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            active ? "text-[var(--color-accent)]" : ""
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span className="text-[11px] font-mono tabular-nums text-[var(--color-accent)] font-semibold">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </nav>
 
       {/* Scrollable Notebook History Section */}
-      <div className="mt-3 flex-1 min-h-[160px] flex flex-col">
-        <p className="px-3 mb-1.5 text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
-          Notebook History
-        </p>
+      <div className="mt-3 flex-1 min-h-[140px] flex flex-col">
+        <div className="flex items-center justify-between px-2.5 mb-1.5">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Notebook History
+          </p>
+          {sessions.length > 4 && (
+            <button
+              type="button"
+              onClick={() => setShowAllSessions((s) => !s)}
+              className="text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+            >
+              {showAllSessions ? "Show less" : `Show all (${sessions.length})`}
+            </button>
+          )}
+        </div>
         <div className="space-y-0.5 pr-1">
-          {sessions.map((sess) => {
+          {displayedSessions.map((sess) => {
             const isSelected =
               activeView === "notebook" && activeSession?.id === sess.id;
             return (
@@ -2068,15 +2207,15 @@ export default function App() {
                 }}
                 className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
                   isSelected
-                    ? "bg-[#E4EBF5] dark:bg-[#282A2C] font-medium"
-                    : "text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5]/70 dark:hover:bg-[#282A2C]/60"
+                    ? "bg-[var(--bg-surface)] font-medium text-[var(--text-primary)] border border-[var(--border-dim)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <span className="truncate">{sess.title}</span>
                 <button
                   onClick={(e) => handleDeleteSession(sess.id, e)}
                   aria-label="Delete session"
-                  className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-red-600 shrink-0"
+                  className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-rose-500 shrink-0"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -2086,14 +2225,27 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bottom Footer Actions (Toolkit, AI Bridge, Theme Toggle) */}
-      <div className="shrink-0 pt-3 mt-3 border-t border-[#DDE3EA] dark:border-[#333537] space-y-1.5">
+      {/* Bottom Footer Actions */}
+      <div className="shrink-0 pt-3 mt-3 border-t border-[var(--border-dim)] space-y-1">
+        <button
+          onClick={() => {
+            setBriefingOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5">
+            <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
+            Readiness Briefing
+          </span>
+        </button>
+
         <button
           onClick={() => {
             setToolkitOpen(true);
             setMobileMenuOpen(false);
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C]"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <span>Clinical Toolkit &amp; OSCE</span>
         </button>
@@ -2112,8 +2264,22 @@ export default function App() {
         </div>
 
         <button
-          onClick={() => setDarkMode((d) => !d)}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C]"
+          type="button"
+          onClick={() => {
+            setShowThemeModal(true);
+            setMobileMenuOpen(false);
+          }}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5">
+            <Palette className="w-4 h-4 text-[var(--color-accent)]" />
+            Cozy Themes &amp; Colors
+          </span>
+        </button>
+
+        <button
+          onClick={toggleDarkLight}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <span className="flex items-center gap-2.5">
             {darkMode ? (
@@ -2121,17 +2287,22 @@ export default function App() {
             ) : (
               <Moon className="w-4 h-4" />
             )}
-            {darkMode ? "Light Appearance" : "Dark Appearance"}
+            {darkMode ? "Light Appearance" : "Night Appearance"}
           </span>
         </button>
+
+        <div className="pt-1 flex justify-start px-1">
+          <PWAInstallButton />
+        </div>
       </div>
     </div>
   );
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex bg-[#F7F9FC] dark:bg-[#131518] text-[#1F242B] dark:text-[#E5E7EB] print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-black">
+    <FocusTimerProvider onFocusComplete={handlePomodoroComplete}>
+    <div className="h-[100dvh] w-full overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors print:h-auto print:w-auto print:overflow-visible print:block print:bg-white print:text-black">
       {sidebarOpen && (
-        <aside className="hidden md:block w-[260px] shrink-0 h-full border-r border-[#E4E9F1] dark:border-[#26292E] print:hidden">
+        <aside className="hidden md:block w-[260px] shrink-0 h-full border-r border-[var(--border-dim)] print:hidden">
           {sidebarContent}
         </aside>
       )}
@@ -2142,7 +2313,7 @@ export default function App() {
             <button
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation"
-              className="absolute top-3 right-3 p-1.5 rounded-lg text-[#444746] dark:text-[#C4C7C5]"
+              className="absolute top-3 right-3 p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2156,20 +2327,20 @@ export default function App() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full print:h-auto print:overflow-visible print:block">
-        {/* Clean Meridian Med Top Bar */}
-        <header className="h-14 shrink-0 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 border-b border-[#E6EBF3] dark:border-[#24272C] bg-[#F7F9FC]/90 dark:bg-[#131518]/90 backdrop-blur-md transition-colors print:hidden">
+        {/* Clean Meridian Med Top Bar (3 calm zones) */}
+        <header className="h-14 shrink-0 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)]/90 backdrop-blur-md transition-colors print:hidden">
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
             <button
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="md:hidden p-1.5 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] shrink-0"
+              className="md:hidden p-1.5 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
               onClick={() => setSidebarOpen((o) => !o)}
               aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="hidden md:flex p-2 -ml-1 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] shrink-0"
+              className="hidden md:flex p-2 -ml-1 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] shrink-0 cursor-pointer"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -2178,25 +2349,27 @@ export default function App() {
               )}
             </button>
 
-            <span className="inline-flex items-center gap-1.5 sm:gap-2 font-display text-[15px] sm:text-lg font-semibold tracking-tight whitespace-nowrap min-w-0">
-              <img
-                src="/icon.svg"
-                alt="Meridian Med"
-                className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0"
-              />
+            <span className="inline-flex items-center gap-2 font-display text-[15px] sm:text-lg font-semibold tracking-tight whitespace-nowrap min-w-0">
+              <span className="w-7 h-7 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/20 flex items-center justify-center shrink-0">
+                <img
+                  src="/icon.svg"
+                  alt="Meridian Med"
+                  className="w-5 h-5 rounded-md shrink-0"
+                />
+              </span>
               <span className="truncate">Meridian Med</span>
             </span>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-4 text-sm font-medium text-[#5F6368] dark:text-[#9AA0A6] min-w-0 overflow-x-auto">
-            {navItems.map((item) => (
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-[var(--text-muted)] min-w-0 overflow-x-auto no-scrollbar">
+            {topBarNavItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => setActiveView(item.id)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeView === item.id
-                    ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#1F1F1F] dark:text-[#E3E3E3]"
-                    : "border-transparent hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                    ? "border-[var(--color-accent)] text-[var(--text-primary)] font-semibold"
+                    : "border-transparent hover:text-[var(--text-primary)]"
                 }`}
               >
                 {item.shortLabel}
@@ -2205,15 +2378,21 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <TopBarFocusBadge
+              onOpenFocusStats={() => {
+                setStudyLabInitialTab("focus_stats");
+                setActiveView("study_lab");
+              }}
+            />
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               title="Command Palette (Ctrl/Cmd + K)"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#2E323B] bg-white/80 dark:bg-[#1E2025]/80 hover:bg-[#EEF3FA] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <Search className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               <span className="hidden xl:inline">Jump</span>
-              <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[#F0F4F9] dark:bg-[#131518] border border-[#DDE3EA] dark:border-[#343842] text-[10px] font-mono">
+              <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono">
                 ⌘K
               </kbd>
             </button>
@@ -2231,9 +2410,19 @@ export default function App() {
             />
 
             <button
-              onClick={() => setDarkMode((d) => !d)}
+              type="button"
+              onClick={() => setShowThemeModal(true)}
+              title="Cozy themes & accent colors"
+              aria-label="Customize interface themes & colors"
+              className="p-1.5 sm:p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
+            >
+              <Palette className="w-4 h-4 text-[var(--color-accent)]" />
+            </button>
+
+            <button
+              onClick={toggleDarkLight}
               aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-              className="p-1.5 sm:p-2 rounded-xl text-[#444746] dark:text-[#C4C7C5] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition-colors shrink-0 cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4" />
@@ -2245,13 +2434,11 @@ export default function App() {
             <button
               onClick={() => setShowProfileModal(true)}
               title="Workspace settings & profile"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#E4EBF5] dark:hover:bg-[#333537] text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
-              <span className="hidden md:inline max-w-[140px] truncate">{studentDisplay}</span>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span className="hidden md:inline max-w-[130px] truncate">{studentDisplay}</span>
             </button>
-
-            <PWAInstallButton />
           </div>
         </header>
 
@@ -2355,7 +2542,7 @@ export default function App() {
               courseUploads={courseUploads}
               tailorContext={tailoredAtlasContext}
               profile={profile}
-              onToggleDarkMode={() => setDarkMode((d) => !d)}
+              onToggleDarkMode={toggleDarkLight}
               onAskStudyBuddy={handleAskStudyBuddyFromAtlas}
               onLogWeakSpot={handleLogWeakSpot}
             />
@@ -2431,13 +2618,6 @@ export default function App() {
             />
           )}
 
-          {activeView === "audio_briefing" && (
-            <AudioBriefingStudio
-              profile={profile}
-              sources={sources}
-              uploads={courseUploads}
-            />
-          )}
 
           {activeView === "osce_sim" && (
             <OsceSimulatorView
@@ -2463,6 +2643,9 @@ export default function App() {
               onSaveShifts={setWardShifts}
               onSaveArticles={setWardSavedArticles}
               onAddSourceToNotebook={handleAddSource}
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
             />
           )}
 
@@ -2545,6 +2728,9 @@ export default function App() {
                 setSmartStudySets((prev) => prev.filter((s) => s.id !== id))
               }
               decks={decks}
+              cases={cases}
+              customUWorldBanks={customUWorldBanks}
+              onSaveCustomUWorldBanks={setCustomUWorldBanks}
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
@@ -2591,49 +2777,27 @@ export default function App() {
             />
           )}
 
-          {(activeView === "ecg_lab" ||
-            activeView === "pharmacology" ||
-            activeView === "radiology" ||
-            activeView === "calculators" ||
-            activeView === "amboss_qbank" ||
-            activeView === "differential_matrix" ||
-            activeView === "uworld_exam") && (
-            <div className="flex-1 h-full w-full min-h-0 overflow-y-auto overscroll-y-contain pb-24 sm:pb-8">
-              {activeView === "ecg_lab" && <ECGAnalyzerView />}
-              {activeView === "pharmacology" && <PharmacologyMatrix />}
-              {activeView === "radiology" && <RadiologyViewer />}
-              {activeView === "calculators" && <MedicalCalculatorsView />}
-              {activeView === "amboss_qbank" && <AmbossQbankView />}
-              {activeView === "differential_matrix" && <DifferentialMatrixView />}
-              {activeView === "uworld_exam" && (
-                <UWorldExamBuilderView
-                  customBanks={customUWorldBanks}
-                  onSaveCustomBanks={setCustomUWorldBanks}
-                />
-              )}
-            </div>
-          )}
         </main>
       </div>
 
       {/* Medical Study-Aid Educational Notice Modal */}
       {showDisclaimerModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#1E1F20] rounded-3xl border border-[#DDE3EA] dark:border-[#333537] p-6 max-w-md w-full shadow-2xl space-y-4">
+          <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-6 max-w-md w-full shadow-2xl space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <ShieldAlert className="w-6 h-6" />
             </div>
 
             <div>
-              <h2 className="text-base font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
                 Medical Study-Aid & Educational Notice
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-1 leading-relaxed">
+              <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                 Meridian Med is an interactive, high-yield study companion built for medical students and registrars. It does not provide real-world clinical advice.
               </p>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#E2E7F0] dark:border-[#2C303C] text-xs space-y-2 text-[#444746] dark:text-[#C4C7C5]">
+            <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs space-y-2 text-[var(--text-primary)]">
               <div className="flex items-start gap-2">
                 <span className="text-amber-600 font-bold">1.</span>
                 <span><strong>No Real Patient Identifying Data (PII/PHI):</strong> Never upload real names, hospital folder numbers, or identifiable patient details.</span>
@@ -2649,7 +2813,7 @@ export default function App() {
                 setShowDisclaimerModal(false);
                 saveToStorage(STORAGE_KEYS.disclaimerAccepted, true);
               }}
-              className="w-full py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-bold transition-all shadow-sm"
+              className="w-full py-3 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
             >
               I Understand & Agree · Continue to Workspace
             </button>
@@ -2662,7 +2826,8 @@ export default function App() {
           profile={profile}
           track={track}
           darkMode={darkMode}
-          onToggleDarkMode={() => setDarkMode((d) => !d)}
+          onToggleDarkMode={toggleDarkLight}
+          onOpenThemes={() => setShowThemeModal(true)}
           onUpdateProfile={setProfile}
           onUpdateTrack={setTrack}
           onExportWorkspace={handleExportWorkspace}
@@ -2670,6 +2835,11 @@ export default function App() {
           onClose={() => setShowProfileModal(false)}
         />
       )}
+
+      <ThemeModal
+        isOpen={showThemeModal}
+        onClose={() => setShowThemeModal(false)}
+      />
 
       <ClinicalToolkitModal
         isOpen={toolkitOpen}
@@ -2698,16 +2868,34 @@ export default function App() {
           setActiveView("study_lab");
         }}
         onNewNotebookChat={handleNewSession}
-        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onToggleDarkMode={toggleDarkLight}
+        onOpenThemes={() => setShowThemeModal(true)}
         onOpenToolkit={() => setToolkitOpen(true)}
+        onOpenBriefing={() => setBriefingOpen(true)}
         onOpenProfile={() => setShowProfileModal(true)}
         onChangeTrack={(t) => setTrack(t)}
+      />
+
+      <ReadinessBriefingModal
+        isOpen={briefingOpen}
+        onClose={() => setBriefingOpen(false)}
+        profile={profile}
+        decks={decks}
+        tasks={tasks}
+        exams={exams}
+        weakSpots={weakSpots}
+        studyStats={studyStats}
+        onJumpToView={(view, studyLabTab) => {
+          if (studyLabTab) setStudyLabInitialTab(studyLabTab);
+          setActiveView(view);
+        }}
       />
 
       <div className="print:hidden">
         <OfflineIndicator />
       </div>
     </div>
+    </FocusTimerProvider>
 
   );
 }

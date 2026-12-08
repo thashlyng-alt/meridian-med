@@ -273,17 +273,27 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
     [tasks]
   );
 
+  const upcomingExams = useMemo(
+    () =>
+      exams
+        .map((ex) => ({ ...ex, daysLeft: getDaysUntil(ex.date) }))
+        .filter((ex) => ex.daysLeft >= 0)
+        .sort((a, b) => a.daysLeft - b.daysLeft)
+        .slice(0, 4),
+    [exams]
+  );
+
   return (
-    <div className="flex-1 overflow-y-auto bg-[#F8FAFD] dark:bg-[#131314] px-4 sm:px-8 py-6">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Friendly Study Buddy Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#DDE3EA] dark:border-[#333537]">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[var(--border-dim)]">
           <div className="space-y-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
               Study Buddy Planner & Tasks
             </h1>
-            <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
-              <span className="font-mono tabular-nums font-medium text-[#0B57D0] dark:text-[#A8C7FA]">
+            <p className="text-sm text-[var(--text-muted)]">
+              <span className="font-mono tabular-nums font-medium text-[var(--color-accent)]">
                 {doneCount}/{tasks.length}
               </span>{" "}
               tasks checked off today · Flexible suggestions built around your classes
@@ -293,7 +303,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               onClick={() => setShowBuilder((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-sm font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
               Upload Timetable & Notes
@@ -301,18 +311,52 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
             <button
               onClick={() => downloadStudyIcs(tasks)}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Download className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <Download className="w-4 h-4 text-[var(--color-accent)]" />
               Export .ics Calendar
             </button>
           </div>
         </div>
 
+        {/* Compact Upcoming Exam Countdown Strip */}
+        {upcomingExams.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {upcomingExams.map((ex) => (
+              <div
+                key={ex.id}
+                className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] px-3.5 py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                    {ex.name}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {ex.date}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-mono font-bold tabular-nums whitespace-nowrap shrink-0 px-2 py-0.5 rounded-lg ${
+                    ex.daysLeft <= 7
+                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                      : "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                  }`}
+                >
+                  {ex.daysLeft === 0
+                    ? "Today"
+                    : ex.daysLeft === 1
+                    ? "1d left"
+                    : `${ex.daysLeft}d left`}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Study Buddy Encouragement Banner */}
         {buddyNote && (
-          <div className="rounded-2xl bg-[#F0F4F9] dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] px-5 py-3.5 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
-            <span className="font-medium text-[#0B57D0] dark:text-[#A8C7FA]">
+          <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] px-5 py-3.5 text-sm text-[var(--text-primary)] leading-relaxed">
+            <span className="font-medium text-[var(--color-accent)]">
               Study Buddy Note:{" "}
             </span>
             {buddyNote}
@@ -323,21 +367,21 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
         {showBuilder && (
           <form
             onSubmit={handleGenerateSuggestions}
-            className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-4"
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-semibold">
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                   Upload Your Timetable & Lecture Notes
                 </h2>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   We&apos;ll suggest realistic study pockets, when to review what, and gentle task checklists.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleUseNotebookSources}
-                className="text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                className="text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
               >
                 Import from active Notebook sources
               </button>
@@ -345,7 +389,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-xs font-semibold block">
+                <label className="text-xs font-semibold block text-[var(--text-primary)]">
                   1. Class / Rotation Timetable (Drop File or Paste)
                 </label>
                 <FileDropzone
@@ -365,12 +409,12 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                   value={timetableText}
                   onChange={(e) => setTimetableText(e.target.value)}
                   placeholder="e.g., 09:00-11:00 Cardio Lecture, 13:00-15:00 Anatomy Lab, free after 15:30..."
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] p-3 text-xs outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-semibold block">
+                <label className="text-xs font-semibold block text-[var(--text-primary)]">
                   2. Lecture Notes / Topics to Cover (Drop File or Paste)
                 </label>
                 <FileDropzone
@@ -390,7 +434,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                   value={lectureNotesText}
                   onChange={(e) => setLectureNotesText(e.target.value)}
                   placeholder="Paste today's lecture outline, slide summary, or topics you want to cover..."
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] p-3 text-xs outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
             </div>
@@ -398,7 +442,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#5F6368] dark:text-[#9AA0A6]">
+                <span className="text-[var(--text-muted)]">
                   How are you feeling today?
                 </span>
                 <select
@@ -408,7 +452,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                       e.target.value as "rested" | "steady" | "tired"
                     )
                   }
-                  className="px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314]"
+                  className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
                 >
                   <option value="rested">Fresh & Rested</option>
                   <option value="steady">Steady Pace</option>
@@ -420,14 +464,14 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowBuilder(false)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-medium"
+                  className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={planning}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
                 >
                   {planning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {planning ? "Building Gentle Plan..." : "Suggest Study Plan"}
@@ -450,7 +494,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
             {/* Quick Add Task Bar */}
             <form
               onSubmit={handleQuickAdd}
-              className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
+              className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
             >
               <input
                 type="text"

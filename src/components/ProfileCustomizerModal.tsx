@@ -4,6 +4,7 @@ import {
   ArrowUp,
   CheckSquare,
   Download,
+  FolderKanban,
   Layout,
   Palette,
   Plus,
@@ -16,7 +17,6 @@ import {
   X,
 } from "lucide-react";
 import type {
-  AccentTheme,
   CourseId,
   CustomQuickPrompt,
   ExamTrack,
@@ -30,6 +30,9 @@ import {
   DEFAULT_USER_PROFILE,
   PERSONA_META,
   WORKSPACE_PRESETS,
+  getAllCourses,
+  getAllTerms,
+  getCourseMeta,
 } from "../data/seedData";
 
 interface ProfileCustomizerModalProps {
@@ -37,6 +40,7 @@ interface ProfileCustomizerModalProps {
   track?: ExamTrack;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onOpenThemes?: () => void;
   onUpdateProfile: (next: UserProfile) => void;
   onUpdateTrack?: (next: ExamTrack) => void;
   onExportWorkspace: () => void;
@@ -44,31 +48,19 @@ interface ProfileCustomizerModalProps {
   onClose: () => void;
 }
 
-const ACCENT_OPTIONS: Array<{
-  id: AccentTheme;
-  label: string;
-  swatch: string;
-}> = [
-  { id: "gemini", label: "Gemini Blue", swatch: "#1A73E8" },
-  { id: "uct_navy", label: "UCT Navy & Gold", swatch: "#003B73" },
-  { id: "sage", label: "Clinical Sage", swatch: "#1E8E68" },
-  { id: "coral", label: "Warm Coral", swatch: "#D95D5B" },
-];
-
 const ALL_VIEW_OPTIONS: Array<{ id: WorkspaceView; label: string }> = [
   { id: "notebook", label: "Study Notebook" },
-  { id: "cases", label: "Cases & LOs" },
-  { id: "courses", label: "Main Courses (IHS & BaDR)" },
-  { id: "resources_vault", label: "Resources, Ashraaf & Past Papers" },
   { id: "anatomy", label: "3D Anatomy Atlas" },
+  { id: "cases", label: "Cases & LOs" },
+  { id: "recall", label: "Active Recall Flashcards" },
+  { id: "study_lab", label: "Study Lab (Quiz, Timed Exam, Turbo & Smart Study)" },
   { id: "planner", label: "Planner & Tasks" },
-  { id: "recall", label: "Active Recall" },
-  { id: "arcade", label: "MedArcade & De-Stress" },
-  { id: "diagnostics_lab", label: "Diagnostics, ECG & CXR Lab" },
-  { id: "ward_log", label: "WardLog & Procedural Competencies" },
-  { id: "audio_briefing", label: "Audio Briefings" },
+  { id: "courses", label: "Main Courses (IHS & BaDR)" },
+  { id: "resources_vault", label: "Resources Vault & Past Papers" },
+  { id: "diagnostics_lab", label: "Diagnostics, ECG, CXR & Rx Lab" },
   { id: "osce_sim", label: "OSCE Simulator" },
-  { id: "study_lab", label: "Study Lab (Quiz, Teach-Back, Socratic, Mnemonics)" },
+  { id: "ward_log", label: "WardLog & Competencies" },
+  { id: "arcade", label: "MedArcade & De-Stress" },
   { id: "offline_backup", label: "Offline & Backup Hub" },
 ];
 
@@ -89,18 +81,19 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
   profile,
   darkMode,
   onToggleDarkMode,
+  onOpenThemes,
   onUpdateProfile,
   onUpdateTrack,
   onExportWorkspace,
   onImportWorkspace,
   onClose,
 }) => {
-  const [tab, setTab] = useState<"profile" | "layout" | "customize">("layout");
+  const [tab, setTab] = useState<"profile" | "layout" | "customize" | "courses_terms">("layout");
   const [draft, setDraft] = useState<UserProfile>({
     ...DEFAULT_USER_PROFILE,
     ...profile,
     courseOrder:
-      profile.courseOrder && profile.courseOrder.length === 6
+      profile.courseOrder && profile.courseOrder.length > 0
         ? profile.courseOrder
         : DEFAULT_USER_PROFILE.courseOrder,
     defaultView: profile.defaultView || "notebook",
@@ -112,6 +105,16 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
+  // Custom courses & terms state
+  const [newCourseTitle, setNewCourseTitle] = useState("");
+  const [newCourseShort, setNewCourseShort] = useState("");
+  const [newCourseSubtitle, setNewCourseSubtitle] = useState("");
+  const [newCourseCode, setNewCourseCode] = useState("");
+
+  const [newTermId, setNewTermId] = useState("");
+  const [newTermShort, setNewTermShort] = useState("");
+  const [newTermLabel, setNewTermLabel] = useState("");
+
   const orderedAllViews: Array<{ id: WorkspaceView; label: string }> = [
     ...draft.visibleViews
       .map((id) => ALL_VIEW_OPTIONS.find((v) => v.id === id))
@@ -119,10 +122,72 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
     ...ALL_VIEW_OPTIONS.filter((v) => !draft.visibleViews.includes(v.id)),
   ];
 
+  const allAvailableCourses = getAllCourses(draft).map((c) => c.id);
   const currentCourseOrder: CourseId[] =
     draft.courseOrder && draft.courseOrder.length > 0
-      ? draft.courseOrder
-      : (DEFAULT_USER_PROFILE.courseOrder as CourseId[]);
+      ? Array.from(new Set([...draft.courseOrder, ...allAvailableCourses]))
+      : allAvailableCourses;
+
+  const handleAddCustomCourse = () => {
+    if (!newCourseTitle.trim() || !newCourseShort.trim()) return;
+    const id = `custom_course_${Date.now()}`;
+    const newCourse = {
+      id,
+      title: newCourseTitle.trim(),
+      shortTitle: newCourseShort.trim(),
+      subtitle: newCourseSubtitle.trim() || "Custom degree course",
+      code: newCourseCode.trim() || "CUSTOM",
+    };
+    const nextCustom = [...(draft.customCourses || []), newCourse];
+    const nextOrder = [...currentCourseOrder, id];
+    setDraft({
+      ...draft,
+      customCourses: nextCustom,
+      courseOrder: nextOrder,
+      activeWorkspacePreset: "custom",
+    });
+    setNewCourseTitle("");
+    setNewCourseShort("");
+    setNewCourseSubtitle("");
+    setNewCourseCode("");
+  };
+
+  const handleDeleteCustomCourse = (id: string) => {
+    const nextCustom = (draft.customCourses || []).filter((c) => c.id !== id);
+    const nextOrder = currentCourseOrder.filter((cid) => cid !== id);
+    setDraft({
+      ...draft,
+      customCourses: nextCustom,
+      courseOrder: nextOrder,
+      activeWorkspacePreset: "custom",
+    });
+  };
+
+  const handleAddCustomTerm = () => {
+    if (!newTermId.trim() || !newTermShort.trim() || !newTermLabel.trim()) return;
+    const termKey = newTermId.trim().toLowerCase().replace(/\s+/g, "_");
+    const newTerm = {
+      id: termKey,
+      short: newTermShort.trim(),
+      label: newTermLabel.trim(),
+    };
+    const nextTerms = [...(draft.customTerms || []), newTerm];
+    setDraft({
+      ...draft,
+      customTerms: nextTerms,
+    });
+    setNewTermId("");
+    setNewTermShort("");
+    setNewTermLabel("");
+  };
+
+  const handleDeleteCustomTerm = (id: string) => {
+    const nextTerms = (draft.customTerms || []).filter((t) => t.id !== id);
+    setDraft({
+      ...draft,
+      customTerms: nextTerms,
+    });
+  };
 
   const handleApplyPreset = (presetId: (typeof WORKSPACE_PRESETS)[number]["id"]) => {
     const preset = WORKSPACE_PRESETS.find((p) => p.id === presetId);
@@ -293,6 +358,20 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5" />
               Theme, Prompts & Backup
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("courses_terms")}
+            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              tab === "courses_terms"
+                ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA]"
+                : "border-transparent text-[#5F6368]"
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <FolderKanban className="w-3.5 h-3.5" />
+              Custom Courses & Semesters
             </span>
           </button>
         </div>
@@ -492,6 +571,159 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                 </div>
               </div>
             </>
+          ) : tab === "courses_terms" ? (
+            <div className="space-y-6">
+              {/* Custom Courses Section */}
+              <div className="space-y-3">
+                <div>
+                  <h3 className="font-display text-sm font-semibold">Custom Courses</h3>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    Add your own modules, clerkships, or years (e.g. Year 4 Paediatrics, Year 5 Surgery, Elective).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Full Course Title (e.g. Paediatrics & Child Health)"
+                    value={newCourseTitle}
+                    onChange={(e) => setNewCourseTitle(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Short Title (e.g. Paeds)"
+                    value={newCourseShort}
+                    onChange={(e) => setNewCourseShort(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Subtitle / Department description"
+                    value={newCourseSubtitle}
+                    onChange={(e) => setNewCourseSubtitle(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Code (e.g. PAED 401)"
+                      value={newCourseCode}
+                      onChange={(e) => setNewCourseCode(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomCourse}
+                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0b57d0]/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Course
+                    </button>
+                  </div>
+                </div>
+
+                {draft.customCourses && draft.customCourses.length > 0 && (
+                  <div className="space-y-1.5 pt-2">
+                    <span className="text-[11px] font-medium text-[#5F6368]">Your Added Custom Courses:</span>
+                    <div className="space-y-1.5">
+                      {draft.customCourses.map((c) => (
+                        <div
+                          key={c.id}
+                          className="px-3 py-2.5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B] flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <p className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                              {c.title} <span className="text-[10px] font-mono text-[#5F6368] ml-1">({c.code})</span>
+                            </p>
+                            <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{c.subtitle}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomCourse(c.id)}
+                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Custom Terms & Semesters Section */}
+              <div className="space-y-3 pt-4 border-t border-[#E9EEF6] dark:border-[#282A2C]">
+                <div>
+                  <h3 className="font-display text-sm font-semibold">Custom Terms & Semesters</h3>
+                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                    Add custom periods (e.g. Year 4 Term 1, Year 5 Block A, Elective Rotation).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Term Key (e.g. yr4_term1)"
+                    value={newTermId}
+                    onChange={(e) => setNewTermId(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs font-mono"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Short Label (e.g. Yr4 T1)"
+                    value={newTermShort}
+                    onChange={(e) => setNewTermShort(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Full Label (e.g. Year 4 · Term 1 Rotation)"
+                      value={newTermLabel}
+                      onChange={(e) => setNewTermLabel(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomTerm}
+                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0b57d0]/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Term
+                    </button>
+                  </div>
+                </div>
+
+                {draft.customTerms && draft.customTerms.length > 0 && (
+                  <div className="space-y-1.5 pt-2">
+                    <span className="text-[11px] font-medium text-[#5F6368]">Your Added Custom Terms:</span>
+                    <div className="space-y-1.5">
+                      {draft.customTerms.map((t) => (
+                        <div
+                          key={t.id}
+                          className="px-3 py-2 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B] flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <span className="font-mono text-[10px] bg-[#E9EEF6] dark:bg-[#282A2C] px-1.5 py-0.5 rounded mr-2">
+                              {t.short}
+                            </span>
+                            <span className="font-medium">{t.label}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomTerm(t.id)}
+                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           ) : tab === "profile" ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -611,40 +843,37 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           ) : (
             <>
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">
-                    Theme & Appearance
-                  </span>
-                  <button
-                    type="button"
-                    onClick={onToggleDarkMode}
-                    className="px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium"
-                  >
-                    {darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {ACCENT_OPTIONS.map((opt) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-semibold block">
+                      Cozy Themes &amp; Appearance
+                    </span>
+                    <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      Customize Matcha, Rose Oat, Lavender Mist, Claude Warm &amp; Night themes
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
                     <button
-                      key={opt.id}
                       type="button"
-                      onClick={() =>
-                        setDraft({ ...draft, accentTheme: opt.id })
-                      }
-                      className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-medium ${
-                        draft.accentTheme === opt.id
-                          ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                          : "border-[#E9EEF6] dark:border-[#282A2C]"
-                      }`}
+                      onClick={onToggleDarkMode}
+                      className="px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium cursor-pointer"
                     >
-                      <span
-                        className="w-3.5 h-3.5 rounded-full shrink-0"
-                        style={{ backgroundColor: opt.swatch }}
-                      />
-                      <span className="truncate">{opt.label}</span>
+                      {darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
                     </button>
-                  ))}
+                    {onOpenThemes && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenThemes();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium cursor-pointer"
+                      >
+                        <Palette className="w-3.5 h-3.5" />
+                        Open Cozy Themes
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 

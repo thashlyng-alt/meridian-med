@@ -14,6 +14,8 @@ import {
   Globe,
   HeartPulse,
   Hospital,
+  Layers,
+  ListChecks,
   Loader2,
   Mic,
   MicOff,
@@ -85,7 +87,58 @@ interface WardLogProps {
   onSaveShifts: (next: ShiftEntry[]) => void;
   onSaveArticles: (next: SavedResearchItem[]) => void;
   onAddSourceToNotebook?: (src: Omit<NotebookSource, "id" | "addedAt">) => void;
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
+  ) => void;
 }
+
+interface BedsideJobItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+interface BedsidePatientCard {
+  id: string;
+  bedCode: string;
+  workingDx: string;
+  acuity: "Stable" | "Watch" | "Urgent";
+  notes: string;
+  jobs: BedsideJobItem[];
+  updatedAt: string;
+}
+
+const BEDSIDE_STORAGE_KEY = "meridian_ward_bedside_board_v1";
+
+const DEFAULT_BEDSIDE_BOARD: BedsidePatientCard[] = [
+  {
+    id: "bed-1",
+    bedCode: "Med Ward C3 · Bed 04",
+    workingDx: "Community-Acquired Pneumonia + AKI Stage 1",
+    acuity: "Watch",
+    notes: "Review CURB-65, fluid balance, and morning sputum GeneXpert.",
+    jobs: [
+      { id: "job-1", text: "Chase NHLS U&E + CRP", done: false },
+      { id: "job-2", text: "Verify IV Ceftriaxone day 2 chart", done: true },
+      { id: "job-3", text: "Repeat afternoon bedside vitals & SpO2", done: false },
+    ],
+    updatedAt: new Date().toISOString().split("T")[0],
+  },
+  {
+    id: "bed-2",
+    bedCode: "Surg Ward E1 · Bed 11",
+    workingDx: "Post-op Day 1 Laparoscopic Appendicectomy",
+    acuity: "Stable",
+    notes: "Tolerating oral sips; mobilize early.",
+    jobs: [
+      { id: "job-4", text: "Inspect wound dressing & drain output", done: false },
+      { id: "job-5", text: "Prepare TTO analgesia script if pain controlled", done: false },
+    ],
+    updatedAt: new Date().toISOString().split("T")[0],
+  },
+];
 
 const PROCEDURE_TARGETS: Array<{ name: string; target: number }> = [
   { name: "IV Cannulation & Phlebotomy", target: 5 },
@@ -415,7 +468,7 @@ const NHLS_SI_RANGES: NhlsRefItem[] = [
   { analyte: "SAAG (Ascitic Fluid Gradient)", panel: "csf_fluids", normalRange: "Serum Albumin − Ascitic Albumin ≥ 11 g/L = Portal HTN", clinicalNote: "SAAG ≥ 11 g/L: cirrhosis, heart failure, Budd-Chiari. SAAG < 11 g/L: TB peritonitis, peritoneal carcinomatosis." },
 ];
 
-type WardTab = "procedures" | "encounters" | "fatigue" | "calculators" | "formulary" | "research";
+type WardTab = "procedures" | "bedside" | "encounters" | "fatigue" | "calculators" | "formulary" | "research";
 type CalcTool = "paeds" | "renal" | "wells" | "curb65";
 
 export const WardLogView: React.FC<WardLogProps> = ({
@@ -429,8 +482,34 @@ export const WardLogView: React.FC<WardLogProps> = ({
   onSaveShifts,
   onSaveArticles,
   onAddSourceToNotebook,
+  onSaveCardsToRecall,
 }) => {
   const [activeTab, setActiveTab] = useState<WardTab>("procedures");
+
+  // Bedside Round Job Board State
+  const [bedsideBoard, setBedsideBoard] = useState<BedsidePatientCard[]>(() => {
+    try {
+      const raw = localStorage.getItem(BEDSIDE_STORAGE_KEY);
+      if (!raw) return DEFAULT_BEDSIDE_BOARD;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_BEDSIDE_BOARD;
+    } catch {
+      return DEFAULT_BEDSIDE_BOARD;
+    }
+  });
+  const [newBedCode, setNewBedCode] = useState("");
+  const [newBedDx, setNewBedDx] = useState("");
+  const [newBedAcuity, setNewBedAcuity] = useState<"Stable" | "Watch" | "Urgent">("Watch");
+  const [newBedJob, setNewBedJob] = useState("");
+  const [jobDrafts, setJobDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BEDSIDE_STORAGE_KEY, JSON.stringify(bedsideBoard));
+    } catch {
+      // ignore storage errors
+    }
+  }, [bedsideBoard]);
 
   // Procedure Logbook Filters & Modal
   const [procSearch, setProcSearch] = useState("");
@@ -721,6 +800,85 @@ const handleVoiceDictatePearl = () => {
     showToast("Case sent to Study Notebook sources");
   };
 
+  const handleSendEncounterToRecall = (enc: PatientEncounter) => {
+    if (!onSaveCardsToRecall) return;
+    onSaveCardsToRecall("Ward Pearls & Encounters", enc.wardOrDept || "Clinical Clerkship", [
+      {
+        front: `${enc.diagnosis} — Presentation: ${enc.chiefComplaint}. What is the key SA STG management or bedside pearl?`,
+        back: `${enc.stgManagement}${enc.pearl ? `\n\nClinical Pearl: ${enc.pearl}` : ""}`,
+        clinicalPearl: enc.pearl || enc.stgManagement,
+        highYieldTag: enc.wardOrDept || "Ward Round",
+      },
+    ]);
+    showToast("Flashcard saved to Active Recall (Ward Pearls deck)");
+  };
+
+  const handleAddBedsidePatient = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBedCode.trim() || !newBedDx.trim()) return;
+    const item: BedsidePatientCard = {
+      id: `bed-${Date.now()}`,
+      bedCode: newBedCode.trim(),
+      workingDx: newBedDx.trim(),
+      acuity: newBedAcuity,
+      notes: "",
+      jobs: newBedJob.trim()
+        ? [{ id: `job-${Date.now()}`, text: newBedJob.trim(), done: false }]
+        : [],
+      updatedAt: new Date().toISOString().split("T")[0],
+    };
+    setBedsideBoard((prev) => [item, ...prev]);
+    setNewBedCode("");
+    setNewBedDx("");
+    setNewBedJob("");
+    showToast("Anonymized bedside slot added");
+  };
+
+  const handleToggleBedsideJob = (cardId: string, jobId: string) => {
+    setBedsideBoard((prev) =>
+      prev.map((c) =>
+        c.id === cardId
+          ? {
+              ...c,
+              jobs: c.jobs.map((j) => (j.id === jobId ? { ...j, done: !j.done } : j)),
+            }
+          : c
+      )
+    );
+  };
+
+  const handleAddBedsideJob = (cardId: string) => {
+    const draft = (jobDrafts[cardId] || "").trim();
+    if (!draft) return;
+    setBedsideBoard((prev) =>
+      prev.map((c) =>
+        c.id === cardId
+          ? {
+              ...c,
+              jobs: [...c.jobs, { id: `job-${Date.now()}`, text: draft, done: false }],
+            }
+          : c
+      )
+    );
+    setJobDrafts((prev) => ({ ...prev, [cardId]: "" }));
+  };
+
+  const handlePromoteBedsideToEncounter = (card: BedsidePatientCard) => {
+    const jobSummary = card.jobs.map((j) => `${j.done ? "[Done]" : "[Pending]"} ${j.text}`).join("; ");
+    const newEnc: PatientEncounter = {
+      id: `enc-${Date.now()}`,
+      chiefComplaint: `Ward round (${card.bedCode}) · Acuity: ${card.acuity}`,
+      diagnosis: card.workingDx,
+      wardOrDept: card.bedCode.split("·")[0]?.trim() || "Ward Round",
+      stgManagement: card.notes || jobSummary || "Verify against SA STG/EML.",
+      date: new Date().toISOString().split("T")[0],
+      pearl: jobSummary ? `Round tasks: ${jobSummary}` : card.notes,
+      systemTag: "all",
+    };
+    onSaveEncounters([newEnc, ...encounters]);
+    showToast("Logged to Encounters & Pearls");
+  };
+
   // =========================================================================
   // 3. FATIGUE & SHIFT TRACKER
   // =========================================================================
@@ -1001,20 +1159,226 @@ const handleVoiceDictatePearl = () => {
   }, [formularySearch, nhlsPanelFilter]);
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F8F9FA] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-hidden relative print:h-auto print:overflow-visible print:block print:bg-white print:text-black">
+    <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden relative print:h-auto print:overflow-visible print:block print:bg-white print:text-black">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold shadow-lg flex items-center gap-2 print:hidden">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2 print:hidden">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
-        </div>
+          {/* ================================================================= */}
+        {/* TAB: BEDSIDE ROUND JOB LIST                                       */}
+        {/* ================================================================= */}
+        {activeTab === "bedside" && (
+          <div className="max-w-5xl mx-auto space-y-6">
+            <form
+              onSubmit={handleAddBedsidePatient}
+              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">Ward-Round Bedside Job List</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Anonymized ward codes only (e.g. Med C3 · Bed 04). Never enter patient names, IDs, or folder numbers.
+                  </p>
+                </div>
+                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                  {bedsideBoard.length} active slots ·{" "}
+                  {bedsideBoard.reduce((acc, c) => acc + c.jobs.filter((j) => !j.done).length, 0)} pending jobs
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                <input
+                  type="text"
+                  required
+                  value={newBedCode}
+                  onChange={(e) => setNewBedCode(e.target.value)}
+                  placeholder="Anonymized Bed (e.g. Med C3 · Bed 7)"
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={newBedDx}
+                  onChange={(e) => setNewBedDx(e.target.value)}
+                  placeholder="Working Diagnosis (e.g. DKA / Pyelonephritis)"
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                />
+                <select
+                  value={newBedAcuity}
+                  onChange={(e) => setNewBedAcuity(e.target.value as any)}
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                >
+                  <option value="Stable">Priority: Stable</option>
+                  <option value="Watch">Priority: Watch</option>
+                  <option value="Urgent">Priority: Urgent</option>
+                </select>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newBedJob}
+                    onChange={(e) => setNewBedJob(e.target.value)}
+                    placeholder="First round job (e.g. Chase U&E)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {bedsideBoard.length === 0 ? (
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-8 text-center text-xs text-[var(--text-muted)]">
+                Bedside board is empty. Add an anonymized bed slot above before morning ward rounds.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {bedsideBoard.map((card) => {
+                  const doneCount = card.jobs.filter((j) => j.done).length;
+                  return (
+                    <div
+                      key={card.id}
+                      className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+                              <span className="font-mono">{card.bedCode}</span>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={`font-semibold ${
+                                  card.acuity === "Urgent"
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : card.acuity === "Watch"
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                }`}
+                              >
+                                {card.acuity}
+                              </span>
+                            </div>
+                            <h3 className="font-bold text-sm mt-0.5">{card.workingDx}</h3>
+                          </div>
+                          <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                            {doneCount}/{card.jobs.length} done
+                          </span>
+                        </div>
+
+                        {card.notes && (
+                          <p className="text-xs text-[var(--text-muted)]">{card.notes}</p>
+                        )}
+
+                        <div className="space-y-1.5">
+                          {card.jobs.map((job) => (
+                            <button
+                              key={job.id}
+                              type="button"
+                              onClick={() => handleToggleBedsideJob(card.id, job.id)}
+                              className={`w-full text-left px-3 py-2 rounded-xl border text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+                                job.done
+                                  ? "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] line-through"
+                                  : "bg-[var(--bg-canvas)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                              }`}
+                            >
+                              <CheckCircle2
+                                className={`w-4 h-4 shrink-0 ${
+                                  job.done ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--text-muted)]"
+                                }`}
+                              />
+                              <span className="flex-1">{job.text}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={jobDrafts[card.id] || ""}
+                            onChange={(e) =>
+                              setJobDrafts((prev) => ({ ...prev, [card.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddBedsideJob(card.id);
+                              }
+                            }}
+                            placeholder="Add round task (e.g. Check INR, consent)..."
+                            className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs outline-none focus:border-[var(--color-accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddBedsideJob(card.id)}
+                            className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            + Task
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handlePromoteBedsideToEncounter(card)}
+                            className="font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Log to Encounters
+                          </button>
+                          {onSaveCardsToRecall && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveCardsToRecall("Ward Pearls & Encounters", "Ward Rounds", [
+                                  {
+                                    front: `${card.workingDx} (${card.bedCode}) — Key bedside jobs & clinical plan?`,
+                                    back:
+                                      card.jobs.map((j) => `• ${j.text}`).join("\n") +
+                                      (card.notes ? `\n\nNotes: ${card.notes}` : ""),
+                                    clinicalPearl: card.notes || card.workingDx,
+                                    highYieldTag: "Ward Round",
+                                  },
+                                ]);
+                                showToast("Bedside summary converted to Active Recall card");
+                              }}
+                              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              To Recall Card
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBedsideBoard((prev) => prev.filter((item) => item.id !== card.id))
+                          }
+                          className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Discharge / Clear
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       )}
 
       {/* Header */}
-      <div className={`px-6 py-4 bg-white dark:bg-[#1E1F20] border-b border-[#E0E2E5] dark:border-[#333537] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 ${showPortfolioPrint ? "print:hidden" : ""}`}>
+      <div className={`px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 ${showPortfolioPrint ? "print:hidden" : ""}`}>
         <div>
-          <div className="flex items-center gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6] mb-0.5">
-            <Hospital className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
+            <Hospital className="w-3.5 h-3.5 text-[var(--color-accent)]" />
             <span>Clinical Clerkship Suite</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{procedures.filter((p) => p.signedOff).length} signed procedures</span>
@@ -1027,13 +1391,13 @@ const handleVoiceDictatePearl = () => {
         </div>
 
         {/* Segmented Tab Switcher */}
-        <div className="flex items-center p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] overflow-x-auto max-w-full shrink-0">
+        <div className="flex items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto max-w-full shrink-0">
           <button
             onClick={() => setActiveTab("procedures")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "procedures"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Award className="w-3.5 h-3.5" />
@@ -1041,11 +1405,23 @@ const handleVoiceDictatePearl = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab("bedside")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              activeTab === "bedside"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <ListChecks className="w-3.5 h-3.5" />
+            <span>Bedside Board</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab("encounters")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "encounters"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
@@ -1054,10 +1430,10 @@ const handleVoiceDictatePearl = () => {
 
           <button
             onClick={() => setActiveTab("fatigue")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "fatigue"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Moon className="w-3.5 h-3.5" />
@@ -1066,10 +1442,10 @@ const handleVoiceDictatePearl = () => {
 
           <button
             onClick={() => setActiveTab("calculators")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "calculators"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Calculator className="w-3.5 h-3.5" />
@@ -1078,10 +1454,10 @@ const handleVoiceDictatePearl = () => {
 
           <button
             onClick={() => setActiveTab("formulary")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "formulary"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Pill className="w-3.5 h-3.5" />
@@ -1090,10 +1466,10 @@ const handleVoiceDictatePearl = () => {
 
           <button
             onClick={() => setActiveTab("research")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
               activeTab === "research"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Globe className="w-3.5 h-3.5" />
@@ -1110,31 +1486,31 @@ const handleVoiceDictatePearl = () => {
         {activeTab === "procedures" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Action Bar */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="text-base font-bold">Procedural Competency Portfolio</h2>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   Track signed procedures against rotation quotas and print or export for consultant sign-off.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   onClick={() => setShowPortfolioPrint(true)}
-                  className="px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <Printer className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Printable / PDF Portfolio
                 </button>
                 <button
                   onClick={handleExportProceduresCsv}
-                  className="px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Export CSV
                 </button>
                 <button
                   onClick={() => setShowProcModal(true)}
-                  className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-90 transition-opacity"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   Log Procedure
@@ -1143,12 +1519,12 @@ const handleVoiceDictatePearl = () => {
             </div>
 
             {/* Required Competency Progress Matrix */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-3">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                   Core Clerkship Quota Progress
                 </h3>
-                <span className="text-xs font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                   Total Logged: {procedures.length} · Verified: {procedures.filter((p) => p.signedOff).length}
                 </span>
               </div>
@@ -1165,18 +1541,18 @@ const handleVoiceDictatePearl = () => {
                         setProcName(target.name);
                         setShowProcModal(true);
                       }}
-                      className="text-left p-3 rounded-xl border border-[#E0E2E5] dark:border-[#333537] hover:border-[#0B57D0] dark:hover:border-[#A8C7FA] transition-colors space-y-2"
+                      className="text-left p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] transition-colors space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold line-clamp-1">{target.name}</span>
-                        <span className="text-xs font-mono tabular-nums font-semibold text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+                        <span className="text-xs font-mono tabular-nums font-semibold text-[var(--color-accent)] shrink-0">
                           {signedCount}/{target.target}
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-[#E9EEF6] dark:bg-[#282A2C] overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-canvas)] overflow-hidden">
                         <div
                           className={`h-full transition-all ${
-                            pct >= 100 ? "bg-emerald-600" : "bg-[#0B57D0] dark:bg-[#A8C7FA]"
+                            pct >= 100 ? "bg-emerald-600" : "bg-[var(--color-accent)]"
                           }`}
                           style={{ width: `${pct}%` }}
                         />
@@ -1190,16 +1566,16 @@ const handleVoiceDictatePearl = () => {
             {/* Search & Filter Row */}
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+                <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={procSearch}
                   onChange={(e) => setProcSearch(e.target.value)}
                   placeholder="Search by procedure, hospital, folder ID, or supervisor..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0]"
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
-              <div className="flex items-center p-1 rounded-xl bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] shrink-0">
+              <div className="flex items-center p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shrink-0">
                 {(
                   [
                     { id: "all", label: "All" },
@@ -1212,8 +1588,8 @@ const handleVoiceDictatePearl = () => {
                     onClick={() => setProcFilter(f.id)}
                     className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                       procFilter === f.id
-                        ? "bg-[#0B57D0] text-white"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     {f.label}
@@ -1224,9 +1600,9 @@ const handleVoiceDictatePearl = () => {
 
             {/* Procedure Entries */}
             {filteredProcedures.length === 0 ? (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-8 text-center space-y-2">
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-8 text-center space-y-2">
                 <p className="text-sm font-semibold">No matching procedures found</p>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   Log a new clinical procedure or clear your active filter.
                 </p>
               </div>
@@ -1235,11 +1611,11 @@ const handleVoiceDictatePearl = () => {
                 {filteredProcedures.map((proc) => (
                   <div
                     key={proc.id}
-                    className="p-4 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-3"
+                    className="p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1.5">
+                        <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
                           <span>{proc.hospital}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">{proc.date}</span>
@@ -1264,23 +1640,23 @@ const handleVoiceDictatePearl = () => {
                       </button>
                     </div>
 
-                    <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] space-y-1">
+                    <div className="text-xs text-[var(--text-muted)] space-y-1">
                       <div>
-                        Folder ID: <strong className="font-mono text-[#1F1F1F] dark:text-white">{proc.patientHospitalNo}</strong>
+                        Folder ID: <strong className="font-mono text-[var(--text-primary)]">{proc.patientHospitalNo}</strong>
                         <span className="mx-1.5">·</span>
-                        Supervisor: <strong className="text-[#1F1F1F] dark:text-white">{proc.supervisor}</strong>
+                        Supervisor: <strong className="text-[var(--text-primary)]">{proc.supervisor}</strong>
                       </div>
                       {proc.notes && (
-                        <p className="text-xs text-[#444746] dark:text-[#C4C7C5] pt-1 border-t border-[#F0F4F9] dark:border-[#282A2C]">
+                        <p className="text-xs text-[var(--text-primary)] pt-1 border-t border-[var(--border-dim)]">
                           {proc.notes}
                         </p>
                       )}
                     </div>
 
-                    <div className="flex justify-end pt-2 border-t border-[#F0F4F9] dark:border-[#282A2C]">
+                    <div className="flex justify-end pt-2 border-t border-[var(--border-dim)]">
                       <button
                         onClick={() => onSaveProcedures(procedures.filter((p) => p.id !== proc.id))}
-                        className="text-xs text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1"
+                        className="text-xs text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Delete
                       </button>
@@ -1298,17 +1674,17 @@ const handleVoiceDictatePearl = () => {
         {activeTab === "encounters" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Quick-Capture Ward Pearl Bar */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-3">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold">Ward-Round Pearl Quick-Capture</h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Dictate or type a pearl from rounds and send it straight to your Study Notebook.
                   </p>
                 </div>
                 <button
                   onClick={() => setShowEncModal(true)}
-                  className="px-4 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" /> Full Case Encounter
                 </button>
@@ -1321,7 +1697,7 @@ const handleVoiceDictatePearl = () => {
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 ${
                     isDictating
                       ? "bg-red-600 text-white"
-                      : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#1F1F1F] dark:text-[#E3E3E3] border border-[#DDE3EA] dark:border-[#333537]"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-dim)]"
                   }`}
                 >
                   {isDictating ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -1333,13 +1709,13 @@ const handleVoiceDictatePearl = () => {
                   value={quickPearlText}
                   onChange={(e) => setQuickPearlText(e.target.value)}
                   placeholder="e.g. Always check V4R on inferior STEMI before giving nitrates..."
-                  className="flex-1 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  className="flex-1 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs outline-none focus:border-[var(--color-accent)]"
                 />
 
                 <select
                   value={quickPearlSystem}
                   onChange={(e) => setQuickPearlSystem(e.target.value as BodySystemId)}
-                  className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs"
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
                 >
                   <option value="all">All Systems</option>
                   <option value="cardiovascular">Cardiovascular</option>
@@ -1353,7 +1729,7 @@ const handleVoiceDictatePearl = () => {
                   type="button"
                   onClick={() => handleSaveQuickPearl(true)}
                   disabled={!quickPearlText.trim()}
-                  className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap hover:opacity-90 transition-opacity"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Save &amp; Send to Notebook
@@ -1363,13 +1739,13 @@ const handleVoiceDictatePearl = () => {
 
             {/* Search Encounters */}
             <div className="relative">
-              <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={encSearch}
                 onChange={(e) => setEncSearch(e.target.value)}
                 placeholder="Filter encounters by diagnosis, symptom, ward, or pearl..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0]"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs outline-none focus:border-[var(--color-accent)]"
               />
             </div>
 
@@ -1386,11 +1762,21 @@ const handleVoiceDictatePearl = () => {
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">{enc.date}</span>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      {onSaveCardsToRecall && (
+                        <button
+                          type="button"
+                          onClick={() => handleSendEncounterToRecall(enc)}
+                          className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          To Recall Card
+                        </button>
+                      )}
                       {onAddSourceToNotebook && (
                         <button
                           onClick={() => handleSendEncounterToNotebook(enc)}
-                          className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline inline-flex items-center gap-1"
+                          className="text-xs font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           {enc.sentToNotebook ? "Synced to Notebook" : "Send to Notebook"}
@@ -1398,7 +1784,7 @@ const handleVoiceDictatePearl = () => {
                       )}
                       <button
                         onClick={() => onSaveEncounters(encounters.filter((e) => e.id !== enc.id))}
-                        className="text-xs text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1"
+                        className="text-xs text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Delete
                       </button>

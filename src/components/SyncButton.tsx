@@ -69,11 +69,11 @@ export const SyncButton: React.FC<Props> = ({
     status === "synced"
       ? "bg-emerald-500"
       : status === "syncing" || isPulling
-      ? "bg-[#0B57D0] dark:bg-[#A8C7FA] animate-pulse"
+      ? "bg-[var(--color-accent)] animate-pulse"
       : status === "offline"
       ? "bg-amber-500"
       : status === "error"
-      ? "bg-[#B3261E]"
+      ? "bg-rose-600"
       : "bg-slate-400";
 
   const handlePull = async () => {
@@ -92,19 +92,19 @@ export const SyncButton: React.FC<Props> = ({
         type="button"
         onClick={() => (user ? setOpen(true) : onSignIn())}
         title={user ? `Cloud Sync (${user.email})` : "Sign in with Google to sync across laptop, tablet & phone"}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} />
         <Icon
           className={`w-3.5 h-3.5 ${
-            status === "error" ? "text-[#B3261E]" : "text-[#0B57D0] dark:text-[#A8C7FA]"
+            status === "error" ? "text-rose-600" : "text-[var(--color-accent)]"
           } ${status === "syncing" || isPulling ? "animate-spin" : ""}`}
         />
         <span className="hidden sm:inline">{label}</span>
       </button>
 
       {!user && error && status === "error" && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-50 max-w-sm rounded-2xl border border-[#F2B8B5] bg-[#FCEEEE] text-[#601410] text-xs p-3 shadow-lg">
+        <div className="fixed bottom-4 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-50 max-w-sm rounded-2xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/90 text-rose-900 dark:text-rose-100 text-xs p-3 shadow-lg">
           {error}
         </div>
       )}
@@ -116,18 +116,18 @@ export const SyncButton: React.FC<Props> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-[#E8F0FE] dark:bg-[#004A77]/40 text-[#0B57D0] dark:text-[#A8C7FA] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center shrink-0">
                   <Cloud className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-display text-base font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
                     Cross-Device Cloud Sync
                   </h3>
-                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate max-w-[240px]">
+                  <p className="text-[11px] text-[var(--text-muted)] truncate max-w-[240px]">
                     {user.email}
                   </p>
                 </div>
@@ -136,32 +136,32 @@ export const SyncButton: React.FC<Props> = ({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close"
-                className="p-1.5 rounded-xl text-[#5F6368] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] cursor-pointer"
+                className="p-1.5 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#DDE3EA] dark:border-[#333537] text-xs space-y-2">
+            <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#5F6368] dark:text-[#9AA0A6]">Connection Status</span>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <span className="text-[var(--text-muted)]">Connection Status</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                   <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
                   {label}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#5F6368] dark:text-[#9AA0A6]">Last Synced</span>
-                <span className="font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <span className="text-[var(--text-muted)]">Last Synced</span>
+                <span className="font-mono tabular-nums text-[var(--text-primary)]">
                   {lastSyncedAt ? new Date(lastSyncedAt).toLocaleTimeString() : "Waiting for sync"}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1">
+                <span className="text-[var(--text-muted)] flex items-center gap-1">
                   <Smartphone className="w-3.5 h-3.5" />
                   This Device
                 </span>
-                <span className="font-mono text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate max-w-[165px]">
+                <span className="font-mono text-[11px] text-[var(--text-muted)] truncate max-w-[165px]">
                   {getDeviceId()}
                 </span>
               </div>
@@ -173,7 +173,7 @@ export const SyncButton: React.FC<Props> = ({
               </div>
             )}
 
-            <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
               Sign in with the same Google account on your laptop, tablet, and phone. Your notebook, cases, flashcards, quizzes, Turbo Packs, Smart Study loops, and profile stay synchronized.
             </p>
 
@@ -182,7 +182,7 @@ export const SyncButton: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onRetrySync()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842A0] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${status === "syncing" ? "animate-spin" : ""}`} />
                   {status === "error" ? "Retry Sync" : "Sync Diffs Now"}
@@ -193,7 +193,7 @@ export const SyncButton: React.FC<Props> = ({
                   type="button"
                   onClick={handlePull}
                   disabled={isPulling}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-xs font-semibold text-[var(--color-accent)] disabled:opacity-50 cursor-pointer"
                 >
                   <CloudDownload className="w-3.5 h-3.5" />
                   {isPulling ? "Pulling…" : "Pull from Cloud"}
@@ -203,7 +203,7 @@ export const SyncButton: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onPushToCloud()}
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer"
                 >
                   <UploadCloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                   Push This Device
@@ -215,7 +215,7 @@ export const SyncButton: React.FC<Props> = ({
                   setOpen(false);
                   onSignOut();
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium text-[var(--text-muted)] hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Sign Out

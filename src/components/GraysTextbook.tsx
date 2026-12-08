@@ -50,9 +50,9 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
     progress && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
 
   return (
-    <div className="rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] p-3 space-y-2">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-[#1D222B] dark:text-[#E5E9F0]">
-        <BookOpen className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#7BA8FA]" />
+    <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2">
+      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+        <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
         <span>Your Gray's Anatomy (stays on this device)</span>
       </div>
 
@@ -69,15 +69,15 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
 
       {status === "loading" && (
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] text-[#4A505B] dark:text-[#B8BFCC]">
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
             {progress
               ? `Reading page ${progress.done} of ${progress.total}… keep this tab open`
               : "Preparing textbook search…"}
           </div>
           {progress && (
-            <div className="h-1.5 rounded-full bg-[#E2E7F0] dark:bg-[#2C303C] overflow-hidden">
-              <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${pct}%` }} />
+            <div className="h-1.5 rounded-full bg-[var(--bg-canvas)] overflow-hidden">
+              <div className="h-full bg-[var(--color-accent)] transition-all" style={{ width: `${pct}%` }} />
             </div>
           )}
         </div>
@@ -85,8 +85,8 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
 
       {status === "ready" && meta && (
         <div className="space-y-1.5">
-          <p className="text-xs text-[#1D222B] dark:text-[#E5E9F0] truncate">{meta.fileName}</p>
-          <p className="text-[11px] text-[#6B7280] dark:text-[#969EAE]">
+          <p className="text-xs text-[var(--text-primary)] truncate">{meta.fileName}</p>
+          <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
             {meta.numPages} pages · {meta.pagesWithText} searchable · {formatBytes(meta.sizeBytes)}
           </p>
           {meta.mostlyScanned && (
@@ -99,7 +99,7 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E8F0FE] dark:bg-[#232D42] text-[11px] font-medium text-[#2563EB] dark:text-[#7BA8FA]"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)]"
             >
               <Upload className="w-3 h-3" /> Replace
             </button>
@@ -118,7 +118,7 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
               <button
                 type="button"
                 onClick={() => setConfirmRemove(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3EE] dark:border-[#323642] text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC]"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <Trash2 className="w-3 h-3" /> Remove
               </button>
@@ -143,11 +143,11 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
           }}
           className={`w-full rounded-xl border-2 border-dashed px-3 py-4 text-center text-[11px] transition-colors ${
             dragOver
-              ? "border-[#2563EB] bg-[#EFF5FF] dark:bg-[#1E293D]"
-              : "border-[#D8DFEB] dark:border-[#323644] text-[#5A6270] dark:text-[#969EAE]"
+              ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+              : "border-[var(--border-dim)] text-[var(--text-muted)]"
           }`}
         >
-          <Upload className="w-4 h-4 mx-auto mb-1 text-[#2563EB] dark:text-[#7BA8FA]" />
+          <Upload className="w-4 h-4 mx-auto mb-1 text-[var(--color-accent)]" />
           Drop your Gray's Anatomy PDF here, or tap to choose it.
           <span className="block mt-0.5 text-[10px] opacity-80">
             Read once in your browser (a large book takes a minute or two). Never uploaded anywhere.
@@ -232,14 +232,14 @@ export const GraysPagesPanel: React.FC<{
 
   if (status === "empty") {
     return (
-      <p className="text-[11px] text-[#6B7280] dark:text-[#8E96A4] leading-relaxed">
-        Add your Gray's PDF to see exact pages & ask strictly page-cited questions.
+      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+        Add your Gray's PDF to see exact pages &amp; ask strictly page-cited questions.
       </p>
     );
   }
   if (status === "loading") {
     return (
-      <p className="text-[11px] text-[#6B7280] dark:text-[#8E96A4] flex items-center gap-1.5">
+      <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
         <Loader2 className="w-3 h-3 animate-spin" /> Preparing textbook search…
       </p>
     );
@@ -248,12 +248,12 @@ export const GraysPagesPanel: React.FC<{
 
   return (
     <div className="space-y-2">
-      <span className="text-[11px] font-semibold text-[#3C434F] dark:text-[#CFD5DF]">
+      <span className="text-[11px] font-semibold text-[var(--text-primary)]">
         In your Gray's
       </span>
 
       {hits.length === 0 ? (
-        <p className="text-[11px] text-[#6B7280] dark:text-[#8E96A4]">
+        <p className="text-[11px] text-[var(--text-muted)]">
           No pages matched “{structureName}” in your copy.
         </p>
       ) : (
@@ -264,13 +264,13 @@ export const GraysPagesPanel: React.FC<{
                 <button
                   type="button"
                   onClick={() => onOpenPage(h.page)}
-                  className="w-full text-left rounded-lg border border-[#E2E7F0] dark:border-[#2E323F] hover:border-[#2563EB] px-2 py-1.5 transition-colors"
+                  className="w-full text-left rounded-lg border border-[var(--border-dim)] hover:border-[var(--color-accent)] px-2 py-1.5 transition-colors"
                 >
-                  <span className="text-[11px] font-semibold text-[#2563EB] dark:text-[#7BA8FA]">
+                  <span className="text-[11px] font-semibold text-[var(--color-accent)] tabular-nums">
                     PDF p. {h.page}
                     {h.phraseMatches > 0 ? "" : " (related)"}
                   </span>
-                  <span className="block text-[11px] text-[#4A505B] dark:text-[#B8BFCC] line-clamp-2">
+                  <span className="block text-[11px] text-[var(--text-muted)] line-clamp-2">
                     {h.snippet}
                   </span>
                 </button>
@@ -279,9 +279,9 @@ export const GraysPagesPanel: React.FC<{
           </ul>
 
           {/* Strictly Grounded Gray's Q&A */}
-          <div className="rounded-xl border border-[#DCE5F4] dark:border-[#2C3547] bg-[#F7FAFF] dark:bg-[#141923] p-2.5 space-y-2">
+          <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--color-accent-soft)] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA]">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-accent)]">
                 <Sparkles className="w-3 h-3" />
                 Ask Gray's (Cited Pages Only)
               </span>
@@ -289,7 +289,7 @@ export const GraysPagesPanel: React.FC<{
                 <button
                   type="button"
                   onClick={() => setGrounded(null)}
-                  className="text-[10px] text-[#6B7280] hover:text-[#1D222B] dark:hover:text-white"
+                  className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   Clear
                 </button>
@@ -301,7 +301,7 @@ export const GraysPagesPanel: React.FC<{
                 type="button"
                 disabled={aiLoading}
                 onClick={() => void askGrounded("qa")}
-                className="px-2 py-1 rounded-lg bg-white dark:bg-[#1D2330] border border-[#D8E1F0] dark:border-[#2E384D] text-[10px] font-medium text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB] disabled:opacity-50"
+                className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-50"
               >
                 Summarize
               </button>
@@ -309,7 +309,7 @@ export const GraysPagesPanel: React.FC<{
                 type="button"
                 disabled={aiLoading}
                 onClick={() => void askGrounded("relations")}
-                className="px-2 py-1 rounded-lg bg-white dark:bg-[#1D2330] border border-[#D8E1F0] dark:border-[#2E384D] text-[10px] font-medium text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB] disabled:opacity-50"
+                className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-50"
               >
                 Relations
               </button>
@@ -317,7 +317,7 @@ export const GraysPagesPanel: React.FC<{
                 type="button"
                 disabled={aiLoading}
                 onClick={() => void askGrounded("danger_zones")}
-                className="px-2 py-1 rounded-lg bg-white dark:bg-[#1D2330] border border-[#D8E1F0] dark:border-[#2E384D] text-[10px] font-medium text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB] disabled:opacity-50"
+                className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-50"
               >
                 Danger Zones
               </button>
@@ -336,13 +336,13 @@ export const GraysPagesPanel: React.FC<{
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ask from these Gray's pages..."
-                className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-[#D8E1F0] dark:border-[#2E384D] bg-white dark:bg-[#1A202C] text-[11px] text-[#1D222B] dark:text-[#E5E9F0] outline-none focus:border-[#2563EB]"
+                className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
               />
               <button
                 type="submit"
                 disabled={aiLoading || !question.trim()}
                 aria-label="Ask grounded Gray's AI"
-                className="p-1.5 rounded-lg bg-[#2563EB] text-white disabled:opacity-40"
+                className="p-1.5 rounded-lg bg-[var(--color-accent)] text-white disabled:opacity-40"
               >
                 {aiLoading ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
@@ -357,15 +357,15 @@ export const GraysPagesPanel: React.FC<{
             )}
 
             {grounded && (
-              <div className="space-y-2 pt-1 border-t border-[#E2E9F5] dark:border-[#262E40] max-h-52 overflow-y-auto pr-0.5">
-                <p className="text-[11px] text-[#1D222B] dark:text-[#E5E9F0] leading-relaxed whitespace-pre-line">
+              <div className="space-y-2 pt-1 border-t border-[var(--border-dim)] max-h-52 overflow-y-auto pr-0.5">
+                <p className="text-[11px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
                   {grounded.answer}
                 </p>
 
                 {grounded.relationsSummary &&
                   !/not (specified|covered)/i.test(grounded.relationsSummary) && (
-                    <p className="text-[11px] text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                      <strong className="text-[#1D222B] dark:text-[#E5E9F0]">
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      <strong className="text-[var(--text-primary)]">
                         Relations:{" "}
                       </strong>
                       {grounded.relationsSummary}
@@ -384,7 +384,7 @@ export const GraysPagesPanel: React.FC<{
                           key={i}
                           className="text-[11px] text-amber-900 dark:text-amber-200/90"
                         >
-                          • {dz}
+                          · {dz}
                         </p>
                       ))}
                     </div>
@@ -393,7 +393,7 @@ export const GraysPagesPanel: React.FC<{
                 {Array.isArray(grounded.citations) &&
                   grounded.citations.length > 0 && (
                     <div className="space-y-1">
-                      <span className="text-[10px] font-semibold text-[#5A6270] dark:text-[#969EAE]">
+                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">
                         Citations (tap to view page)
                       </span>
                       <div className="space-y-1">
@@ -402,13 +402,13 @@ export const GraysPagesPanel: React.FC<{
                             key={`${c.page}-${idx}`}
                             type="button"
                             onClick={() => onOpenPage(c.page)}
-                            className="w-full text-left rounded-lg bg-white dark:bg-[#1B212E] border border-[#DCE5F4] dark:border-[#2C3547] hover:border-[#2563EB] px-2 py-1 transition-colors"
+                            className="w-full text-left rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] px-2 py-1 transition-colors"
                           >
-                            <span className="inline-block text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA]">
+                            <span className="inline-block text-[10px] font-semibold text-[var(--color-accent)] tabular-nums">
                               PDF p. {c.page}
                             </span>
                             {c.quote && (
-                              <span className="block text-[10px] italic text-[#4A505B] dark:text-[#B8BFCC] line-clamp-2">
+                              <span className="block text-[10px] italic text-[var(--text-muted)] line-clamp-2">
                                 “{c.quote}”
                               </span>
                             )}
@@ -420,7 +420,7 @@ export const GraysPagesPanel: React.FC<{
 
                 {grounded.missingInfo &&
                   !/^none$/i.test(grounded.missingInfo.trim()) && (
-                    <p className="text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                    <p className="text-[10px] text-[var(--text-muted)]">
                       Note: {grounded.missingInfo}
                     </p>
                   )}
@@ -487,21 +487,21 @@ export const GraysPageViewer: React.FC<{
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="mx-auto my-3 flex w-[96vw] max-w-[940px] flex-1 flex-col overflow-hidden rounded-2xl bg-white dark:bg-[#191B20] border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl"
+        className="mx-auto my-3 flex w-[96vw] max-w-[940px] flex-1 flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-dim)] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#EDF1F7] dark:border-[#252831]">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-dim)]">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => go(current - 1)}
               disabled={current <= 1}
               title="Previous page"
-              className="p-1.5 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <label className="text-[11px] text-[#4A505B] dark:text-[#B8BFCC] flex items-center gap-1">
+            <label className="text-[11px] text-[var(--text-muted)] flex items-center gap-1 tabular-nums">
               PDF p.
               <input
                 type="number"
@@ -509,7 +509,7 @@ export const GraysPageViewer: React.FC<{
                 max={total}
                 value={current}
                 onChange={(e) => go(Number(e.target.value) || 1)}
-                className="w-16 px-1.5 py-0.5 rounded-lg border border-[#D8DFEB] dark:border-[#323644] bg-white dark:bg-[#1C1F26] text-xs tabular-nums"
+                className="w-16 px-1.5 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] tabular-nums"
               />
               of {total}
             </label>
@@ -518,7 +518,7 @@ export const GraysPageViewer: React.FC<{
               onClick={() => go(current + 1)}
               disabled={current >= total}
               title="Next page"
-              className="p-1.5 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -527,16 +527,16 @@ export const GraysPageViewer: React.FC<{
             type="button"
             onClick={onClose}
             title="Close"
-            className="p-1.5 rounded-lg hover:bg-[#F1F5FA] dark:hover:bg-[#232730]"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div ref={wrapRef} className="relative flex-1 overflow-auto p-2 bg-[#EEF1F6] dark:bg-[#101216]">
+        <div ref={wrapRef} className="relative flex-1 overflow-auto p-2 bg-[var(--bg-canvas)]">
           {loading && !err && (
-            <div className="absolute inset-x-0 top-6 flex justify-center text-[11px] text-[#4A505B] dark:text-[#B8BFCC]">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 dark:bg-[#191B20]/90 px-3 py-1 shadow">
+            <div className="absolute inset-x-0 top-6 flex justify-center text-[11px] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] px-3 py-1 shadow">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Drawing page…
               </span>
             </div>

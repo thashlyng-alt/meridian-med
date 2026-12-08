@@ -335,7 +335,7 @@ function createRealisticSkinMaterial(
     transparent: false,
     opacity: 1,
     depthWrite: true,
-    side: THREE.FrontSide,
+    side: THREE.DoubleSide,
   });
 }
 
@@ -382,8 +382,9 @@ function createSculptedLoftGeometry(
       const b = a + 1;
       const d = (r + 1) * cols + c;
       const e = d + 1;
-      indices.push(a, d, b);
-      indices.push(b, d, e);
+      // Counter-clockwise outward winding: quad bottom-left (a) -> bottom-right (b) -> top-left (d)
+      indices.push(a, b, d);
+      indices.push(b, e, d);
     }
   }
 
@@ -397,9 +398,11 @@ function createSculptedLoftGeometry(
     positions.push(top.cx ?? 0, top.y, top.cz ?? 0);
     uvs.push(0.5, 1);
     for (let c = 0; c < radialSegments; c++) {
-      indices.push(botCenterIdx, c + 1, c);
+      // Outward downward normal for bottom cap: CCW looking from -Y
+      indices.push(botCenterIdx, c, c + 1);
+      // Outward upward normal for top cap: CCW looking from +Y
       const base = (ringCount - 1) * cols;
-      indices.push(topCenterIdx, base + c, base + c + 1);
+      indices.push(topCenterIdx, base + c + 1, base + c);
     }
   }
 
@@ -2578,46 +2581,27 @@ export function buildSyntheticIntegumentaryGroup(
     landmarks?.thoraxBox && !landmarks.thoraxBox.isEmpty() && landmarks?.pelvisBox && !landmarks.pelvisBox.isEmpty()
   );
 
-  const refBox =
-    landmarks?.bodyBox && !landmarks.bodyBox.isEmpty()
-      ? landmarks.bodyBox
-      : targetBox && !targetBox.isEmpty()
-      ? targetBox
-      : undefined;
+  const groundY = -1.65;
+  const topY = 2.35;
+  const centerX = 0;
+  const centerZ = 0;
 
-  const groundY = refBox ? refBox.min.y : -1.65;
-  const topY = refBox ? refBox.max.y + 0.025 : 2.35;
-  const centerX = refBox ? refBox.getCenter(new THREE.Vector3()).x : 0;
-  const centerZ = refBox ? refBox.getCenter(new THREE.Vector3()).z : 0;
+  const pelvMinY = -0.18;
+  const pelvMidY = 0.02;
+  const pelvMaxY = 0.24;
+  const thorMinY = 0.84;
+  const thorMidY = 1.24;
+  const thorMaxY = 1.56;
+  const waistY = 0.54;
+  const neckBaseY = 1.63;
+  const neckTopY = 1.94;
 
-  const pelvBox = landmarks?.pelvisBox;
-  const thorBox = landmarks?.thoraxBox;
-  const hdBox = landmarks?.headBox;
-
-  const pelvMinY = hasLandmarks && pelvBox ? pelvBox.min.y - 0.04 : -0.18;
-  const pelvMidY = hasLandmarks && pelvBox ? pelvBox.getCenter(new THREE.Vector3()).y : 0.02;
-  const pelvMaxY = hasLandmarks && pelvBox ? pelvBox.max.y + 0.04 : 0.24;
-  const thorMinY = hasLandmarks && thorBox ? thorBox.min.y : 0.84;
-  const thorMidY = hasLandmarks && thorBox ? thorBox.getCenter(new THREE.Vector3()).y : 1.24;
-  const thorMaxY = hasLandmarks && thorBox ? thorBox.max.y + 0.04 : 1.56;
-  const waistY = pelvMaxY * 0.55 + thorMinY * 0.45;
-  const neckBaseY = thorMaxY + 0.07;
-  const neckTopY = hdBox && !hdBox.isEmpty() ? hdBox.min.y + 0.05 : Math.min(topY - 0.41, thorMaxY + 0.36);
-
-  const pelvHalfW = hasLandmarks && pelvBox
-    ? Math.max(0.34, pelvBox.getSize(new THREE.Vector3()).x * 0.72)
-    : 0.38;
-  const pelvHalfD = hasLandmarks && pelvBox
-    ? Math.max(0.23, pelvBox.getSize(new THREE.Vector3()).z * 0.82)
-    : 0.25;
-  const thorHalfW = hasLandmarks && thorBox
-    ? Math.max(0.41, thorBox.getSize(new THREE.Vector3()).x * 0.75)
-    : 0.46;
-  const thorHalfD = hasLandmarks && thorBox
-    ? Math.max(0.24, thorBox.getSize(new THREE.Vector3()).z * 0.78)
-    : 0.27;
-  const torCZ = hasLandmarks && thorBox ? thorBox.getCenter(new THREE.Vector3()).z : centerZ;
-  const pelvCZ = hasLandmarks && pelvBox ? pelvBox.getCenter(new THREE.Vector3()).z : centerZ;
+  const pelvHalfW = 0.38;
+  const pelvHalfD = 0.25;
+  const thorHalfW = 0.46;
+  const thorHalfD = 0.27;
+  const torCZ = 0;
+  const pelvCZ = 0;
 
   // Sculpted Male Torso & Cervical Contour (broad shoulders, muscular pectoral wall, V-taper waist, stronger trapezius/neck)
   const maleTorsoStations: LoftStation[] = [
@@ -2656,8 +2640,7 @@ export function buildSyntheticIntegumentaryGroup(
     "genital_skin"
   );
 
-  // Sculpted Female Torso & Cervical Contour (tapered waist, curved gluteal-hip flare, slender neck/clavicular line)
-  const femalePelvFloorY = hasLandmarks && pelvBox ? pelvBox.min.y + 0.012 : -0.14;
+  const femalePelvFloorY = -0.14;
   const femaleThorMidHalfD = thorHalfD * 0.88;
   const femaleTorsoStations: LoftStation[] = [
     { y: femalePelvFloorY, rx: 0.072, rz: 0.074, cx: centerX, cz: pelvCZ + 0.02 },
@@ -2681,14 +2664,13 @@ export function buildSyntheticIntegumentaryGroup(
     "female"
   );
 
-  // Sculpted Dimorphic Cranial & Facial Integument fitted accurately to headBox
-  const hdCenter = hdBox && !hdBox.isEmpty() ? hdBox.getCenter(new THREE.Vector3()) : new THREE.Vector3(centerX, topY - 0.22, torCZ + 0.01);
-  const hdSize = hdBox && !hdBox.isEmpty() ? hdBox.getSize(new THREE.Vector3()) : new THREE.Vector3(0.28, 0.44, 0.31);
-  const hdBot = hdBox && !hdBox.isEmpty() ? hdBox.min.y : neckTopY - 0.02;
-  const hdTop = hdBox && !hdBox.isEmpty() ? hdBox.max.y + 0.02 : topY;
-  const hdSpan = Math.max(hdTop - hdBot, 0.35);
-  const hdRX = Math.max(0.136, hdSize.x * 0.54);
-  const hdRZ = Math.max(0.15, hdSize.z * 0.53);
+  const hdCenter = new THREE.Vector3(0, 2.14, 0);
+  const hdSize = new THREE.Vector3(0.28, 0.44, 0.31);
+  const hdBot = 1.92;
+  const hdTop = 2.35;
+  const hdSpan = 0.43;
+  const hdRX = 0.14;
+  const hdRZ = 0.16;
 
   const maleHeadStations: LoftStation[] = [
     { y: hdBot, rx: hdRX * 0.74, rz: hdRZ * 0.72, cx: hdCenter.x, cz: hdCenter.z + 0.014 },
@@ -2749,12 +2731,8 @@ export function buildSyntheticIntegumentaryGroup(
   // Female Mammary Glands & Areola Complexes fitted flush onto the anterior female thoracic wall
   if (options?.includeMammaryGlands !== false) {
     const femaleChestWallZ = torCZ + 0.022 + femaleThorMidHalfD * 0.92;
-    const breastY = hasLandmarks && thorBox
-      ? thorBox.min.y + thorBox.getSize(new THREE.Vector3()).y * 0.47
-      : 1.31;
-    const bScale = hasLandmarks && thorBox
-      ? THREE.MathUtils.clamp(thorBox.getSize(new THREE.Vector3()).x / 0.56, 0.82, 1.26)
-      : 1.0;
+    const breastY = 1.31;
+    const bScale = 1.0;
 
     for (const side of [-1, 1] as const) {
       const sideLabel = side === -1 ? "Right" : "Left";

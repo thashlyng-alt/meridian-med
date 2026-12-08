@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BarChart3,
   Check,
   CheckCircle2,
   Eye,
@@ -60,9 +61,11 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
     decks[0]?.id || ""
   );
-  const [dueOnly, setDueOnly] = useState<boolean>(false);
+  const [studyFilter, setStudyFilter] = useState<"all" | "due" | "cram">("all");
+  const [showForecast, setShowForecast] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const [sessionReviewed, setSessionReviewed] = useState(0);
 
   // Generator state
   const [showGenerator, setShowGenerator] = useState(false);
@@ -110,15 +113,58 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const activeItems = useMemo(() => {
     if (isCombinedDueMode) return allDueItems;
     if (!activeDeck) return [];
-    const cards = dueOnly
-      ? activeDeck.cards.filter((c) => c.nextReviewAt <= now)
-      : activeDeck.cards;
+    const cards =
+      studyFilter === "due"
+        ? activeDeck.cards.filter((c) => c.nextReviewAt <= now)
+        : studyFilter === "cram"
+        ? activeDeck.cards.filter(
+            (c) => c.easeFactor < 2.35 || c.intervalDays <= 2 || c.reviews === 0
+          )
+        : activeDeck.cards;
     return cards.map((card) => ({
       deckId: activeDeck.id,
       deckTitle: activeDeck.title,
       card,
     }));
-  }, [isCombinedDueMode, allDueItems, activeDeck, dueOnly, now]);
+  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, now]);
+
+  const forecastData = useMemo(() => {
+    const scopeCards = activeDeck
+      ? activeDeck.cards
+      : decks.flatMap((d) => d.cards);
+    const total = scopeCards.length;
+    let newCount = 0;
+    let learningCount = 0;
+    let matureCount = 0;
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const dayBuckets = Array.from({ length: 7 }, (_, i) => ({
+      label: i === 0 ? "Today" : `+${i}d`,
+      count: 0,
+    }));
+
+    scopeCards.forEach((c) => {
+      if (c.reviews === 0) newCount++;
+      else if (c.intervalDays >= 7) matureCount++;
+      else learningCount++;
+
+      const diffDays = Math.floor((c.nextReviewAt - startOfToday.getTime()) / dayMs);
+      if (diffDays <= 0) dayBuckets[0].count++;
+      else if (diffDays < 7) dayBuckets[diffDays].count++;
+    });
+
+    const maxBucket = Math.max(1, ...dayBuckets.map((b) => b.count));
+    return {
+      total,
+      newCount,
+      learningCount,
+      matureCount,
+      dayBuckets,
+      maxBucket,
+    };
+  }, [activeDeck, decks]);
 
   const currentItem =
     activeItems.length > 0
@@ -137,8 +183,10 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const handleRate = (quality: "again" | "hard" | "good" | "easy") => {
     if (!currentItem) return;
     onRateCard(currentItem.deckId, currentItem.card.id, quality);
+    setSessionReviewed((n) => n + 1);
     setRevealed(false);
-    const leavesDueQueue = (isCombinedDueMode || dueOnly) && quality !== "again";
+    const leavesDueQueue =
+      (isCombinedDueMode || studyFilter === "due") && quality !== "again";
     if (leavesDueQueue) {
       const remaining = activeItems.length - 1;
       if (remaining > 0 && currentIndex >= remaining) {
@@ -148,6 +196,41 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
       setCurrentIndex((i) => (i + 1) % activeItems.length);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (offlineQuiz || showGenerator || showAddCardForm || !currentItem) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (!revealed && (e.code === "Space" || e.key === "Enter")) {
+        e.preventDefault();
+        setRevealed(true);
+      } else if (revealed && e.key === "1") {
+        e.preventDefault();
+        handleRate("again");
+      } else if (revealed && e.key === "2") {
+        e.preventDefault();
+        handleRate("hard");
+      } else if (revealed && e.key === "3") {
+        e.preventDefault();
+        handleRate("good");
+      } else if (revealed && e.key === "4") {
+        e.preventDefault();
+        handleRate("easy");
+      } else if (e.key.toLowerCase() === "s" && activeItems.length > 1) {
+        e.preventDefault();
+        setRevealed(false);
+        setCurrentIndex((i) => (i + 1) % activeItems.length);
+      } else if (revealed && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        onAskTutorAboutCard(currentItem.card, currentItem.deckTitle);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const handleGenerateDeck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -381,37 +464,66 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#131314] px-4 sm:px-8 py-6">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6 transition-colors">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#DDE3EA] dark:border-[#333537]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[var(--border-dim)]">
           <div className="space-y-1">
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">
               Active Recall Studio
             </h1>
-            <p className="text-sm text-[#444746] dark:text-[#C4C7C5]">
+            <p className="text-sm text-[var(--text-muted)]">
               {decks.length} study decks ·{" "}
-              <span className="font-mono font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+              <span className="font-mono font-semibold text-[var(--color-accent)]">
                 {allDueItems.length} due
               </span>{" "}
-              cards across your workspace
+              cards ·{" "}
+              <span className="font-mono font-medium text-[var(--text-primary)]">
+                {sessionReviewed} reviewed
+              </span>{" "}
+              this session
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)]">
+              {(
+                [
+                  { id: "all", label: "All Cards" },
+                  { id: "due", label: "Due Only" },
+                  { id: "cram", label: "Cram Hard" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setStudyFilter(opt.id);
+                    setCurrentIndex(0);
+                    setRevealed(false);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    studyFilter === opt.id
+                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <button
-              onClick={() => {
-                setDueOnly((v) => !v);
-                setCurrentIndex(0);
-                setRevealed(false);
-              }}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors ${
-                dueOnly
-                  ? "bg-[#D3E3FD] dark:bg-[#004A77] border-[#0B57D0] text-[#041E49] dark:text-[#C2E7FF]"
-                  : "border-[#DDE3EA] dark:border-[#333537] text-[#444746] dark:text-[#C4C7C5]"
+              type="button"
+              onClick={() => setShowForecast((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showForecast
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               }`}
             >
-              {dueOnly ? "Showing: Due / Weak Only" : "Showing: All Cards"}
+              <BarChart3 className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              Forecast
             </button>
 
             <button
@@ -419,9 +531,9 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 setShowAddCardForm((v) => !v);
                 setShowGenerator(false);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] whitespace-nowrap cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <Plus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               Add Card Offline
             </button>
 
@@ -430,7 +542,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 setShowGenerator((v) => !v);
                 setShowAddCardForm(false);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-sm font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-xs"
             >
               <Plus className="w-4 h-4" />
               New Deck (AI / Offline)
@@ -438,11 +550,71 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
           </div>
         </div>
 
+        {/* Collapsible 7-Day Review Forecast & Mastery Breakdown */}
+        {showForecast && (
+          <section className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+            <div className="md:col-span-5 space-y-2.5">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                  {activeDeck ? activeDeck.title : "All Decks"} · Retention Mix
+                </h2>
+                <p className="text-xs text-[var(--text-muted)]">
+                  <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{forecastData.matureCount}</span> mature ·{" "}
+                  <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{forecastData.learningCount}</span> learning ·{" "}
+                  <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">{forecastData.newCount}</span> new
+                </p>
+              </div>
+              {forecastData.total > 0 && (
+                <div className="h-2.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-500 transition-all"
+                    style={{ width: `${(forecastData.matureCount / forecastData.total) * 100}%` }}
+                    title={`Mature: ${forecastData.matureCount}`}
+                  />
+                  <div
+                    className="h-full bg-[var(--color-accent)] transition-all"
+                    style={{ width: `${(forecastData.learningCount / forecastData.total) * 100}%` }}
+                    title={`Learning: ${forecastData.learningCount}`}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="md:col-span-7">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] mb-2">
+                <span className="font-semibold">7-Day Review Load Forecast</span>
+                <span className="font-mono tabular-nums">{forecastData.total} total cards</span>
+              </div>
+              <div className="grid grid-cols-7 gap-2 items-end h-20 pt-2">
+                {forecastData.dayBuckets.map((b) => {
+                  const pct = b.count === 0 ? 8 : Math.max(18, Math.round((b.count / forecastData.maxBucket) * 100));
+                  return (
+                    <div key={b.label} className="flex flex-col items-center justify-end h-full gap-1">
+                      <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                        {b.count}
+                      </span>
+                      <div
+                        className={`w-full max-w-[32px] rounded-t-md transition-all ${
+                          b.count > 0 ? "bg-[var(--color-accent)] opacity-85" : "bg-[var(--border-dim)]"
+                        }`}
+                        style={{ height: `${pct}%` }}
+                      />
+                      <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                        {b.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Manual Offline Single Card Authoring */}
         {showAddCardForm && (
           <form
             onSubmit={handleCreateManualCard}
-            className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-5 space-y-3"
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -624,13 +796,13 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
         {/* Adaptive Weak-Spot Radar */}
         {activeWeakSpots.length > 0 && (
-          <section className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE3EA] dark:border-[#333537]">
+          <section className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border-dim)]">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                   Adaptive Weak-Spot Radar
                 </h2>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   Automatically logged from missed quizzes, flashcards, and MedArcade—injected into your AI tutor context until mastered.
                 </p>
               </div>
@@ -638,7 +810,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 type="button"
                 onClick={handleBuildWeakSpotDeck}
                 disabled={generating}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 disabled:opacity-60 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {generating ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -650,10 +822,10 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             </div>
 
             {genError && !showGenerator && (
-              <p className="text-xs text-red-600 dark:text-red-400">{genError}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{genError}</p>
             )}
 
-            <div className="divide-y divide-[#E9EEF6] dark:divide-[#282A2C]">
+            <div className="divide-y divide-[var(--border-dim)]">
               {activeWeakSpots.slice(0, 5).map((spot) => (
                 <div
                   key={spot.id}
@@ -661,19 +833,19 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      <span className="font-semibold text-[var(--text-primary)]">
                         {spot.topic}
                       </span>
-                      <span aria-hidden="true" className="text-[#747775]">·</span>
+                      <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
                       <span className="font-mono tabular-nums text-amber-700 dark:text-amber-300">
                         {spot.missCount}x missed
                       </span>
-                      <span aria-hidden="true" className="text-[#747775]">·</span>
-                      <span className="text-[#5F6368] dark:text-[#9AA0A6] capitalize">
+                      <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                      <span className="text-[var(--text-muted)] capitalize">
                         {spot.source}
                       </span>
                     </div>
-                    <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate mt-0.5">
+                    <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
                       {spot.detail}
                     </p>
                   </div>
@@ -681,7 +853,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => onResolveWeakSpot(spot.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] text-xs font-medium text-[var(--text-muted)] hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Check className="w-3 h-3" />
                       Mark Mastered
@@ -697,37 +869,37 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left 4 cols: Deck List */}
           <div className="lg:col-span-4 space-y-2.5">
-            <h2 className="font-display text-sm font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+            <h2 className="font-display text-sm font-semibold text-[var(--text-muted)]">
               Your Decks
             </h2>
 
             {/* Smart Combined Weak-Spots / Due Queue */}
             <button
               onClick={() => handleSelectDeck("__all_due__")}
-              className={`w-full text-left p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3 ${
+              className={`w-full text-left p-4 rounded-2xl border transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                 isCombinedDueMode
-                  ? "bg-[#F0F4F9] dark:bg-[#1E1F20] border-[#0B57D0] dark:border-[#A8C7FA]"
-                  : "bg-[#F8FAFD] dark:bg-[#18191B] border-[#DDE3EA] dark:border-[#333537] hover:border-[#0B57D0]/50"
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]"
+                  : "bg-[var(--bg-surface)] border-[var(--border-dim)] hover:border-[var(--color-accent)]/50"
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <Flame className="w-4 h-4 text-amber-500 shrink-0" />
                 <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                  <p className="font-display text-sm font-semibold text-[var(--text-primary)] truncate">
                     Today&apos;s Weak Spots &amp; Due
                   </p>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Combined across all decks
                   </p>
                 </div>
               </div>
-              <span className="font-mono text-xs font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
+              <span className="font-mono text-xs font-bold text-[var(--color-accent)]">
                 {allDueItems.length}
               </span>
             </button>
 
             {decks.length === 0 ? (
-              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-6 text-center text-sm text-[#5F6368]">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 text-center text-sm text-[var(--text-muted)]">
                 No decks yet. Generate one with AI above.
               </div>
             ) : (
@@ -749,21 +921,21 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                       }}
                       className={`p-4 rounded-2xl border transition-colors cursor-pointer flex items-start justify-between gap-3 ${
                         isSelected
-                          ? "bg-[#F0F4F9] dark:bg-[#1E1F20] border-[#0B57D0] dark:border-[#A8C7FA]"
-                          : "bg-white dark:bg-[#131314] border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F8FAFD] dark:hover:bg-[#1A1B1E]"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]"
+                          : "bg-[var(--bg-surface)] border-[var(--border-dim)] hover:bg-[var(--bg-elevated)]"
                       }`}
                     >
                       <div className="min-w-0 space-y-1">
-                        <p className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
+                        <p className="font-display text-sm font-semibold text-[var(--text-primary)] truncate">
                           {deck.title}
                         </p>
-                        <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                        <p className="text-xs text-[var(--text-muted)]">
                           {deck.specialty} ·{" "}
                           <span className="font-mono tabular-nums">
                             {deck.cards.length}
                           </span>{" "}
                           cards ·{" "}
-                          <span className="font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                          <span className="font-mono tabular-nums text-[var(--color-accent)] font-medium">
                             {due} due
                           </span>
                         </p>
@@ -903,81 +1075,98 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 );
               })()
             ) : currentItem ? (
-              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-6 sm:p-8 space-y-6">
-                {/* Card Meta Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                  <span>
-                    {currentItem.deckTitle} · Card{" "}
-                    <span className="font-mono tabular-nums">
-                      {(currentIndex % activeItems.length) + 1} /{" "}
-                      {activeItems.length}
-                    </span>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleStartOfflineDeckQuiz}
-                      title="Generate an instant 4-option multiple choice quiz from this deck offline"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:border-[#0B57D0]"
-                    >
-                      <HelpCircle className="w-3 h-3" />
-                      Quiz Deck Offline
-                    </button>
-                    <span>
-                      {currentItem.card.highYieldTag} · Interval{" "}
-                      <span className="font-mono tabular-nums">
-                        {currentItem.card.intervalDays}d
+              <div className="rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6 shadow-xs">
+                {/* Session Progress Bar */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {currentItem.deckTitle} · Card{" "}
+                      <span className="font-mono tabular-nums text-[var(--color-accent)] font-semibold">
+                        {(currentIndex % activeItems.length) + 1} / {activeItems.length}
                       </span>
                     </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleStartOfflineDeckQuiz}
+                        title="Generate an instant 4-option multiple choice quiz from this deck offline"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                      >
+                        <HelpCircle className="w-3 h-3" />
+                        Quiz Deck Offline
+                      </button>
+                      <span>
+                        {currentItem.card.highYieldTag} · Interval{" "}
+                        <span className="font-mono tabular-nums">
+                          {currentItem.card.intervalDays}d
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--color-accent)] transition-all duration-300"
+                      style={{
+                        width: `${Math.round((((currentIndex % activeItems.length) + 1) / activeItems.length) * 100)}%`,
+                      }}
+                    />
                   </div>
                 </div>
 
                 {/* Front Prompt */}
-                <div className="min-h-[120px] flex items-center">
-                  <p className="font-display text-lg sm:text-xl font-medium text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                <div className="min-h-[120px] flex items-center py-2">
+                  <p className="font-display text-lg sm:text-xl font-medium text-[var(--text-primary)] leading-relaxed">
                     {currentItem.card.front}
                   </p>
                 </div>
 
                 {/* Reveal / Answer Stage */}
                 {!revealed ? (
-                  <div className="pt-4 border-t border-[#DDE3EA] dark:border-[#333537] flex items-center justify-between gap-3">
-                    <button
-                      onClick={() => setRevealed(true)}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-sm font-medium hover:bg-[#0842A0] dark:hover:bg-[#8AB4F8] transition-colors"
-                    >
-                      <Eye className="w-4 h-4" />
-                      Reveal Answer
-                    </button>
+                  <div className="pt-4 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => setRevealed(true)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all cursor-pointer shadow-xs"
+                      >
+                        <Eye className="w-4 h-4" />
+                        Reveal Answer
+                        <kbd className="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-mono">
+                          Space
+                        </kbd>
+                      </button>
+                      <span className="hidden md:inline text-[11px] text-[var(--text-muted)]">
+                        Press <kbd className="font-mono">Space</kbd> to flip · <kbd className="font-mono">S</kbd> skip
+                      </span>
+                    </div>
 
                     <button
                       onClick={() => {
                         setRevealed(false);
                         setCurrentIndex((i) => (i + 1) % activeItems.length);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       Skip
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-5 pt-5 border-t border-[#DDE3EA] dark:border-[#333537]">
+                  <div className="space-y-5 pt-5 border-t border-[var(--border-dim)] animate-in fade-in duration-200">
                     <div className="space-y-2">
-                      <p className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <p className="text-xs font-semibold text-[var(--color-accent)]">
                         High-Yield Answer
                       </p>
-                      <p className="text-[15px] text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed whitespace-pre-line">
+                      <p className="text-[15px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
                         {currentItem.card.back}
                       </p>
                     </div>
 
                     {currentItem.card.clinicalPearl && (
-                      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-4 space-y-1">
-                        <p className="text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6]">
+                      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-4 space-y-1">
+                        <p className="text-xs font-semibold text-[var(--color-accent)]">
                           Board Pearl
                         </p>
-                        <p className="text-sm text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                        <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                           {currentItem.card.clinicalPearl}
                         </p>
                       </div>
@@ -985,9 +1174,9 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
                     {/* Confidence Rating Controls */}
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                          Rate your recall to schedule next review:
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-[var(--text-muted)]">
+                          Rate recall (<kbd className="font-mono">1</kbd>–<kbd className="font-mono">4</kbd>) to schedule next review:
                         </span>
                         <button
                           onClick={() =>
@@ -996,24 +1185,26 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                               currentItem.deckTitle
                             )
                           }
-                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                         >
                           <MessageSquarePlus className="w-3.5 h-3.5" />
-                          Discuss with Tutor
+                          Discuss with Tutor (D)
                         </button>
                       </div>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <button
                           onClick={() => handleRate("again")}
-                          className="py-2.5 px-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] hover:border-red-400 text-xs font-medium text-red-700 dark:text-red-300 transition-colors"
+                          className="py-2.5 px-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-rose-400 text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
                         >
+                          <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-black/5 dark:bg-white/10 text-[10px] font-mono">1</kbd>
                           Again · 1d
                         </button>
                         <button
                           onClick={() => handleRate("hard")}
-                          className="py-2.5 px-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] hover:border-amber-400 text-xs font-medium text-amber-700 dark:text-amber-300 transition-colors"
+                          className="py-2.5 px-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-amber-400 text-xs font-medium text-amber-700 dark:text-amber-300 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
                         >
+                          <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-black/5 dark:bg-white/10 text-[10px] font-mono">2</kbd>
                           Hard ·{" "}
                           {Math.max(
                             1,
@@ -1023,9 +1214,9 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                         </button>
                         <button
                           onClick={() => handleRate("good")}
-                          className="py-2.5 px-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] hover:border-[#0B57D0] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] transition-colors inline-flex items-center justify-center gap-1"
+                          className="py-2.5 px-3 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--color-accent)] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" />
+                          <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-black/5 dark:bg-white/10 text-[10px] font-mono">3</kbd>
                           Good ·{" "}
                           {Math.max(
                             3,
@@ -1038,8 +1229,9 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                         </button>
                         <button
                           onClick={() => handleRate("easy")}
-                          className="py-2.5 px-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] hover:border-emerald-500 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors"
+                          className="py-2.5 px-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-emerald-500 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
                         >
+                          <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-black/5 dark:bg-white/10 text-[10px] font-mono">4</kbd>
                           Easy ·{" "}
                           {Math.max(
                             6,
@@ -1057,19 +1249,21 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-12 text-center space-y-3">
-                <p className="font-display text-lg font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
-                  {dueOnly || isCombinedDueMode
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-12 text-center space-y-3">
+                <p className="font-display text-lg font-medium text-[var(--text-primary)]">
+                  {studyFilter === "cram"
+                    ? "No hard or unreviewed cards to cram in this deck right now!"
+                    : studyFilter === "due" || isCombinedDueMode
                     ? "All caught up on due cards right now!"
                     : "Select or generate a deck to start reviewing"}
                 </p>
-                {(dueOnly || isCombinedDueMode) && decks.length > 0 && (
+                {(studyFilter !== "all" || isCombinedDueMode) && decks.length > 0 && (
                   <button
                     onClick={() => {
-                      setDueOnly(false);
+                      setStudyFilter("all");
                       if (isCombinedDueMode && decks[0]) setSelectedDeckId(decks[0].id);
                     }}
-                    className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium cursor-pointer"
                   >
                     Review All Cards Anyway
                   </button>

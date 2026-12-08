@@ -1,25 +1,17 @@
 export type WorkspaceView =
   | "notebook"
+  | "anatomy"
   | "cases"
+  | "recall"
+  | "study_lab"
+  | "planner"
   | "courses"
   | "resources_vault"
-  | "anatomy"
-  | "planner"
-  | "recall"
-  | "arcade"
-  | "audio_briefing"
-  | "osce_sim"
   | "diagnostics_lab"
+  | "osce_sim"
   | "ward_log"
-  | "study_lab"
-  | "offline_backup"
-  | "ecg_lab"
-  | "pharmacology"
-  | "radiology"
-  | "calculators"
-  | "amboss_qbank"
-  | "differential_matrix"
-  | "uworld_exam";
+  | "arcade"
+  | "offline_backup";
 
 
 
@@ -59,25 +51,9 @@ export type BodySystemId =
   | "lymphatic"
   | "integumentary";
 
-export type CourseId =
-  | "ihs"
-  | "badr_core"
-  | "badr_clinical"
-  | "badr_family"
-  | "badr_isixhosa"
-  | "badr_afrikaans";
+export type CourseId = string;
 
-export type SpecificTermPeriod =
-  | "sem3"
-  | "sem4"
-  | "sem5"
-  | "sem6"
-  | "term1"
-  | "term2"
-  | "term3"
-  | "term4"
-  | "midyear_exam"
-  | "final_exam";
+export type SpecificTermPeriod = string;
 
 export type TermPeriod = "all" | SpecificTermPeriod;
 
@@ -101,6 +77,20 @@ export interface CustomQuickPrompt {
   prompt: string;
 }
 
+export interface CustomCourseDefinition {
+  id: string;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  code: string;
+}
+
+export interface CustomTermDefinition {
+  id: string;
+  short: string;
+  label: string;
+}
+
 export interface UserProfile {
   preferredName: string;
   salutation: string;
@@ -115,6 +105,8 @@ export interface UserProfile {
   activeWorkspacePreset?: WorkspacePresetId;
   notebookLayout?: NotebookLayoutMode;
   quickPrompts: CustomQuickPrompt[];
+  customCourses?: CustomCourseDefinition[];
+  customTerms?: CustomTermDefinition[];
 }
 
 export interface CaseObjective {

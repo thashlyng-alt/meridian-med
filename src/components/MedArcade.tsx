@@ -716,25 +716,25 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
       : "w-8 h-8 sm:w-10 sm:h-10 text-sm sm:text-base";
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#F8FAFD] dark:bg-[#131314] px-4 sm:px-8 py-6">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-[#DDE3EA] dark:border-[#282A2C]">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-[var(--border-dim)]">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#1A73E8] dark:text-[#8AB4F8]">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
               <Gamepad2 className="w-4 h-4" />
               MedArcade & Clinical Reflex Studio
             </div>
             <h1 className="font-display text-2xl font-bold mt-1">
               Sharpen Reflexes, De-Stress & Recharge
             </h1>
-            <p className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+            <p className="text-xs sm:text-sm text-[var(--text-muted)]">
               Designed for {profile.preferredName || "Doctor"}: crosswords from your study notes, rapid clinical challenges, and vagal breathing.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 p-1 rounded-2xl bg-[#E9EEF6] dark:bg-[#1E1F20] overflow-x-auto">
+            <div className="flex items-center gap-1 p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto">
               {[
                 { id: "crossword", label: "Crossword", icon: Grid3X3 },
                 { id: "blitz", label: "Ward Blitz", icon: Zap },
@@ -749,8 +749,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     onClick={() => setActivity(tab.id as ArcadeActivity)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
                       activity === tab.id
-                        ? "bg-white dark:bg-[#282A2C] text-[#1A73E8] dark:text-[#8AB4F8] shadow-xs"
-                        : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -765,7 +765,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
               onClick={() => setMuted((m) => !m)}
               title={muted ? "Unmute arcade chimes" : "Mute arcade chimes"}
               aria-label={muted ? "Unmute arcade chimes" : "Mute arcade chimes"}
-              className="p-2 rounded-xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] shrink-0"
+              className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
             >
               {muted ? (
                 <VolumeX className="w-4 h-4" />
@@ -782,13 +782,13 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {activity === "crossword" && (
           <div className="space-y-5">
             {/* Generator & Bank Bar */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-4 sm:p-5 space-y-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <h2 className="font-display text-lg font-bold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  <h2 className="font-display text-lg font-bold text-[var(--text-primary)]">
                     {puzzle.title}
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     {selectedSources.length > 0 || cases.length > 0
                       ? `Ready to generate from ${selectedSources.length} active notebook ${selectedSources.length === 1 ? "source" : "sources"} and ${cases.length} clinical ${cases.length === 1 ? "case" : "cases"}.`
                       : "Play a built-in medical bank or enter any topic to generate a custom crossword."}
@@ -803,8 +803,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                       onClick={() => loadPresetBank(bank.id)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
                         activeBankId === bank.id
-                          ? "bg-[#E8F0FE] dark:bg-[#172A46] border-[#1A73E8] text-[#1A73E8] dark:text-[#8AB4F8]"
-                          : "bg-[#F8FAFD] dark:bg-[#131314] border-[#DDE3EA] dark:border-[#282A2C] text-[#444746] dark:text-[#C4C7C5] hover:border-[#1A73E8]"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                       }`}
                     >
                       {bank.id === "cardio_renal"
@@ -826,13 +826,13 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     }
                   }}
                   placeholder="Optional focus topic (e.g., Nephrotic syndrome, Cranial nerves, TB drugs)..."
-                  className="flex-1 rounded-xl border border-[#DDE3EA] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#131314] px-3.5 py-2 text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#747775] focus:outline-none focus:border-[#1A73E8]"
+                  className="flex-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--color-accent)]"
                 />
                 <button
                   type="button"
                   onClick={generateFromNotes}
                   disabled={generatingCrossword}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-60 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-60 text-white text-xs font-semibold transition-opacity whitespace-nowrap shrink-0"
                 >
                   {generatingCrossword ? (
                     <>
@@ -895,24 +895,24 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
             {/* Main Grid + Clues Layout */}
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               {/* Left: Board + Controls */}
-              <div className="xl:col-span-7 rounded-2xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-4 sm:p-5 space-y-4">
+              <div className="xl:col-span-7 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-4">
                 {/* Active Clue Prompt & Progress */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E9EEF6] dark:border-[#282A2C]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                   <div className="min-w-0">
                     {activeClue ? (
-                      <p className="text-xs sm:text-sm text-[#1F1F1F] dark:text-[#E3E3E3]">
-                        <span className="font-bold text-[#1A73E8] dark:text-[#8AB4F8] uppercase mr-1.5">
+                      <p className="text-xs sm:text-sm text-[var(--text-primary)]">
+                        <span className="font-bold text-[var(--color-accent)] uppercase mr-1.5">
                           {activeClue.number} {activeClue.direction} ({activeClue.word.length})
                         </span>
                         {activeClue.clue}
                       </p>
                     ) : (
-                      <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                      <p className="text-xs text-[var(--text-muted)]">
                         Click any grid square or clue to start solving.
                       </p>
                     )}
                   </div>
-                  <span className="text-xs font-mono font-semibold tabular-nums text-[#5F6368] dark:text-[#9AA0A6] whitespace-nowrap shrink-0">
+                  <span className="text-xs font-mono font-semibold tabular-nums text-[var(--text-muted)] whitespace-nowrap shrink-0">
                     {solvedClueIds.size}/{allClues.length} clues
                   </span>
                 </div>
@@ -920,7 +920,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                 {/* Crossword Grid */}
                 <div className="overflow-x-auto pb-1 flex justify-center">
                   <div
-                    className="inline-grid gap-1 p-2.5 rounded-xl bg-[#EEF2F6] dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#282A2C]"
+                    className="inline-grid gap-1 p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]"
                     style={{
                       gridTemplateColumns: `repeat(${puzzle.cols}, minmax(0, 1fr))`,
                     }}
@@ -949,16 +949,16 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                         const val = userGrid[k] || "";
 
                         let cellColors =
-                          "bg-white dark:bg-[#1E1F20] border-[#CBD5E1] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3]";
+                          "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)]";
                         if (isWrong) {
                           cellColors =
                             "bg-red-50 dark:bg-red-950/60 border-red-500 text-red-700 dark:text-red-200 ring-1 ring-red-400";
                         } else if (isSelected) {
                           cellColors =
-                            "bg-[#D2E3FC] dark:bg-[#1D3B6B] border-[#1A73E8] text-[#0B2E59] dark:text-white ring-2 ring-[#1A73E8]/50";
+                            "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/50";
                         } else if (isInActiveWord) {
                           cellColors =
-                            "bg-[#EEF4FE] dark:bg-[#232F44] border-[#8AB4F8] dark:border-[#4B6EA8] text-[#1F1F1F] dark:text-[#E3E3E3]";
+                            "bg-[var(--color-accent-soft)]/60 border-[var(--color-accent)]/60 text-[var(--text-primary)]";
                         } else if (isRevealed) {
                           cellColors =
                             "bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200";
@@ -967,7 +967,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                         return (
                           <div key={k} className="relative">
                             {cell.number !== null && (
-                              <span className="pointer-events-none absolute top-0.5 left-1 text-[9px] leading-none font-bold text-[#5F6368] dark:text-[#9AA0A6] select-none">
+                              <span className="pointer-events-none absolute top-0.5 left-1 text-[9px] leading-none font-bold text-[var(--text-muted)] select-none tabular-nums">
                                 {cell.number}
                               </span>
                             )}
@@ -1015,20 +1015,20 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                 </div>
 
                 {/* Action Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E9EEF6] dark:border-[#282A2C]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-dim)]">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={handleCheckPuzzle}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#131314] hover:border-[#1A73E8] text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap"
                     >
-                      <Check className="w-3.5 h-3.5 text-[#1A73E8]" />
+                      <Check className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       Check Grid
                     </button>
                     <button
                       type="button"
                       onClick={handleHintLetter}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#131314] hover:border-amber-500 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-amber-500 text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap"
                     >
                       <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
                       Hint Letter
@@ -1037,23 +1037,23 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                       type="button"
                       onClick={handleRevealWord}
                       disabled={!activeClue}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#131314] hover:border-[#1A73E8] disabled:opacity-50 text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] disabled:opacity-50 text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap"
                     >
-                      <Eye className="w-3.5 h-3.5 text-[#5F6368]" />
+                      <Eye className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                       Reveal Word
                     </button>
                   </div>
 
                   <div className="flex items-center gap-2">
                     {wrongCount > 0 && (
-                      <span className="text-xs font-semibold text-red-600 dark:text-red-400">
+                      <span className="text-xs font-semibold text-red-600 dark:text-red-400 tabular-nums">
                         {wrongCount} incorrect {wrongCount === 1 ? "letter" : "letters"}
                       </span>
                     )}
                     <button
                       type="button"
                       onClick={handleClearPuzzle}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] whitespace-nowrap"
                     >
                       <Eraser className="w-3.5 h-3.5" />
                       Clear
@@ -1066,7 +1066,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                           : loadPresetBank(activeBankId)
                       }
                       disabled={generatingCrossword}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[#1A73E8] dark:text-[#8AB4F8] hover:underline whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Reset
@@ -1076,13 +1076,13 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
               </div>
 
               {/* Right: Across & Down Clues + Clinical Pearls */}
-              <div className="xl:col-span-5 rounded-2xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-4 sm:p-5 space-y-5 max-h-[680px] overflow-y-auto">
+              <div className="xl:col-span-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-5 max-h-[680px] overflow-y-auto">
                 {[
                   { heading: "Across", list: puzzle.across },
                   { heading: "Down", list: puzzle.down },
                 ].map((section) => (
                   <div key={section.heading} className="space-y-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6]">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       {section.heading} ({section.list.length})
                     </h3>
                     <div className="space-y-1.5">
@@ -1099,20 +1099,20 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                             onClick={() => selectClue(clue)}
                             className={`w-full text-left rounded-xl p-2.5 border transition-colors ${
                               isActive
-                                ? "bg-[#EEF4FE] dark:bg-[#232F44] border-[#1A73E8]"
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]"
                                 : isSolved
                                 ? "bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70"
-                                : "bg-[#F8FAFD] dark:bg-[#131314] border-transparent hover:border-[#DDE3EA] dark:hover:border-[#282A2C]"
+                                : "bg-[var(--bg-elevated)] border-transparent hover:border-[var(--border-dim)]"
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <span className="text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
-                                <strong className="font-mono text-[#1A73E8] dark:text-[#8AB4F8] mr-1.5">
+                              <span className="text-xs leading-relaxed text-[var(--text-primary)]">
+                                <strong className="font-mono text-[var(--color-accent)] mr-1.5 tabular-nums">
                                   {clue.number}.
                                 </strong>
                                 {clue.clue}
                               </span>
-                              <span className="flex items-center gap-1 shrink-0 text-[11px] font-mono text-[#747775] dark:text-[#9AA0A6]">
+                              <span className="flex items-center gap-1 shrink-0 text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
                                 ({clue.word.length})
                                 {isSolved && (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -1139,21 +1139,21 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 1. WARD BLITZ                                             */}
         {/* ========================================================= */}
         {activity === "blitz" && (
-          <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-6 sm:p-8 space-y-6 shadow-xs">
-            <div className="flex items-center justify-between text-xs pb-3 border-b border-[#E9EEF6] dark:border-[#282A2C]">
-              <span className="font-bold text-[#1A73E8] dark:text-[#8AB4F8]">
+          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6 shadow-xs">
+            <div className="flex items-center justify-between text-xs pb-3 border-b border-[var(--border-dim)]">
+              <span className="font-bold text-[var(--color-accent)] tabular-nums">
                 Case {blitzIdx + 1} of {BLITZ_CASES.length} ·{" "}
                 {BLITZ_CASES[blitzIdx].discipline}
               </span>
               <div className="flex items-center gap-4 font-mono font-bold tabular-nums">
                 <span>Streak: {streak}</span>
-                <span className="text-[#1A73E8] dark:text-[#8AB4F8]">
+                <span className="text-[var(--color-accent)]">
                   Score: {score} pts
                 </span>
               </div>
             </div>
 
-            <div className="p-5 rounded-2xl bg-[#F8FAFD] dark:bg-[#131314] border border-[#E9EEF6] dark:border-[#282A2C]">
+            <div className="p-5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
               <p className="text-sm sm:text-base font-medium leading-relaxed">
                 {BLITZ_CASES[blitzIdx].vignette}
               </p>
@@ -1164,7 +1164,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                 const picked = selectedOpt === i;
                 const correct = BLITZ_CASES[blitzIdx].correctIndex === i;
                 let btnCls =
-                  "bg-white dark:bg-[#131314] border-[#DDE3EA] dark:border-[#282A2C]";
+                  "bg-[var(--bg-elevated)] border-[var(--border-dim)] hover:border-[var(--border-bright)]";
                 if (selectedOpt !== null) {
                   if (correct)
                     btnCls =
@@ -1200,9 +1200,9 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
             </div>
 
             {selectedOpt !== null && (
-              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-xs leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
-                  <strong className="text-[#1A73E8] dark:text-[#8AB4F8]">
+              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                  <strong className="text-[var(--color-accent)]">
                     Clinical Pearl:{" "}
                   </strong>
                   {BLITZ_CASES[blitzIdx].pearl}
@@ -1212,7 +1212,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     setBlitzIdx((idx) => (idx + 1) % BLITZ_CASES.length);
                     setSelectedOpt(null);
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#1A73E8] text-white text-xs font-bold shrink-0"
+                  className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-bold shrink-0 whitespace-nowrap"
                 >
                   Next Case →
                 </button>
@@ -1225,10 +1225,10 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 2. ECG & RHYTHM RUSH                                      */}
         {/* ========================================================= */}
         {activity === "ecg" && (
-          <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-6 sm:p-8 space-y-6">
+          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-xs font-mono text-slate-500">
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                   ACLS / Resus Scenario {ecgIdx + 1} of {ECG_RHYTHMS.length}
                 </span>
                 <h2 className="font-display text-xl font-bold mt-0.5">
@@ -1240,14 +1240,14 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   setEcgIdx((i) => (i + 1) % ECG_RHYTHMS.length);
                   setEcgAnswered(null);
                 }}
-                className="text-xs text-[#1A73E8] hover:underline"
+                className="text-xs text-[var(--color-accent)] hover:underline whitespace-nowrap"
               >
                 Skip / Next Rhythm →
               </button>
             </div>
 
             <div className="p-5 rounded-2xl bg-slate-950 text-emerald-400 font-mono text-xs space-y-2 border border-slate-800">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2 tabular-nums">
                 <span>LEAD II MONITOR (Continuous Rhythm Strip)</span>
                 <span>Rate: {ECG_RHYTHMS[ecgIdx].rate}</span>
               </div>
@@ -1257,7 +1257,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
             </div>
 
             <div className="space-y-3">
-              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <p className="text-xs font-semibold text-[var(--text-muted)]">
                 Is this rhythm SHOCKABLE (Defibrillation) in Cardiac Arrest?
               </p>
               <div className="grid grid-cols-2 gap-3">
@@ -1274,7 +1274,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   }}
                   className={`p-4 rounded-2xl border text-sm font-bold transition-all ${
                     ecgAnswered === null
-                      ? "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500"
+                      ? "bg-[var(--bg-elevated)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
                       : ECG_RHYTHMS[ecgIdx].isShockable
                       ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
                       : "bg-red-50 dark:bg-red-950/60 border-red-400 text-red-700 dark:text-red-200"
@@ -1295,7 +1295,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   }}
                   className={`p-4 rounded-2xl border text-sm font-bold transition-all ${
                     ecgAnswered === null
-                      ? "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-blue-500"
+                      ? "bg-[var(--bg-elevated)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
                       : !ECG_RHYTHMS[ecgIdx].isShockable
                       ? "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-800 dark:text-emerald-200"
                       : "bg-red-50 dark:bg-red-950/60 border-red-400 text-red-700 dark:text-red-200"
@@ -1306,11 +1306,11 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
               </div>
 
               {ecgAnswered !== null && (
-                <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/40 text-xs space-y-1">
-                  <span className="font-bold text-blue-800 dark:text-blue-300">
+                <div className="p-4 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-xs space-y-1">
+                  <span className="font-bold text-[var(--color-accent)]">
                     ACLS Guideline Action:
                   </span>
-                  <p className="text-slate-800 dark:text-slate-200">
+                  <p className="text-[var(--text-primary)]">
                     {ECG_RHYTHMS[ecgIdx].aclsAction}
                   </p>
                 </div>
@@ -1323,16 +1323,16 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 3. ANTIBIOTIC BUG-TO-DRUG MATCH                           */}
         {/* ========================================================= */}
         {activity === "antibiotics" && (
-          <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-6 sm:p-8 space-y-6">
+          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-xs font-mono text-slate-500">
+                <span className="text-xs font-mono text-[var(--text-muted)]">
                   Antimicrobial Stewardship Flashcard
                 </span>
                 <h2 className="font-display text-xl font-bold mt-0.5">
                   {BUG_DRUG_PAIRS[bugIdx].pathogen}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--text-muted)]">
                   Clinical Setting: {BUG_DRUG_PAIRS[bugIdx].setting}
                 </p>
               </div>
@@ -1341,22 +1341,22 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   setBugIdx((i) => (i + 1) % BUG_DRUG_PAIRS.length);
                   setRevealedDrug(false);
                 }}
-                className="text-xs text-[#1A73E8] hover:underline"
+                className="text-xs text-[var(--color-accent)] hover:underline whitespace-nowrap"
               >
                 Next Bug →
               </button>
             </div>
 
-            <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
-              <span className="text-xs text-slate-400">Target Pathogen:</span>
-              <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 font-display">
+            <div className="p-6 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center space-y-3">
+              <span className="text-xs text-[var(--text-muted)]">Target Pathogen:</span>
+              <div className="text-2xl font-bold text-[var(--text-primary)] font-display">
                 {BUG_DRUG_PAIRS[bugIdx].pathogen}
               </div>
 
               {!revealedDrug ? (
                 <button
                   onClick={() => setRevealedDrug(true)}
-                  className="px-5 py-2.5 rounded-full bg-[#1A73E8] text-white text-xs font-bold"
+                  className="px-5 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-bold"
                 >
                   Reveal SA STG First-Line Choice
                 </button>
@@ -1373,12 +1373,12 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 4. 4-7-8 PARASYMPATHETIC RESET                            */}
         {/* ========================================================= */}
         {activity === "breathe" && (
-          <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#282A2C] bg-white dark:bg-[#1E1F20] p-8 flex flex-col items-center text-center space-y-6">
+          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 flex flex-col items-center text-center space-y-6">
             <div className="space-y-1 max-w-md">
               <h2 className="font-display text-2xl font-bold">
                 4-7-8 Parasympathetic Vagal Reset
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                 Slows heart rate, drops cortical adrenaline, and resets memory
                 consolidation between heavy study rounds.
               </p>
@@ -1394,10 +1394,10 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                     : "scale-95 bg-emerald-100 dark:bg-emerald-900/40 border-4 border-emerald-500"
                 }`}
               >
-                <span className="font-bold text-sm text-slate-800 dark:text-slate-200">
+                <span className="font-bold text-sm text-[var(--text-primary)]">
                   {breathing ? breathState.phase : "Ready"}
                 </span>
-                <span className="text-3xl font-extrabold text-[#1A73E8] dark:text-[#8AB4F8] mt-1 font-mono">
+                <span className="text-3xl font-extrabold text-[var(--color-accent)] mt-1 font-mono tabular-nums">
                   {breathing ? `${breathState.seconds}s` : "4·7·8"}
                 </span>
               </div>
@@ -1408,7 +1408,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                 setBreathing((b) => !b);
                 setBreathState({ phase: "Inhale", seconds: 4 });
               }}
-              className="px-6 py-2.5 rounded-full bg-[#1A73E8] text-white text-xs font-bold"
+              className="px-6 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-bold"
             >
               {breathing ? "Pause Breather" : "Begin Guided Cycle"}
             </button>

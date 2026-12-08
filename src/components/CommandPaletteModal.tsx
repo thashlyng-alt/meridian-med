@@ -3,11 +3,13 @@ import {
   Box,
   Compass,
   Moon,
+  Palette,
   Plus,
   Search,
   SlidersHorizontal,
   Stethoscope,
   Sun,
+  Wind,
   X,
 } from "lucide-react";
 import { STRUCTURE_CATALOG } from "../data/anatomyCatalog";
@@ -31,10 +33,12 @@ interface CommandPaletteModalProps {
   track: ExamTrack;
   onSelectView: (view: WorkspaceView) => void;
   onOpenAnatomySystem: (sys: BodySystemId, structureId?: string) => void;
-  onOpenStudyLabTab?: (tab: "quiz" | "teach_back" | "socratic" | "mnemonic" | "focus_stats") => void;
+  onOpenStudyLabTab?: (tab: "quiz" | "exam_sim" | "teach_back" | "socratic" | "mnemonic" | "focus_stats") => void;
   onNewNotebookChat: () => void;
   onToggleDarkMode: () => void;
+  onOpenThemes?: () => void;
   onOpenToolkit: () => void;
+  onOpenBriefing?: () => void;
   onOpenProfile: () => void;
   onChangeTrack: (track: ExamTrack) => void;
 }
@@ -61,7 +65,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenStudyLabTab,
   onNewNotebookChat,
   onToggleDarkMode,
+  onOpenThemes,
   onOpenToolkit,
+  onOpenBriefing,
   onOpenProfile,
   onChangeTrack,
 }) => {
@@ -113,13 +119,45 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         group: "Quick Actions",
         title: "Open Clinical Toolkit & Calculators",
         subtitle: "OSCE stations, scores, vitals & quick tools",
-        keywords: "calculator curb65 gcs toolkit osce clinical",
+        keywords: "calculator curb65 wells map shock index toolkit osce clinical",
         icon: Stethoscope,
         run: () => {
           onOpenToolkit();
           onClose();
         },
       },
+      ...(onOpenBriefing
+        ? ([
+            {
+              id: "act-readiness-briefing",
+              group: "Quick Actions" as const,
+              title: "Morning Rounds: Study Readiness Briefing",
+              subtitle: "Due flashcards, exam countdown, tasks & weak spots at a glance",
+              keywords: "briefing morning rounds readiness dashboard due exam weak spots",
+              icon: Compass,
+              run: () => {
+                onOpenBriefing();
+                onClose();
+              },
+            },
+          ] as PaletteCommand[])
+        : []),
+      ...(onOpenThemes
+        ? ([
+            {
+              id: "act-cozy-themes",
+              group: "Quick Actions" as const,
+              title: "Cozy Themes & Accent Colors",
+              subtitle: "Switch between Matcha, Rose Oat, Lavender Mist, Claude & Night themes",
+              keywords: "theme color palette matcha rose lavender claude cozy accent",
+              icon: Palette,
+              run: () => {
+                onOpenThemes();
+                onClose();
+              },
+            },
+          ] as PaletteCommand[])
+        : []),
       {
         id: "act-theme",
         group: "Quick Actions",
@@ -159,6 +197,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               },
             },
             {
+              id: "act-studylab-exam",
+              group: "Quick Actions" as const,
+              title: "Study Lab: Timed UWorld / Exam Simulator",
+              subtitle: "Build and take timed SBA exam blocks",
+              keywords: "exam simulator uworld timed test qbank",
+              icon: Search,
+              run: () => {
+                onOpenStudyLabTab("exam_sim");
+                onClose();
+              },
+            },
+            {
               id: "act-studylab-teach",
               group: "Quick Actions" as const,
               title: "Study Lab: Teach-Back Memory Test",
@@ -183,7 +233,19 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               },
             },
           ] as PaletteCommand[])
-        : [])
+        : []),
+      {
+        id: "act-calm-breathe",
+        group: "Quick Actions",
+        title: "Take a Calm 4-7-8 Breathing Reset",
+        subtitle: "Open MedArcade de-stress & guided breathing break",
+        keywords: "breathe calm stress break relax arcade",
+        icon: Wind,
+        run: () => {
+          onSelectView("arcade");
+          onClose();
+        },
+      }
     );
 
     (Object.keys(TRACK_LABELS) as ExamTrack[]).forEach((tKey) => {
@@ -228,6 +290,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onOpenStudyLabTab,
     onNewNotebookChat,
     onToggleDarkMode,
+    onOpenThemes,
     onOpenToolkit,
     onOpenProfile,
     onChangeTrack,
@@ -281,25 +344,25 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
-        className="w-full max-w-xl rounded-2xl border border-[#DDE3EA] dark:border-[#2E323B] bg-white/95 dark:bg-[#161922]/95 backdrop-blur-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)]/95 backdrop-blur-xl shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-[#E6EBF3] dark:border-[#262A34]">
-          <Search className="w-4 h-4 text-[#0B57D0] dark:text-cyan-400 shrink-0" />
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--border-dim)]">
+          <Search className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to workspace, anatomy structure, clinical tool, or setting..."
-            className="flex-1 bg-transparent text-sm text-[#1F242B] dark:text-[#E5E7EB] placeholder-[#80868B] dark:placeholder-slate-500 outline-none"
+            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
           />
-          <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded border border-[#DDE3EA] dark:border-[#323642] text-[10px] font-mono text-[#5F6368] dark:text-slate-400">
+          <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded border border-[var(--border-dim)] text-[10px] font-mono text-[var(--text-muted)]">
             ESC
           </kbd>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-400"
+            className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -307,7 +370,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
         <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[#5F6368] dark:text-slate-400">
+            <div className="py-8 text-center text-xs text-[var(--text-muted)]">
               No matching command or anatomical structure.
             </div>
           ) : (
@@ -322,28 +385,28 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   onClick={cmd.run}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
                     isSelected
-                      ? "bg-[#E8F0FE] dark:bg-[#1F293D] text-[#0B57D0] dark:text-cyan-300"
-                      : "text-[#1F242B] dark:text-[#E5E7EB] hover:bg-[#F3F6FA] dark:hover:bg-white/5"
+                      ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)]"
+                      : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                         isSelected
-                          ? "bg-[#0B57D0] text-white dark:bg-cyan-500 dark:text-[#0F131A]"
-                          : "bg-[#F0F4F9] dark:bg-white/5 text-[#5F6368] dark:text-slate-400"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs font-semibold truncate">{cmd.title}</div>
-                      <div className="text-[11px] text-[#5F6368] dark:text-slate-400 truncate">
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">
                         {cmd.subtitle}
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 text-[10px] font-medium text-[#6B7280] dark:text-slate-500">
+                  <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">
                     {cmd.group}
                   </span>
                 </button>

@@ -280,9 +280,9 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
   ).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-8">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-8 text-[var(--text-primary)]">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-cyan-950 via-slate-900 to-indigo-950 text-white rounded-2xl p-5 sm:p-8 shadow-xl border border-cyan-800/30 relative">
+      <div className="bg-[var(--bg-surface)] rounded-2xl p-5 sm:p-8 shadow-xs border border-[var(--border-dim)] relative">
         {savedToast && (
           <div className="absolute top-3 right-3 bg-emerald-600 text-white px-3.5 py-2 rounded-xl text-xs font-bold shadow-lg animate-in fade-in flex items-center gap-2 z-10">
             <Sparkles className="w-4 h-4 shrink-0" /> Added to Active Recall Deck!
@@ -290,13 +290,13 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
         )}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5 sm:space-y-2">
-            <div className="flex items-center gap-2 text-cyan-400 text-[11px] sm:text-xs font-semibold tracking-wider uppercase">
+            <div className="flex items-center gap-2 text-[var(--color-accent)] text-[11px] sm:text-xs font-semibold tracking-wider uppercase">
               <Stethoscope className="w-4 h-4 shrink-0" /> UWorld Custom Qbank &amp; Timed Exam Builder
             </div>
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight">
+            <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight">
               UWorld Board Simulator &amp; Practice Exams
             </h1>
-            <p className="text-slate-300 max-w-2xl text-xs sm:text-sm leading-relaxed">
+            <p className="text-[var(--text-muted)] max-w-2xl text-xs sm:text-sm leading-relaxed">
               Build customized practice blocks by system, import your Claude MCQ banks, test in Tutor or Timed Exam mode, use strikeout tools, and save high-yield pearls.
             </p>
           </div>
@@ -304,15 +304,15 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
       </div>
 
       {!examStarted ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-8 shadow-sm space-y-5 max-w-xl mx-auto">
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 sm:p-8 shadow-xs space-y-5 max-w-xl mx-auto">
+          <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
             Create Custom Qbank Test Session
           </h2>
           <div className="space-y-4">
             {/* Claude MCQ Bank Dropzone / File Picker */}
-            <div className="p-3.5 sm:p-4 rounded-xl border border-dashed border-cyan-500/40 bg-cyan-50/20 dark:bg-cyan-950/20 space-y-2">
+            <div className="p-3.5 sm:p-4 rounded-xl border border-dashed border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                <span className="text-xs font-bold text-[var(--text-primary)]">
                   Import Claude / External Q-Bank (.html, .txt, .json)
                 </span>
                 <input
@@ -326,16 +326,16 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="px-3 py-1.5 rounded-lg bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" /> Upload File
                 </button>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Drop your Claude-generated HTML banks (e.g. <code>Case_14_17_MCQ_Bank</code>). Parses client-side and cloud-syncs across your devices!
               </p>
               {importStatus && (
-                <p className="text-xs font-medium text-cyan-700 dark:text-cyan-300">
+                <p className="text-xs font-medium text-[var(--color-accent)]">
                   {importStatus}
                 </p>
               )}
@@ -344,12 +344,12 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                   {customBanks.map((b) => (
                     <span
                       key={b.title}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)]"
                     >
                       <button
                         type="button"
                         onClick={() => setSelectedSystem(`Bank: ${b.title}`)}
-                        className="hover:text-cyan-600 dark:hover:text-cyan-400 truncate max-w-[180px]"
+                        className="hover:text-[var(--color-accent)] truncate max-w-[180px] tabular-nums"
                       >
                         {b.title} ({b.questions.length})
                       </button>
@@ -357,7 +357,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                         type="button"
                         onClick={() => handleDeleteBank(b.title)}
                         title="Remove imported bank"
-                        className="text-slate-400 hover:text-rose-500"
+                        className="text-[var(--text-muted)] hover:text-rose-500"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -368,13 +368,13 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Select Specialty or Custom Bank
               </label>
               <select
                 value={selectedSystem}
                 onChange={(e) => setSelectedSystem(e.target.value)}
-                className="w-full mt-1.5 p-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-medium text-slate-900 dark:text-white"
+                className="w-full mt-1.5 p-3 bg-[var(--bg-elevated)] border border-[var(--border-dim)] rounded-xl text-sm font-medium text-[var(--text-primary)] tabular-nums"
               >
                 <option value="All">All Questions ({allPoolQuestions.length} Total)</option>
                 <optgroup label="Standard Systems">
@@ -395,7 +395,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Test Mode
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 mt-1.5">
@@ -403,8 +403,8 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                   onClick={() => setExamMode("tutor")}
                   className={`p-3 rounded-xl border text-sm font-medium transition-all ${
                     examMode === "tutor"
-                      ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200"
-                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                      : "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   Tutor Mode (Instant Feedback)
@@ -413,8 +413,8 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                   onClick={() => setExamMode("timed")}
                   className={`p-3 rounded-xl border text-sm font-medium transition-all ${
                     examMode === "timed"
-                      ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-900 dark:text-cyan-200"
-                      : "border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                      : "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   Timed Exam Mode
@@ -433,28 +433,28 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 setTimeLeft(Math.max(60, filteredQuestions.length * 90));
               }}
               disabled={filteredQuestions.length === 0}
-              className="w-full py-3.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl font-bold text-sm hover:opacity-90 transition-opacity shadow-sm disabled:opacity-50"
+              className="w-full py-3.5 bg-[var(--color-accent)] text-white rounded-xl font-bold text-sm hover:opacity-90 transition-opacity shadow-xs disabled:opacity-50 tabular-nums"
             >
               Start Practice Block ({filteredQuestions.length} Questions)
             </button>
           </div>
         </div>
       ) : examSubmitted ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6 max-w-2xl mx-auto text-center">
-          <div className="w-16 h-16 rounded-2xl bg-cyan-100 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 flex items-center justify-center mx-auto">
+        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 sm:p-8 shadow-xs space-y-6 max-w-2xl mx-auto text-center">
+          <div className="w-16 h-16 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8" />
           </div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+          <h2 className="font-display text-2xl font-bold text-[var(--text-primary)]">
             Exam Session Completed
           </h2>
-          <div className="text-3xl font-extrabold text-cyan-600 dark:text-cyan-400">
+          <div className="text-3xl font-extrabold text-[var(--color-accent)] tabular-nums">
             {correctCount} / {filteredQuestions.length} Correct (
             {filteredQuestions.length > 0
               ? Math.round((correctCount / filteredQuestions.length) * 100)
               : 0}
             %)
           </div>
-          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+          <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
             Review your incorrect answers and save high-yield vignettes to your Active Recall deck for long-term retention.
           </p>
           <button
@@ -464,35 +464,36 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
               setUserAnswers({});
               setCurrentIndex(0);
             }}
-            className="px-6 py-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl font-medium text-sm hover:opacity-90 transition-opacity shadow-sm"
+            className="px-6 py-3 bg-[var(--color-accent)] text-white rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity shadow-xs"
           >
             Create New Practice Block
           </button>
         </div>
       ) : currentQ ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 dark:border-slate-800 pb-4">
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-dim)] pb-4">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-mono font-bold text-[var(--color-accent)] tabular-nums">
                 Q {currentIndex + 1} / {filteredQuestions.length}
               </span>
-              <span className="text-xs text-slate-500 uppercase font-semibold">
+              <span className="text-[var(--text-muted)]">·</span>
+              <span className="text-[var(--text-muted)] uppercase font-semibold">
                 {currentQ.system}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {examMode === "timed" && (
-                <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                   <Clock className="w-4 h-4" /> {Math.floor(timeLeft / 60)}:
                   {(timeLeft % 60).toString().padStart(2, "0")}
                 </div>
               )}
               <button
                 onClick={toggleFlag}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   flagged[currentQ.id]
                     ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <Flag className="w-3.5 h-3.5" />{" "}
@@ -500,21 +501,21 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
               </button>
               <button
                 onClick={handleSaveToRecall}
-                className="px-2.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+                className="px-2.5 py-1.5 bg-[var(--color-accent)] hover:opacity-90 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity shadow-xs whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" /> Save Recall
               </button>
             </div>
           </div>
 
-          <div className="p-4 sm:p-6 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200 dark:border-slate-700">
-            <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
+          <div className="p-4 sm:p-6 bg-[var(--bg-elevated)] rounded-2xl border border-[var(--border-dim)]">
+            <p className="text-sm text-[var(--text-primary)] leading-relaxed">
               {currentQ.vignette}
             </p>
           </div>
 
           <div className="space-y-4">
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
               {currentQ.question}
             </h2>
 
@@ -523,7 +524,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 const isSelected = userAnswers[currentQ.id] === opt.id;
                 const isStruck = struckOut[`${currentQ.id}-${opt.id}`];
                 let optStyle =
-                  "border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900";
+                  "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--border-bright)]";
                 if (examMode === "tutor" && userAnswers[currentQ.id]) {
                   if (opt.isCorrect)
                     optStyle =
@@ -533,7 +534,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                       "border-rose-600 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200";
                 } else if (isSelected) {
                   optStyle =
-                    "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/30 text-cyan-900 dark:text-cyan-200";
+                    "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]";
                 }
                 if (isStruck) optStyle += " opacity-40 line-through";
 
@@ -542,7 +543,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                     <button
                       onClick={() => toggleStrikeOut(opt.id)}
                       title="Strikeout option"
-                      className="p-1.5 sm:p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-mono shrink-0"
+                      className="p-1.5 sm:p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs font-mono shrink-0"
                     >
                       ✕
                     </button>
@@ -550,7 +551,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                       onClick={() => handleSelectOption(opt.id)}
                       className={`flex-1 text-left p-3 sm:p-4 rounded-xl border transition-all flex items-center gap-3 sm:gap-4 ${optStyle}`}
                     >
-                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-xs shrink-0">
+                      <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[var(--bg-elevated)] flex items-center justify-center font-bold text-xs shrink-0">
                         {opt.id}
                       </span>
                       <span className="text-sm flex-1">{opt.text}</span>
@@ -561,44 +562,44 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
             </div>
 
             {examMode === "tutor" && userAnswers[currentQ.id] && (
-              <div className="p-4 sm:p-6 bg-cyan-50/50 dark:bg-cyan-950/20 border border-cyan-100 dark:border-cyan-900/40 rounded-2xl space-y-3 animate-in fade-in">
-                <h3 className="text-xs font-semibold uppercase text-cyan-700 dark:text-cyan-300 tracking-wider">
+              <div className="p-4 sm:p-6 bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 rounded-2xl space-y-3 animate-in fade-in">
+                <h3 className="text-xs font-semibold uppercase text-[var(--color-accent)] tracking-wider">
                   Explanation
                 </h3>
-                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                   {currentQ.explanation}
                 </p>
-                <div className="text-xs font-semibold text-slate-900 dark:text-white pt-2 border-t border-cyan-200 dark:border-cyan-900">
+                <div className="text-xs font-semibold text-[var(--text-primary)] pt-2 border-t border-[var(--border-dim)]">
                   Educational Objective: {currentQ.educationalObjective}
                 </div>
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2 pt-4 border-t border-[var(--border-dim)]">
               <button
                 onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
                 disabled={currentIndex === 0}
-                className="px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold disabled:opacity-50"
+                className="px-4 py-2 bg-[var(--bg-elevated)] border border-[var(--border-dim)] rounded-xl text-xs font-semibold disabled:opacity-50"
               >
                 Previous
               </button>
               <button
                 onClick={() => setExamStarted(false)}
-                className="px-3 py-2 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                className="px-3 py-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 Exit Block
               </button>
               {currentIndex < filteredQuestions.length - 1 ? (
                 <button
                   onClick={() => setCurrentIndex((i) => i + 1)}
-                  className="px-5 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-xs font-semibold shadow-sm"
+                  className="px-5 py-2 bg-[var(--color-accent)] text-white rounded-xl text-xs font-semibold shadow-xs"
                 >
                   Next Question
                 </button>
               ) : (
                 <button
                   onClick={() => setExamSubmitted(true)}
-                  className="px-5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-semibold shadow-sm"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-xs"
                 >
                   Finish &amp; Submit Block
                 </button>

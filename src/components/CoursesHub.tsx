@@ -40,11 +40,13 @@ import type {
   UserProfile,
 } from "../types";
 import {
-  COURSE_META,
   COURSE_RESOURCE_KINDS,
   INITIAL_LANGUAGE_PHRASES,
   INITIAL_OSCE_STATIONS,
-  TERM_PERIODS,
+  getAllCourses,
+  getAllTerms,
+  getCourseMeta,
+  getTermMeta,
 } from "../data/seedData";
 import { extractAnyFile } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
@@ -190,7 +192,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [osceInput, setOsceInput] = useState("");
   const [osceLoading, setOsceLoading] = useState(false);
 
-  const courseMeta = COURSE_META[activeCourse];
+  const courseMeta = getCourseMeta(activeCourse, profile);
 
   const allUploadsForCourse = useMemo(
     () => uploads.filter((u) => u.courseId === activeCourse),
@@ -479,7 +481,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         ) => ({
           id: `case-cu-${now}-${idx}`,
           title: raw.title,
-          blockWeek: `${courseMeta.shortTitle} · ${TERM_PERIODS.find((t) => t.id === assignedTerm)?.short || "Block"}`,
+          blockWeek: `${courseMeta.shortTitle} · ${getTermMeta(assignedTerm, profile).short}`,
           systemTag: validSystems.has(raw.systemTag)
             ? (raw.systemTag as Exclude<BodySystemId, "all">)
             : "cardiovascular",
@@ -509,7 +511,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       if (formatted.length > 0) {
         onAddCases(formatted);
         setSortToast(
-          `Sorted ${formatted.length} ${courseMeta.shortTitle} cases into ${TERM_PERIODS.find((t) => t.id === assignedTerm)?.short} & Cases Bank!`
+          `Sorted ${formatted.length} ${courseMeta.shortTitle} cases into ${getTermMeta(assignedTerm, profile).short} & Cases Bank!`
         );
       }
     } catch (err) {
@@ -599,14 +601,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     window.speechSynthesis.speak(utter);
   };
 
-  const courseOrder: CourseId[] = [
-    "ihs",
-    "badr_core",
-    "badr_clinical",
-    "badr_family",
-    "badr_isixhosa",
-    "badr_afrikaans",
-  ];
+  const allCourses = getAllCourses(profile);
+  const courseOrder: CourseId[] =
+    profile.courseOrder && profile.courseOrder.length > 0
+      ? Array.from(new Set([...profile.courseOrder, ...allCourses.map((c) => c.id)]))
+      : allCourses.map((c) => c.id);
 
   const renderCourseIcon = (cid: CourseId) => {
     if (cid === "ihs") return <BarChart3 className="w-4 h-4" />;
@@ -622,31 +621,31 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     "Lecture Notes";
 
   const termLabel = (t?: SpecificTermPeriod) =>
-    TERM_PERIODS.find((x) => x.id === (t || "term1"))?.short || "Term 1";
+    getTermMeta(t || "term1", profile).short;
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#F8FAFD] dark:bg-[#131314] px-4 sm:px-8 py-6">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6">
       <div className="max-w-6xl mx-auto space-y-5">
         {/* Unified Main Courses Directory Strip */}
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]">
+              <p className="text-xs font-medium text-[var(--color-accent)]">
                 UCT MBChB Unified Course Hub · Everything In Its Place
               </p>
-              <h1 className="font-display text-2xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
                 {courseMeta.title}
               </h1>
-              <p className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+              <p className="text-xs sm:text-sm text-[var(--text-muted)]">
                 {courseMeta.subtitle}
               </p>
             </div>
           </div>
 
-          {/* All 6 Main Courses in One Clean Row/Grid */}
+          {/* All Main Courses in One Clean Row/Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {courseOrder.map((cid) => {
-              const meta = COURSE_META[cid];
+              const meta = getCourseMeta(cid, profile);
               const active = activeCourse === cid;
               const upCount = uploads.filter((u) => u.courseId === cid).length;
               const caseCount = cases.filter((c) => c.courseId === cid).length;
@@ -654,10 +653,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <button
                   key={cid}
                   onClick={() => handleCourseChange(cid)}
-                  className={`text-left p-3 rounded-2xl border transition-all space-y-1.5 ${
+                  className={`text-left p-3 rounded-2xl border transition-colors space-y-1.5 ${
                     active
-                      ? "bg-[#0B57D0] dark:bg-[#A8C7FA] border-transparent text-white dark:text-[#041E49] shadow-sm"
-                      : "bg-white dark:bg-[#1E1F20] border-[#DDE3EA] dark:border-[#333537] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#0B57D0]/50"
+                      ? "bg-[var(--color-accent)] border-transparent text-white shadow-xs"
+                      : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -665,8 +664,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     <span
                       className={`text-[10px] font-mono tabular-nums ${
                         active
-                          ? "text-white/85 dark:text-[#041E49]/80"
-                          : "text-[#5F6368] dark:text-[#9AA0A6]"
+                          ? "text-white/85"
+                          : "text-[var(--text-muted)]"
                       }`}
                     >
                       {upCount} files · {caseCount} cases
@@ -681,29 +680,29 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           </div>
 
           {/* Term / Exam Period Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DDE3EA] dark:border-[#333537]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] mr-1">
+              <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">
                 Term / Exam Period:
               </span>
               <button
                 onClick={() => setTermFilter("all")}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                   termFilter === "all"
-                    ? "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF]"
-                    : "bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] text-[#444746] dark:text-[#C4C7C5]"
+                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                    : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 All Terms
               </button>
-              {TERM_PERIODS.map((tpItem) => (
+              {getAllTerms(profile).map((tpItem) => (
                 <button
                   key={tpItem.id}
                   onClick={() => setTermFilter(tpItem.id)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                     termFilter === tpItem.id
-                      ? "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF]"
-                      : "bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] text-[#444746] dark:text-[#C4C7C5]"
+                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                      : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {tpItem.short}
@@ -717,7 +716,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* LEFT 5 cols: Organized Course Vault + AI Prep / Auto-Sorter */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3.5">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold">
@@ -726,7 +725,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
                     {activeCourseUploads.length} of {courseUploads.length} selected
                     {termFilter !== "all"
-                      ? ` · ${TERM_PERIODS.find((t) => t.id === termFilter)?.short}`
+                      ? ` · ${getTermMeta(termFilter, profile).short}`
                       : ""}
                   </p>
                 </div>
@@ -820,7 +819,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       }
                       className="px-2 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-[11px]"
                     >
-                      {TERM_PERIODS.map((t) => (
+                      {getAllTerms(profile).map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.short}
                         </option>
@@ -868,7 +867,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     No {kindFilter === "all" ? "materials" : kindLabel(kindFilter)} found for{" "}
                     {courseMeta.shortTitle}
                     {termFilter !== "all"
-                      ? ` in ${TERM_PERIODS.find((t) => t.id === termFilter)?.short}`
+                      ? ` in ${getTermMeta(termFilter, profile).short}`
                       : ""}
                     . Click Upload Notes / LOs above to add yours!
                   </p>
@@ -1093,7 +1092,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   <h2 className="font-display text-sm font-semibold">
                     {courseMeta.shortTitle} Cases
                     {termFilter !== "all"
-                      ? ` · ${TERM_PERIODS.find((t) => t.id === termFilter)?.short}`
+                      ? ` · ${getTermMeta(termFilter, profile).short}`
                       : ""}
                   </h2>
                   <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
@@ -1109,7 +1108,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] py-2">
                   No cases tagged to {courseMeta.shortTitle}
                   {termFilter !== "all"
-                    ? ` for ${TERM_PERIODS.find((t) => t.id === termFilter)?.short}`
+                    ? ` for ${getTermMeta(termFilter, profile).short}`
                     : ""}{" "}
                   yet. Select notes in the vault and click &ldquo;Sort Into Cases&rdquo;!
                 </p>

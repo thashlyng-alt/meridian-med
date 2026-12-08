@@ -34,6 +34,7 @@ export interface AnatomicalStructureInfo {
   relations: string;
   bloodSupply: string;
   clinicalPearl: string;
+  dangerZone?: string;
   anchor: [number, number, number];
 }
 

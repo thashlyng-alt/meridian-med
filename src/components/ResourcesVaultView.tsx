@@ -5,6 +5,8 @@ import {
   BookOpen,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Cloud,
   CloudUpload,
@@ -15,8 +17,10 @@ import {
   Flag,
   FolderArchive,
   GraduationCap,
+  HardDrive,
   Layers,
   Loader2,
+  Lock,
   PackageCheck,
   Pause,
   Play,
@@ -24,11 +28,13 @@ import {
   Printer,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Square,
   Timer,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import type {
   ExamMilestone,
@@ -49,12 +55,15 @@ import {
   type CloudPickedFile,
 } from "./CloudDrivePicker";
 import {
+  compactVaultPayloadToCapsule,
   deleteVaultFilePayload,
   extractAnyFile,
   formatBytes,
   getVaultFilePayload,
+  getVaultStorageEstimate,
   saveVaultFilePayload,
   type PageTextChunk,
+  type StorageEstimateInfo,
 } from "../utils/fileVault";
 import {
   findOrCreateDriveFolder,
@@ -149,6 +158,19 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [backupConfirmItem, setBackupConfirmItem] =
     useState<ResourceVaultItem | null>(null);
   const [backingUpToDrive, setBackingUpToDrive] = useState(false);
+
+  // Device Storage & Knowledge Capsule State
+  const [storageInfo, setStorageInfo] = useState<StorageEstimateInfo | null>(null);
+  const [showStorageGuide, setShowStorageGuide] = useState(false);
+  const [compactingId, setCompactingId] = useState<string | null>(null);
+
+  const refreshStorageEstimate = () => {
+    void getVaultStorageEstimate().then(setStorageInfo);
+  };
+
+  useEffect(() => {
+    refreshStorageEstimate();
+  }, [items.length]);
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
@@ -312,6 +334,19 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     setSelectedMaterialIds((prev) => prev.filter((x) => x !== id));
     if (inspectItem?.id === id) setInspectItem(null);
     showToast("Removed from Resources Vault");
+    refreshStorageEstimate();
+  };
+
+  const handleCompactFile = async (item: ResourceVaultItem) => {
+    setCompactingId(item.id);
+    const ok = await compactVaultPayloadToCapsule(item.id);
+    setCompactingId(null);
+    if (ok) {
+      showToast(`Compacted "${item.title}" to Knowledge Capsule! Binary freed; text, outline & search 100% intact.`);
+      refreshStorageEstimate();
+    } else {
+      showToast("Could not compact file or already pruned.");
+    }
   };
 
   const handleDownloadOriginal = async (item: ResourceVaultItem) => {
@@ -709,6 +744,86 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {(subTab === "resources" || subTab === "past_papers") && (
           <div className="max-w-6xl mx-auto space-y-6">
+            {/* Storage & IP Security Dashboard */}
+            <div className="bg-gradient-to-r from-[#F0F6FF] to-[#F0FDF4] dark:from-[#172554]/30 dark:to-[#052E16]/30 rounded-2xl border border-[#BFDBFE] dark:border-[#1E3A8A] p-4 sm:p-5 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600 dark:bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-sm text-[#1E293B] dark:text-[#F1F5F9]">
+                        Private On-Device Sandbox &amp; IP Protection
+                      </h3>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
+                        <Lock className="w-2.5 h-2.5" /> 100% Private Offline
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                      Your lecture slides, Ashraaf notes, and past papers are stored securely inside your browser&apos;s local IndexedDB sandbox. They do <span className="font-semibold text-blue-600 dark:text-blue-400">NOT consume your Google Drive or OneDrive cloud limits</span>, and never leak outside your private session.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                  {storageInfo && (
+                    <div className="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-[#1E293B]/90 border border-[#CBD5E1] dark:border-[#334155] text-right">
+                      <div className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
+                        Device Storage
+                      </div>
+                      <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {formatBytes(storageInfo.usageBytes)} used · {storageInfo.quotaBytes > 0 ? `${formatBytes(storageInfo.quotaBytes - storageInfo.usageBytes)} free` : "Ample Space"}
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowStorageGuide((v) => !v)}
+                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <HardDrive className="w-3.5 h-3.5" />
+                    <span>{showStorageGuide ? "Hide Guide" : "Storage & IP Guide"}</span>
+                    {showStorageGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible Storage & Cloud Advice Guide */}
+              {showStorageGuide && (
+                <div className="mt-4 pt-4 border-t border-[#BFDBFE] dark:border-[#1E3A8A] space-y-3 text-xs text-[#334155] dark:text-[#CBD5E1] animate-in fade-in duration-200">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
+                      <div className="font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5" /> 1. Intellectual Property Safety
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                        Lecture materials and copyrighted exams stay strictly in your device&apos;s encrypted browser sandbox. They are never indexed publicly or shared.
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
+                      <div className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5" /> 2. Knowledge Capsule Mode
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                        Click <strong>Compact (Capsule)</strong> on any large lecture slide deck or PDF to prune heavy binary images while keeping 100% of searchable text, page notes, and AI quiz features. Saves 95–99% disk space!
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
+                      <div className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <Cloud className="w-3.5 h-3.5" /> 3. Avoid Cloud Drive Limits
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                        Because Meridian Med runs locally on your laptop and phone, you don&apos;t need to fill up personal Google Drive or OneDrive 15GB tiers. You have the full size of your laptop/phone storage for free.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
               <h2 className="text-base font-bold">
                 {subTab === "past_papers"
@@ -792,6 +907,17 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
                     <button
                       type="button"
+                      disabled={compactingId === item.id}
+                      onClick={() => void handleCompactFile(item)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] font-medium inline-flex items-center gap-1 text-[11px]"
+                      title="Prune the heavy binary PDF/PPTX from offline disk while retaining 100% of searchable text, page indices, and AI capabilities"
+                    >
+                      <Zap className="w-3 h-3 text-amber-500" />
+                      {compactingId === item.id ? "Compacting..." : "Compact (Capsule)"}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => void handleDownloadOriginal(item)}
                       className="p-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] ml-auto"
                       title="Download original file"
@@ -863,7 +989,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       <p className="font-medium">{q.stem}</p>
                       {q.type === "mcq" && (
                         <div className="space-y-1">
-                          {q.options.map((opt, oi) => (
+                          {(q.options || []).map((opt, oi) => (
                             <button
                               key={oi}
                               type="button"

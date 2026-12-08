@@ -922,6 +922,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     message: string;
   } | null>(null);
   const [osceShowHint, setOsceShowHint] = useState<boolean>(false);
+  const [osceShowCorrelates, setOsceShowCorrelates] = useState<boolean>(false);
 
   const [contextLost, setContextLost] = useState<boolean>(false);
   const [preset, setPreset] = useState<CameraPreset>("anterior");
@@ -1482,7 +1483,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     [applyCameraPreset, focusCurrentStructure]
   );
 
-  const startOsceMode = (chosenMode: OsceExamMode) => {
+  const startOsceMode = (chosenMode: OsceExamMode, priorityStructureId?: string) => {
     setOsceMenuOpen(false);
     setSearchOpen(false);
     setLabOpen(false);
@@ -1529,9 +1530,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         activeRegion !== "all"
           ? sexFilteredAll.filter((s) => s.graysRegion === activeRegion)
           : sexFilteredAll;
-      const pickedStructs = shuffleArray(
-        pool.length >= 4 ? pool : sexFilteredAll
-      ).slice(0, 6);
+      const priority = priorityStructureId
+        ? STRUCTURE_CATALOG[priorityStructureId]
+        : undefined;
+      const basePool = pool.length >= 4 ? pool : sexFilteredAll;
+      const shuffledRest = shuffleArray(
+        priority ? basePool.filter((s) => s.id !== priority.id) : basePool
+      );
+      const pickedStructs = priority
+        ? [priority, ...shuffledRest].slice(0, 6)
+        : shuffledRest.slice(0, 6);
       stations = pickedStructs.map((target, idx) => ({
         id: `loc_${target.id}_${idx}`,
         structureId: target.id,
@@ -1573,6 +1581,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setOsceFinished(false);
     setOscePeelFeedback(null);
     setOsceShowHint(false);
+    setOsceShowCorrelates(false);
     setOsceTimeLeft(chosenMode === "spotter" ? 30 : 40);
 
     if (stations[0]) {
@@ -1647,6 +1656,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setOsceTimedOut(false);
     setOscePeelFeedback(null);
     setOsceShowHint(false);
+    setOsceShowCorrelates(false);
     setOsceTimeLeft(osceMode === "spotter" ? 30 : 40);
     prepareCameraForOsceStation(osceMode, osceStations[nextIdx]);
   };
@@ -2615,10 +2625,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
     renderer.localClippingEnabled = true;
+    const isMobileDevice = window.innerWidth < 768 || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
+      isSoftwareGl || isMobileDevice ? 1 : Math.min(window.devicePixelRatio, 1.75)
     );
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     container.appendChild(renderer.domElement);
@@ -2844,7 +2855,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       currentDisposables = loaded.disposables;
       rigTransformRef.current = loaded.rigTransform;
 
-      if (currentSystemGroups.integumentary.children.length === 0) {
+      const hasSkinEnvelope = currentSystemGroups.integumentary.children.some(
+        (c) => Boolean(c.userData?.isSkinSurface)
+      );
+      if (!hasSkinEnvelope) {
         const refBox =
           loaded.landmarks?.bodyBox && !loaded.landmarks.bodyBox.isEmpty()
             ? loaded.landmarks.bodyBox.clone()
@@ -2915,7 +2929,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         loaded.disposables.forEach((d) => d.dispose());
         return;
       }
-      if (loaded.systemGroups.integumentary.children.length > 0) {
+      // Only replace synthetic skin if incoming GLB actually contains a complete full-body skin envelope (>= 20 meshes)
+      if (loaded.systemGroups.integumentary.children.length >= 20) {
         const toRemove = currentSystemGroups.integumentary.children.filter(
           (c) => Boolean(c.userData?.isSyntheticFallback)
         );
@@ -3551,7 +3566,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               hiddenList.includes(meshKey) || hiddenList.includes(sId);
 
             if (isoKey) {
-              child.visible = meshKey === isoKey || sId === isoKey;
+              const isSkinGroupMatch =
+                (isoKey === "integument_layers" || isoKey === "integumentary") &&
+                key === "integumentary";
+              const isSkeletonGroupMatch =
+                isoKey === "skeleton" && key === "skeletal";
+              child.visible =
+                isSkinGroupMatch ||
+                isSkeletonGroupMatch ||
+                meshKey === isoKey ||
+                sId === isoKey;
             } else if (isHidden) {
               child.visible = false;
             } else if (isPathologyList) {
@@ -3655,9 +3679,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   ? Math.min(targetSystemOpacity, isDark ? 0.12 : 0.14)
                   : targetSystemOpacity;
               child.renderOrder = isTranslucentSkin ? 2 : 0;
-              mat.side = isTranslucentSkin ? THREE.FrontSide : THREE.DoubleSide;
-              // Keep depthWrite on front-most peel surface so overlapping skin capsules never double-darken
-              mat.depthWrite = true;
+              mat.side = THREE.DoubleSide;
+              mat.depthWrite = !isTranslucentSkin || targetSystemOpacity > 0.85;
               mat.opacity = effectiveSkinOpacity;
               if (mat.transparent !== isTranslucentSkin) {
                 mat.transparent = isTranslucentSkin;
@@ -4089,15 +4112,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
         <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0">
           {osceMode && (
-            <div className="w-[90vw] max-w-[385px] rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2 bg-[#F7FAFF] dark:bg-[#141923]">
+            <div className="w-[90vw] max-w-[395px] rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl overflow-hidden">
+          <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2 bg-[var(--bg-elevated)]">
             <div className="flex items-center gap-2 min-w-0">
-              <Target className="w-4 h-4 text-[#2563EB] dark:text-[#7BA8FA] shrink-0" />
-              <span className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0] truncate">
+              <Target className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+              <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
                 {osceMode === "spotter"
                   ? "OSCE Timed Pin Spotter"
                   : osceMode === "locate"
-                  ? "Click-on-Model Locate Challenge"
+                  ? "Pin-Drop Locate Challenge"
                   : osceMode === "peel"
                   ? "OSCE Layer Peeling Drill"
                   : osceMode === "danger_zones"
@@ -4105,18 +4128,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   : "Anatomical Relations Drill"}
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 shrink-0">
               {!osceFinished && (
-                <span className="text-[11px] font-mono tabular-nums text-[#5A6270] dark:text-[#969EAE]">
-                  {osceIndex + 1}/{osceStations.length}
+                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                  {osceIndex + 1}/{osceStations.length} · {osceScore} pt
                 </span>
               )}
               {osceMode !== "peel" && !osceFinished && (
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums ${
+                  className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold tabular-nums ${
                     osceTimeLeft <= 10
-                      ? "bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
-                      : "bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA]"
+                      ? "text-rose-600 dark:text-rose-400"
+                      : "text-[var(--color-accent)]"
                   }`}
                 >
                   <Clock className="w-3 h-3" />
@@ -4127,21 +4150,36 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 type="button"
                 onClick={exitOsceMode}
                 title="Exit OSCE Mode"
-                className="p-1 rounded-lg hover:bg-[#E8EEF7] dark:hover:bg-[#232730] text-[#5A6270]"
+                className="p-1 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
+          {osceStations.length > 0 && (
+            <div className="h-1 w-full bg-[var(--bg-elevated)]">
+              <div
+                className="h-full bg-[var(--color-accent)] transition-all duration-300"
+                style={{
+                  width: `${Math.round(
+                    ((osceFinished ? osceStations.length : osceIndex + 1) /
+                      osceStations.length) *
+                      100
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
+
           {osceFinished ? (
             <div className="p-4 space-y-3 text-center">
               <Trophy className="w-8 h-8 mx-auto text-amber-500" />
               <div>
-                <h3 className="font-display text-base font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                <h3 className="font-display text-base font-semibold text-[var(--text-primary)] tabular-nums">
                   OSCE Complete: {osceScore}/{osceStations.length}
                 </h3>
-                <p className="text-xs text-[#5A6270] dark:text-[#969EAE] mt-0.5">
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   {osceLoggedWeakCount > 0
                     ? `${osceLoggedWeakCount} missed topic${
                         osceLoggedWeakCount === 1 ? "" : "s"
@@ -4149,18 +4187,27 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     : "Clean sweep! Zero weak spots logged."}
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => startOsceMode(osceMode)}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   Run Again
                 </button>
+                {osceMode === "spotter" && (
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("locate")}
+                    className="px-3.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-xs font-semibold whitespace-nowrap"
+                  >
+                    Switch to Pin-Drop Locate
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={exitOsceMode}
-                  className="px-3.5 py-1.5 rounded-xl border border-[#DDE3EE] dark:border-[#323642] text-xs font-medium text-[#4A505B] dark:text-[#B8BFCC]"
+                  className="px-3.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] whitespace-nowrap"
                 >
                   Return to Atlas
                 </button>
@@ -4168,28 +4215,28 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             </div>
           ) : currentOsceStation ? (
             <div className="p-3.5 space-y-2.5 max-h-[65vh] overflow-y-auto">
-              <p className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0] leading-relaxed">
+              <p className="text-xs font-semibold text-[var(--text-primary)] leading-relaxed">
                 {currentOsceStation.prompt}
               </p>
 
               {osceMode === "locate" ? (
                 <div className="space-y-2.5">
-                  <div className="rounded-xl bg-[#F3F6FA] dark:bg-[#14161B] border border-[#E2E7F0] dark:border-[#2C303C] p-2.5 text-[11px] text-[#4A505B] dark:text-[#B8BFCC] space-y-1.5">
+                  <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-2.5 text-[11px] text-[var(--text-muted)] space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-medium text-[#2563EB] dark:text-[#7BA8FA]">
-                        <MousePointerClick className="w-3.5 h-3.5" />
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--color-accent)]">
+                        <MousePointerClick className="w-3.5 h-3.5 shrink-0" />
                         Rotate/zoom model and click the target organ
                       </span>
                       <button
                         type="button"
                         onClick={() => setOsceShowHint((v) => !v)}
-                        className="px-2 py-0.5 rounded-lg bg-white dark:bg-[#22252E] border border-[#DDE3EE] dark:border-[#323642] text-[10px] font-medium text-[#2563EB] dark:text-[#7BA8FA]"
+                        className="px-2 py-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] font-medium text-[var(--color-accent)] whitespace-nowrap shrink-0"
                       >
                         {osceShowHint ? "Hide Hint" : "Surface Hint"}
                       </button>
                     </div>
                     {osceShowHint && currentOsceStation.hint && (
-                      <p className="text-[11px] text-[#3C434F] dark:text-[#CFD5DF] pt-0.5 leading-relaxed">
+                      <p className="text-[11px] text-[var(--text-primary)] pt-0.5 leading-relaxed">
                         {currentOsceStation.hint}
                       </p>
                     )}
@@ -4216,7 +4263,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       <button
                         type="button"
                         onClick={handleNextOsceStation}
-                        className="w-full py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+                        className="w-full py-2 px-3 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold"
                       >
                         {osceIndex + 1 >= osceStations.length
                           ? "Finish Challenge"
@@ -4227,10 +4274,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 </div>
               ) : osceMode === "peel" ? (
                 <div className="space-y-2.5">
-                  <div className="rounded-xl bg-[#F3F6FA] dark:bg-[#14161B] border border-[#E2E7F0] dark:border-[#2C303C] p-2.5 text-[11px] text-[#4A505B] dark:text-[#B8BFCC] space-y-1">
+                  <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-2.5 text-[11px] text-[var(--text-muted)] space-y-1">
                     <div>
                       Selected on 3D model:{" "}
-                      <strong className="text-[#1D222B] dark:text-[#E5E9F0]">
+                      <strong className="text-[var(--text-primary)]">
                         {selectedStructure?.pinLabel || "None"}
                       </strong>
                     </div>
@@ -4238,7 +4285,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       <button
                         type="button"
                         onClick={handleHideSelected}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#22252E] border border-[#DDE3EE] dark:border-[#323642] text-[10px] font-medium hover:text-rose-600"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] font-medium hover:text-rose-600"
                       >
                         <EyeOff className="w-3 h-3" />
                         Hide Selected
@@ -4256,13 +4303,13 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       <button
                         type="button"
                         onClick={() => setOsceShowHint((v) => !v)}
-                        className="px-2 py-1 rounded-lg text-[10px] font-medium text-[#2563EB] dark:text-[#7BA8FA]"
+                        className="px-2 py-1 rounded-lg text-[10px] font-medium text-[var(--color-accent)]"
                       >
                         {osceShowHint ? "Hide Hint" : "Dissection Hint"}
                       </button>
                     </div>
                     {osceShowHint && currentOsceStation.hint && (
-                      <p className="text-[11px] text-[#2563EB] dark:text-[#7BA8FA] pt-1">
+                      <p className="text-[11px] text-[var(--color-accent)] pt-1">
                         {currentOsceStation.hint}
                       </p>
                     )}
@@ -4285,7 +4332,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       <button
                         type="button"
                         onClick={handleConfirmPeelTarget}
-                        className="flex-1 py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+                        className="flex-1 py-2 px-3 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold"
                       >
                         Confirm Exposed Structure
                       </button>
@@ -4320,8 +4367,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                               ? "bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 text-emerald-800 dark:text-emerald-200 font-medium"
                               : isPicked
                               ? "bg-rose-50 dark:bg-rose-950/35 border-rose-400 text-rose-800 dark:text-rose-200"
-                              : "border-transparent text-[#6B7280] dark:text-[#8E96A4]"
-                            : "border-[#E2E7F0] dark:border-[#2E323F] hover:border-[#2563EB] text-[#1D222B] dark:text-[#E5E9F0]"
+                              : "border-transparent text-[var(--text-muted)]"
+                            : "border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[var(--text-primary)]"
                         }`}
                       >
                         {opt}
@@ -4337,13 +4384,58 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           Time’s up — logged to Weak-Spots.
                         </p>
                       )}
-                      <p className="text-[11px] text-[#4A505B] dark:text-[#B8BFCC] leading-relaxed bg-[#F8FAFD] dark:bg-[#14161B] p-2.5 rounded-xl border border-[#E2E7F0] dark:border-[#2C303C]">
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed bg-[var(--bg-elevated)] p-2.5 rounded-xl border border-[var(--border-dim)]">
                         {currentOsceStation.explanation}
                       </p>
+                      {STRUCTURE_CATALOG[currentOsceStation.structureId] && (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setOsceShowCorrelates((v) => !v)}
+                              className="text-[11px] font-semibold text-[var(--color-accent)] hover:underline"
+                            >
+                              {osceShowCorrelates
+                                ? "Hide Surface & Danger Correlates"
+                                : "Show Surface & Danger Correlates"}
+                            </button>
+                            {osceMode === "spotter" && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  startOsceMode("locate", currentOsceStation.structureId)
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                Pin-Drop Test on 3D Model
+                              </button>
+                            )}
+                          </div>
+                          {osceShowCorrelates && (
+                            <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-2.5 space-y-1 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {STRUCTURE_CATALOG[currentOsceStation.structureId].graysChapter} ·{" "}
+                                {STRUCTURE_CATALOG[currentOsceStation.structureId].systemLabel}
+                              </div>
+                              <div>
+                                <strong className="text-[var(--text-primary)]">Surface: </strong>
+                                {STRUCTURE_CATALOG[currentOsceStation.structureId].surfaceAnatomy}
+                              </div>
+                              {STRUCTURE_CATALOG[currentOsceStation.structureId].dangerZone && (
+                                <div className="text-amber-700 dark:text-amber-300">
+                                  <strong>Danger Zone: </strong>
+                                  {STRUCTURE_CATALOG[currentOsceStation.structureId].dangerZone}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={handleNextOsceStation}
-                        className="w-full py-2 px-3 rounded-xl bg-[#2563EB] text-white text-xs font-semibold"
+                        className="w-full py-2 px-3 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold"
                       >
                         {osceIndex + 1 >= osceStations.length
                           ? "Finish OSCE"
@@ -4366,16 +4458,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={() => setPlateHidden(false)}
                   title="Expand structure plate"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB] transition-all"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all"
                 >
-                  <span className="w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#60A5FA]" />
+                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
                   <span className="truncate max-w-[160px] font-medium">
                     {activeDisplayTitle}
                   </span>
-                  <Maximize2 className="w-3 h-3 text-[#5A6270] dark:text-[#969EAE]" />
+                  <Maximize2 className="w-3 h-3 text-[var(--text-muted)]" />
                 </button>
               ) : (
-                <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md overflow-hidden">
+                <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md overflow-hidden">
                          
                        {/* Header + Search Bar */}
               <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2">
@@ -5254,7 +5346,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             type="button"
             onClick={handleCaptureSnapshot}
             title="Save high-resolution PNG snapshot"
-            className="p-2 rounded-2xl border bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB] shadow-sm transition-colors"
+            className="p-2 rounded-2xl border bg-[var(--bg-surface)]/95 backdrop-blur-md border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)] shadow-sm transition-colors"
           >
             <Camera className="w-4 h-4" />
           </button>
@@ -5266,10 +5358,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 setOsceMenuOpen((v) => !v);
                 setLabOpen(false);
               }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors whitespace-nowrap ${
               osceMode || osceMenuOpen
-                ? "bg-[#2563EB] text-white border-[#2563EB]"
-                : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB]"
+                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                : "bg-[var(--bg-surface)]/95 backdrop-blur-md border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
             }`}
           >
             <Target className="w-4 h-4" />
@@ -5277,26 +5369,26 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           </button>
 
           {osceMenuOpen && (
-            <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl p-2.5 space-y-1.5">
+            <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl p-2.5 space-y-1.5">
               <div className="px-2 py-1">
-                <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
                   OSCE & Surgical Practical Modes
                 </div>
-                <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                <div className="text-[10px] text-[var(--text-muted)]">
                   Misses automatically log to your Weak-Spots tracker
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => startOsceMode("locate")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] transition-colors flex items-start gap-2.5"
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
               >
-                <MousePointerClick className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                <MousePointerClick className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
-                    Click-on-Model Locate (Kenhub)
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    Pin-Drop Locate Challenge
                   </div>
-                  <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     Click the requested organ directly on the 3D body
                   </div>
                 </div>
@@ -5304,14 +5396,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               <button
                 type="button"
                 onClick={() => startOsceMode("spotter")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] transition-colors flex items-start gap-2.5"
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
               >
-                <Clock className="w-4 h-4 text-[#2563EB] dark:text-[#7BA8FA] shrink-0 mt-0.5" />
+                <Clock className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
                     Timed Pin Spotter (30s)
                   </div>
-                  <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     Identifies pinned 3D structures with labels hidden
                   </div>
                 </div>
@@ -5319,14 +5411,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               <button
                 type="button"
                 onClick={() => startOsceMode("peel")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] transition-colors flex items-start gap-2.5"
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
               >
                 <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
                     Layer Peeling Drill
                   </div>
-                  <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     Dissect skin/muscle/bone to expose deep targets
                   </div>
                 </div>
@@ -5334,14 +5426,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               <button
                 type="button"
                 onClick={() => startOsceMode("danger_zones")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] transition-colors flex items-start gap-2.5"
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
               >
                 <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
                     Surgical Danger Zones
                   </div>
-                  <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     High-yield nerve/vessel traps in procedures
                   </div>
                 </div>
@@ -5349,14 +5441,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               <button
                 type="button"
                 onClick={() => startOsceMode("relations")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C] transition-colors flex items-start gap-2.5"
+                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
               >
                 <Compass className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">
                     Relations & Ordering Drill
                   </div>
-                  <div className="text-[10px] text-[#6B7280] dark:text-[#969EAE]">
+                  <div className="text-[10px] text-[var(--text-muted)]">
                     VAN, NAVEL, V-A-P, TAN, Portal Triad, T8/T10/T12
                   </div>
                 </div>

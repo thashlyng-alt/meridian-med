@@ -30,26 +30,18 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   accentTheme: "gemini",
   visibleViews: [
     "notebook",
+    "anatomy",
     "cases",
+    "recall",
+    "study_lab",
+    "planner",
     "courses",
     "resources_vault",
-    "anatomy",
-    "planner",
-    "recall",
-    "arcade",
-    "audio_briefing",
-    "osce_sim",
     "diagnostics_lab",
+    "osce_sim",
     "ward_log",
-    "study_lab",
+    "arcade",
     "offline_backup",
-    "ecg_lab",
-    "pharmacology",
-    "radiology",
-    "calculators",
-    "amboss_qbank",
-    "differential_matrix",
-    "uworld_exam",
   ],
 
   defaultView: "notebook",
@@ -390,6 +382,54 @@ export const COURSE_META: Record<
     code: "Lang · AFR",
   },
 };
+
+export function getAllCourses(profile?: UserProfile): Array<{ id: string; title: string; shortTitle: string; subtitle: string; code: string }> {
+  const defaults = Object.entries(COURSE_META).map(([id, meta]) => ({
+    id,
+    ...meta,
+  }));
+  const customs = profile?.customCourses || [];
+  return [...defaults, ...customs];
+}
+
+export function getAllTerms(profile?: UserProfile): Array<{ id: string; short: string; label: string }> {
+  const defaults = TERM_PERIODS;
+  const customs = profile?.customTerms || [];
+  return [...defaults, ...customs];
+}
+
+export function getCourseMeta(courseId: string, profile?: UserProfile): { title: string; shortTitle: string; subtitle: string; code: string } {
+  if (COURSE_META[courseId as CourseId]) {
+    return COURSE_META[courseId as CourseId];
+  }
+  const custom = profile?.customCourses?.find((c) => c.id === courseId);
+  if (custom) {
+    return {
+      title: custom.title,
+      shortTitle: custom.shortTitle,
+      subtitle: custom.subtitle,
+      code: custom.code,
+    };
+  }
+  return {
+    title: courseId,
+    shortTitle: courseId,
+    subtitle: "Custom Degree Course",
+    code: "CUSTOM",
+  };
+}
+
+export function getTermMeta(termId: string, profile?: UserProfile): { short: string; label: string } {
+  const found = TERM_PERIODS.find((t) => t.id === termId);
+  if (found) {
+    return { short: found.short, label: found.label };
+  }
+  const custom = profile?.customTerms?.find((t) => t.id === termId);
+  if (custom) {
+    return { short: custom.short, label: custom.label };
+  }
+  return { short: termId, label: termId };
+}
 
 export const INITIAL_COURSE_UPLOADS: CourseUpload[] = [
   {
