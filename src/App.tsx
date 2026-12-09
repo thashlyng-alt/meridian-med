@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Stethoscope,
@@ -81,20 +82,22 @@ import {
   WORKSPACE_PRESETS,
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
-import { NotebookWorkspace } from "./components/NotebookWorkspace";
+import { NotebookWorkspace, type SavedStudioEntry } from "./components/NotebookWorkspace";
 import { CaseOrganizer } from "./components/CaseOrganizer";
 import { CoursesHub } from "./components/CoursesHub";
 import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
 import { StudyPlanner } from "./components/StudyPlanner";
 import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
 import { MedArcade } from "./components/MedArcade";
-import { OsceSimulatorView } from "./components/OsceSimulatorView";
+import { OsceSimulatorView, type OsceAttempt } from "./components/OsceSimulatorView";
 import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
+  DEFAULT_BEDSIDE_BOARD,
   INITIAL_WARD_ENCOUNTERS,
   INITIAL_WARD_PROCEDURES,
   INITIAL_WARD_SHIFTS,
   WardLogView,
+  type BedsidePatientCard,
   type PatientEncounter,
   type ProcedureItem,
   type SavedResearchItem,
@@ -105,8 +108,7 @@ import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
 import { ThemeModal } from "./components/ThemeModal";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
-import { AIBridge } from "./components/AIBridge";
-import { ClinicalToolkitModal } from "./components/ClinicalToolkitModal";
+import { ClinicalToolkitModal, type CustomGuidelineItem } from "./components/ClinicalToolkitModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
@@ -187,6 +189,10 @@ const STORAGE_KEYS = {
   turboPacks: "meridian_turbo_packs_v1",
   smartStudySets: "meridian_smart_study_sets_v1",
   customUWorldBanks: "meridian_custom_uworld_bank_v1",
+  osceAttempts: "meridian_osce_attempts_v1",
+  wardBedsideBoard: "meridian_ward_bedside_board_v1",
+  studioLibrary: "meridian_studio_library_v1",
+  customGuidelines: "meridian_custom_guidelines",
   disclaimerAccepted: "meridian_disclaimer_accepted_v1",
 };
 
@@ -215,6 +221,10 @@ registerSyncKeys([
   STORAGE_KEYS.turboPacks,
   STORAGE_KEYS.smartStudySets,
   STORAGE_KEYS.customUWorldBanks,
+  STORAGE_KEYS.osceAttempts,
+  STORAGE_KEYS.wardBedsideBoard,
+  STORAGE_KEYS.studioLibrary,
+  STORAGE_KEYS.customGuidelines,
 ]);
 
 
@@ -592,6 +602,11 @@ export default function App() {
   const [studyLabInitialTab, setStudyLabInitialTab] = useState<StudyLabTab | undefined>(
     undefined
   );
+  const [wardJumpTarget, setWardJumpTarget] = useState<{
+    subTab: "drugs" | "nhls" | "lexicon";
+    search: string;
+    timestamp: number;
+  } | null>(null);
   const [tailoredAtlasContext, setTailoredAtlasContext] =
     useState<TailoredLabContext | null>(null);
 
@@ -673,6 +688,18 @@ export default function App() {
   const [customUWorldBanks, setCustomUWorldBanks] = useState<CustomUWorldBank[]>(() =>
     loadFromStorage(STORAGE_KEYS.customUWorldBanks, [])
   );
+  const [osceAttempts, setOsceAttempts] = useState<OsceAttempt[]>(() =>
+    loadFromStorage(STORAGE_KEYS.osceAttempts, [])
+  );
+  const [wardBedsideBoard, setWardBedsideBoard] = useState<BedsidePatientCard[]>(() =>
+    loadFromStorage(STORAGE_KEYS.wardBedsideBoard, DEFAULT_BEDSIDE_BOARD)
+  );
+  const [studioLibrary, setStudioLibrary] = useState<SavedStudioEntry[]>(() =>
+    loadFromStorage(STORAGE_KEYS.studioLibrary, [])
+  );
+  const [customGuidelines, setCustomGuidelines] = useState<CustomGuidelineItem[]>(() =>
+    loadFromStorage(STORAGE_KEYS.customGuidelines, [])
+  );
   const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(() =>
     !loadFromStorage<boolean>(STORAGE_KEYS.disclaimerAccepted, false)
   );
@@ -684,6 +711,8 @@ export default function App() {
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [deletedSessionUndo, setDeletedSessionUndo] = useState<StudySession | null>(null);
+  const undoSessionTimerRef = useRef<number | null>(null);
 
   const handlePomodoroComplete = useCallback(() => {
     const d = new Date();
@@ -989,6 +1018,22 @@ export default function App() {
     saveToStorage(STORAGE_KEYS.tailoredExams, tailoredExams);
   }, [tailoredExams]);
 
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.osceAttempts, osceAttempts);
+  }, [osceAttempts]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.wardBedsideBoard, wardBedsideBoard);
+  }, [wardBedsideBoard]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.studioLibrary, studioLibrary.slice(0, 25));
+  }, [studioLibrary]);
+
+  useEffect(() => {
+    saveToStorage(STORAGE_KEYS.customGuidelines, customGuidelines);
+  }, [customGuidelines]);
+
   const sync = useCloudSync([
     {
       key: STORAGE_KEYS.sessions,
@@ -1127,6 +1172,26 @@ export default function App() {
       value: customUWorldBanks,
       apply: (v) => Array.isArray(v) && setCustomUWorldBanks(v),
     },
+    {
+      key: STORAGE_KEYS.osceAttempts,
+      value: osceAttempts,
+      apply: (v) => Array.isArray(v) && setOsceAttempts(v),
+    },
+    {
+      key: STORAGE_KEYS.wardBedsideBoard,
+      value: wardBedsideBoard,
+      apply: (v) => Array.isArray(v) && setWardBedsideBoard(v),
+    },
+    {
+      key: STORAGE_KEYS.studioLibrary,
+      value: studioLibrary,
+      apply: (v) => Array.isArray(v) && setStudioLibrary(v),
+    },
+    {
+      key: STORAGE_KEYS.customGuidelines,
+      value: customGuidelines,
+      apply: (v) => Array.isArray(v) && setCustomGuidelines(v),
+    },
   ]);
 
 
@@ -1193,6 +1258,14 @@ export default function App() {
 
   const handleDeleteSession = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    const target = sessions.find((s) => s.id === id) || null;
+    if (target) {
+      setDeletedSessionUndo(target);
+      if (undoSessionTimerRef.current) window.clearTimeout(undoSessionTimerRef.current);
+      undoSessionTimerRef.current = window.setTimeout(() => {
+        setDeletedSessionUndo(null);
+      }, 6000);
+    }
     setSessions((prev) => {
       const filtered = prev.filter((s) => s.id !== id);
       if (filtered.length === 0) {
@@ -1203,6 +1276,19 @@ export default function App() {
       if (id === activeSessionId) setActiveSessionId(filtered[0].id);
       return filtered;
     });
+  };
+
+  const handleUndoDeleteSession = () => {
+    if (!deletedSessionUndo) return;
+    if (undoSessionTimerRef.current) window.clearTimeout(undoSessionTimerRef.current);
+    const restored = deletedSessionUndo;
+    setDeletedSessionUndo(null);
+    setSessions((prev) => {
+      if (prev.some((s) => s.id === restored.id)) return prev;
+      return [restored, ...prev];
+    });
+    setActiveSessionId(restored.id);
+    setActiveView("notebook");
   };
 
   const handleAddSource = (src: Omit<NotebookSource, "id" | "addedAt">) => {
@@ -1848,6 +1934,10 @@ export default function App() {
       turboPacks,
       smartStudySets,
       customUWorldBanks,
+      osceAttempts,
+      wardBedsideBoard,
+      studioLibrary,
+      customGuidelines,
       sessions: sessions.slice(0, 15),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -1902,6 +1992,10 @@ export default function App() {
     if (Array.isArray(parsed.turboPacks)) setTurboPacks(parsed.turboPacks);
     if (Array.isArray(parsed.smartStudySets)) setSmartStudySets(parsed.smartStudySets);
     if (Array.isArray(parsed.customUWorldBanks)) setCustomUWorldBanks(parsed.customUWorldBanks);
+    if (Array.isArray(parsed.osceAttempts)) setOsceAttempts(parsed.osceAttempts);
+    if (Array.isArray(parsed.wardBedsideBoard)) setWardBedsideBoard(parsed.wardBedsideBoard);
+    if (Array.isArray(parsed.studioLibrary)) setStudioLibrary(parsed.studioLibrary);
+    if (Array.isArray(parsed.customGuidelines)) setCustomGuidelines(parsed.customGuidelines);
     if (Array.isArray(parsed.sessions) && parsed.sessions.length > 0) {
       setSessions(parsed.sessions);
       setActiveSessionId(parsed.sessions[0].id);
@@ -2225,14 +2319,14 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bottom Footer Actions */}
+      {/* Bottom Footer Actions (calm, non-redundant) */}
       <div className="shrink-0 pt-3 mt-3 border-t border-[var(--border-dim)] space-y-1">
         <button
           onClick={() => {
             setBriefingOpen(true);
             setMobileMenuOpen(false);
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-2.5">
             <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
@@ -2245,49 +2339,11 @@ export default function App() {
             setToolkitOpen(true);
             setMobileMenuOpen(false);
           }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
-        >
-          <span>Clinical Toolkit &amp; OSCE</span>
-        </button>
-
-        <div className="px-1">
-          <AIBridge
-            sources={sources}
-            cases={cases}
-            decks={decks}
-            tasks={tasks}
-            exams={exams}
-            studentName={profile.preferredName || "the student"}
-            onAddSource={(s) => setSources((prev) => [s, ...prev])}
-            onAddDeck={(d) => setDecks((prev) => [d, ...prev])}
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setShowThemeModal(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
         >
           <span className="flex items-center gap-2.5">
-            <Palette className="w-4 h-4 text-[var(--color-accent)]" />
-            Cozy Themes &amp; Colors
-          </span>
-        </button>
-
-        <button
-          onClick={toggleDarkLight}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
-        >
-          <span className="flex items-center gap-2.5">
-            {darkMode ? (
-              <Sun className="w-4 h-4" />
-            ) : (
-              <Moon className="w-4 h-4" />
-            )}
-            {darkMode ? "Light Appearance" : "Night Appearance"}
+            <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
+            Clinical Toolkit &amp; OSCE
           </span>
         </button>
 
@@ -2455,7 +2511,7 @@ export default function App() {
               systemFocus={systemFocus}
               isStreaming={isStreaming}
               darkMode={darkMode}
-              notebookLayout={profile.notebookLayout || "three_pane"}
+              notebookLayout={profile.notebookLayout || "sources_chat"}
               onNotebookLayoutChange={(layout: NotebookLayoutMode) =>
                 setProfile((p) => ({ ...p, notebookLayout: layout }))
               }
@@ -2476,6 +2532,8 @@ export default function App() {
               }}
               onLogWeakSpot={handleLogWeakSpot}
               onTriggerAiAction={handleTriggerAiAction}
+              studioLibrary={studioLibrary}
+              onSaveStudioLibrary={setStudioLibrary}
             />
           )}
 
@@ -2622,6 +2680,8 @@ export default function App() {
           {activeView === "osce_sim" && (
             <OsceSimulatorView
               profile={profile}
+              attempts={osceAttempts}
+              onSaveAttempts={setOsceAttempts}
             />
           )}
 
@@ -2645,6 +2705,26 @@ export default function App() {
               onAddSourceToNotebook={handleAddSource}
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
+              }
+              bedsideBoard={wardBedsideBoard}
+              onSaveBedsideBoard={setWardBedsideBoard}
+              jumpToFormulary={wardJumpTarget}
+              onAddTaskToPlanner={(t) =>
+                setTasks((prev) => [
+                  {
+                    id: `task-${Date.now()}`,
+                    title: t.title,
+                    category: t.category,
+                    dayLabel:
+                      t.dueDate === new Date().toISOString().split("T")[0]
+                        ? "Today"
+                        : t.dueDate || "Today",
+                    suggestedTime: "18:00",
+                    durationMinutes: t.estimatedMinutes || 25,
+                    completed: false,
+                  },
+                  ...prev,
+                ])
               }
             />
           )}
@@ -2734,6 +2814,7 @@ export default function App() {
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
+              osceAttempts={osceAttempts}
             />
           )}
 
@@ -2846,6 +2927,8 @@ export default function App() {
         onClose={() => setToolkitOpen(false)}
         decks={decks}
         profile={profile}
+        customGuidelines={customGuidelines}
+        onSaveCustomGuidelines={setCustomGuidelines}
       />
 
       <CommandPaletteModal
@@ -2874,6 +2957,10 @@ export default function App() {
         onOpenBriefing={() => setBriefingOpen(true)}
         onOpenProfile={() => setShowProfileModal(true)}
         onChangeTrack={(t) => setTrack(t)}
+        onOpenWardLexicon={(term) => {
+          setWardJumpTarget({ subTab: "lexicon", search: term, timestamp: Date.now() });
+          setActiveView("ward_log");
+        }}
       />
 
       <ReadinessBriefingModal
@@ -2890,6 +2977,30 @@ export default function App() {
           setActiveView(view);
         }}
       />
+
+      {deletedSessionUndo && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xl text-xs text-[var(--text-primary)] print:hidden">
+          <span className="truncate max-w-[200px]">
+            Removed &ldquo;{deletedSessionUndo.title}&rdquo;
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoDeleteSession}
+            className="inline-flex items-center gap-1 font-semibold text-[var(--color-accent)] hover:underline cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={() => setDeletedSessionUndo(null)}
+            aria-label="Dismiss"
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="print:hidden">
         <OfflineIndicator />

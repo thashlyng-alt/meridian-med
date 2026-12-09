@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   ArrowRight,
   CalendarClock,
@@ -9,6 +9,7 @@ import {
   Target,
   X,
 } from "lucide-react";
+import { useFocusTimer } from "../FocusTimerContext";
 import type {
   ExamMilestone,
   FlashcardDeck,
@@ -49,6 +50,24 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
   studyStats,
   onJumpToView,
 }) => {
+  const {
+    timerMode,
+    secondsRemaining,
+    isTimerRunning,
+    switchTimerMode,
+    setIsTimerRunning,
+    formatTimer,
+  } = useFocusTimer();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   const metrics = useMemo(() => {
     const now = Date.now();
     let totalCards = 0;
@@ -182,6 +201,67 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
             </div>
           </div>
 
+          {/* Today's Gentle 3-Step Plan */}
+          <div className="rounded-2xl border border-[var(--color-accent)]/25 bg-[var(--color-accent-soft)]/50 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-[var(--color-accent)]">
+                Today&apos;s Gentle 3-Step Plan
+              </h3>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Low-stress pace · ~35 min total
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onJumpToView("recall");
+                }}
+                className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[var(--color-accent)]">1. Warm-Up Recall</div>
+                <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium">
+                  {metrics.dueCards > 0
+                    ? `Gentle 10-card sprint (${metrics.dueCards} due)`
+                    : "Quick 5-card confidence check"}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onJumpToView("study_lab", metrics.activeWeak.length > 0 ? "quiz" : "exam_sim");
+                }}
+                className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[var(--color-accent)]">2. Target One Gap</div>
+                <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium truncate">
+                  {metrics.activeWeak[0]?.topic
+                    ? `Review: ${metrics.activeWeak[0].topic}`
+                    : metrics.nearestExam
+                    ? `Prep for ${metrics.nearestExam.name}`
+                    : "3–5 short practice MCQs"}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onJumpToView("arcade");
+                }}
+                className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[var(--color-accent)]">3. Reset &amp; Unwind</div>
+                <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium">
+                  5-min MedArcade breather after study
+                </p>
+              </button>
+            </div>
+          </div>
+
           {/* Suggested High-Yield Actions */}
           <div className="space-y-2">
             <h3 className="text-xs font-semibold text-[var(--text-muted)]">
@@ -253,18 +333,27 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (timerMode !== "focus" || secondsRemaining === 0) {
+                    switchTimerMode("focus");
+                  }
+                  setIsTimerRunning(true);
                   onClose();
-                  onJumpToView("study_lab", "focus_stats");
                 }}
                 className="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                     <CalendarClock className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                    <span>Start 25m Focus Timer</span>
+                    <span>
+                      {isTimerRunning && timerMode === "focus"
+                        ? `Focus Running · ${formatTimer(secondsRemaining)}`
+                        : "Start 25m Focus Timer"}
+                    </span>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                    Runs live in the top bar while you study anywhere
+                    {isTimerRunning && timerMode === "focus"
+                      ? "Timer is active in the top bar while you study"
+                      : "Starts a 25m Pomodoro right in your top bar"}
                   </p>
                 </div>
                 <ArrowRight className="w-4 h-4 text-[var(--color-accent)] shrink-0" />

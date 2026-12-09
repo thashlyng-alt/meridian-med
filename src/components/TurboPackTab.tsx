@@ -245,13 +245,13 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Generator Card */}
-      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
           <div className="flex items-center gap-2">
-            <Zap className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+            <Zap className="w-4 h-4 text-[var(--color-accent)]" />
             <h2 className="text-sm font-bold">One-Click Turbo Study Pack (Notes to Everything)</h2>
           </div>
-          <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+          <span className="text-xs text-[var(--text-muted)]">
             Cheat Sheet · Cloze Blanks · SBA Quiz · Flashcards · Audio Podcast
           </span>
         </div>
@@ -262,7 +262,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
               key={starter}
               type="button"
               onClick={() => setTopic(starter)}
-              className="px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:border-[#0B57D0] dark:hover:border-[#A8C7FA] text-[11px] font-medium text-[#444746] dark:text-[#C4C7C5] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {starter}
             </button>
@@ -272,7 +272,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+              <label className="block text-xs font-semibold mb-1 text-[var(--text-muted)]">
                 Lecture Title or High-Yield Topic
               </label>
               <input
@@ -280,12 +280,12 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="e.g. Thyroid Storm & Myxedema Coma, Pre-eclampsia..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1 text-[#5F6368] dark:text-[#9AA0A6]">
+              <label className="block text-xs font-semibold mb-1 text-[var(--text-muted)]">
                 Paste Lecture Notes, Transcript, or Textbook Excerpt
               </label>
               <textarea
@@ -293,14 +293,14 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Paste any notes or transcript here to synthesize a full study pack..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
               />
             </div>
           </div>
 
           <div className="flex flex-col justify-between space-y-3">
             <div className="space-y-1">
-              <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+              <span className="text-xs font-semibold text-[var(--text-muted)]">
                 Or Drop Slides / PDF / Word Doc
               </span>
               <FileDropzone
@@ -321,14 +321,14 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-1">
-              <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+              <span className="text-[11px] text-[var(--text-muted)]">
                 Saves offline & syncs across devices
               </span>
               <button
                 type="button"
                 onClick={handleGenerate}
                 disabled={isGenerating || (!topic.trim() && !notes.trim())}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isGenerating ? (
                   <>
@@ -362,13 +362,13 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
       {/* Saved Turbo Packs Library */}
       {packs.length > 0 && (
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-4 shadow-sm space-y-3">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <History className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <History className="w-4 h-4 text-[var(--color-accent)]" />
               <h3 className="text-sm font-bold">Saved Turbo Packs ({packs.length})</h3>
             </div>
-            <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            <span className="text-xs text-[var(--text-muted)]">
               Works offline · Synced
             </span>
           </div>
@@ -381,8 +381,8 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                   key={pack.id}
                   className={`p-3 rounded-xl border flex items-start justify-between gap-2 transition-colors ${
                     isCurrent
-                      ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE]/50 dark:bg-[#004A77]/20"
-                      : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B]"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                      : "border-[var(--border-dim)] bg-[var(--bg-elevated)]"
                   }`}
                 >
                   <button
@@ -396,7 +396,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                     className="text-left flex-1 min-w-0 space-y-1 cursor-pointer"
                   >
                     <div className="text-xs font-bold truncate">{pack.title}</div>
-                    <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums truncate">
+                    <div className="text-[11px] text-[var(--text-muted)] tabular-nums truncate">
                       {pack.cheatSheet.length} sections · {pack.clozeCards.length} blanks · {pack.questions.length} Qs
                     </div>
                   </button>
@@ -407,7 +407,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                       onDeletePack(pack.id);
                     }}
                     title="Delete Turbo Pack"
-                    className="p-1 rounded-lg text-[#5F6368] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 cursor-pointer"
+                    className="p-1 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -422,14 +422,14 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
       {activePack && (
         <div className="space-y-5">
           {/* Header & One-Click Transfers */}
-          <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1">
-                <div className="text-xs text-[#0B57D0] dark:text-[#A8C7FA] font-semibold">
+                <div className="text-xs text-[var(--color-accent)] font-semibold">
                   {activePack.topic} · {new Date(activePack.createdAt).toLocaleDateString()}
                 </div>
                 <h2 className="text-lg font-bold tracking-tight">{activePack.title}</h2>
-                <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed max-w-3xl">
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-3xl">
                   {activePack.executiveSummary}
                 </p>
               </div>
@@ -439,7 +439,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handleLaunchSmartStudy(activePack)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5" />
                     Launch Smart Study
@@ -449,9 +449,9 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePushQuiz(activePack)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <HelpCircle className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                    <HelpCircle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                     Save to Quiz Lab
                   </button>
                 )}
@@ -459,7 +459,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePushFlashcards(activePack)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                     Push to Recall ({activePack.flashcards.length})
@@ -471,27 +471,27 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 1. High-Yield Cheat Sheet */}
           {activePack.cheatSheet.length > 0 && (
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <FileText className="w-4 h-4 text-[var(--color-accent)]" />
                 <h3 className="text-sm font-bold">High-Yield Cheat Sheet</h3>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {activePack.cheatSheet.map((sec, idx) => (
                   <div
                     key={idx}
-                    className="p-4 rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2.5"
+                    className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5"
                   >
-                    <h4 className="text-xs font-bold text-[#0B57D0] dark:text-[#A8C7FA]">
+                    <h4 className="text-xs font-bold text-[var(--color-accent)]">
                       {sec.heading}
                     </h4>
-                    <ul className="space-y-1.5 text-xs text-[#20252D] dark:text-[#E2E5EC] leading-relaxed list-disc pl-4">
+                    <ul className="space-y-1.5 text-xs text-[var(--text-primary)] leading-relaxed list-disc pl-4">
                       {sec.bullets.map((b, bi) => (
                         <li key={bi}>{b}</li>
                       ))}
                     </ul>
                     {sec.keyNumbers.length > 0 && (
-                      <div className="pt-2 border-t border-[#E2E7F0] dark:border-[#2C303C] text-[11px] font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                      <div className="pt-2 border-t border-[var(--border-dim)] text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                         Key cutoffs: {sec.keyNumbers.join(" · ")}
                       </div>
                     )}
@@ -503,7 +503,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 2. Interactive Cloze / Memorize Cards */}
           {activePack.clozeCards.length > 0 && (
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -519,7 +519,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                     });
                     setRevealedCloze(next);
                   }}
-                  className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Toggle All Answers
                 </button>
@@ -535,7 +535,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                       onClick={() =>
                         setRevealedCloze((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
                       }
-                      className="text-left p-3.5 rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] hover:border-[#0B57D0] dark:hover:border-[#A8C7FA] transition-colors space-y-2 cursor-pointer"
+                      className="text-left p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] transition-colors space-y-2 cursor-pointer"
                     >
                       <div className="text-xs leading-relaxed">
                         {parts.length > 1 ? (
@@ -545,7 +545,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                               className={`inline-block px-2 py-0.5 mx-0.5 rounded font-semibold ${
                                 isShown
                                   ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300"
-                                  : "bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF]"
+                                  : "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                               }`}
                             >
                               {isShown ? card.answer : "Reveal blank"}
@@ -555,13 +555,13 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                         ) : (
                           <>
                             <span>{card.promptWithBlank}</span>
-                            <span className="ml-2 font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                            <span className="ml-2 font-semibold text-[var(--color-accent)]">
                               {isShown ? `— ${card.answer}` : "(Tap to reveal)"}
                             </span>
                           </>
                         )}
                       </div>
-                      <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1.5">
+                      <div className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
                         <Eye className="w-3 h-3 shrink-0" />
                         <span>{isShown ? card.clinicalPearl : `Hint: ${card.hint}`}</span>
                       </div>
@@ -574,14 +574,14 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 3. Podcast Audio Overview Player + Script */}
           {activePack.podcastScript.length > 0 && (
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Headphones className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <Headphones className="w-4 h-4 text-[var(--color-accent)]" />
                   <h3 className="text-sm font-bold">2-Host Audio Study Podcast</h3>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 bg-[#F0F4F9] dark:bg-[#282A2C] p-1 rounded-lg text-[11px]">
+                  <div className="flex items-center gap-1 bg-[var(--bg-elevated)] p-1 rounded-lg text-[11px]">
                     {([1, 1.25, 1.5] as const).map((r) => (
                       <button
                         key={r}
@@ -589,8 +589,8 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                         onClick={() => setSpeechRate(r)}
                         className={`px-2 py-0.5 rounded font-mono tabular-nums cursor-pointer ${
                           speechRate === r
-                            ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] font-bold"
-                            : "text-[#5F6368] dark:text-[#9AA0A6]"
+                            ? "bg-[var(--bg-surface)] text-[var(--color-accent)] font-bold"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         {r}x
@@ -610,7 +610,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                     <button
                       type="button"
                       onClick={playPodcast}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Play className="w-3.5 h-3.5" />
                       Listen Offline
@@ -627,11 +627,11 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                       key={idx}
                       className={`p-3 rounded-xl border text-xs leading-relaxed transition-colors ${
                         speaking
-                          ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE]/60 dark:bg-[#004A77]/25"
-                          : "border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B]"
+                          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                          : "border-[var(--border-dim)] bg-[var(--bg-elevated)]"
                       }`}
                     >
-                      <span className="font-bold text-[#0B57D0] dark:text-[#A8C7FA] mr-2">
+                      <span className="font-bold text-[var(--color-accent)] mr-2">
                         {turn.speaker}:
                       </span>
                       <span>{turn.line}</span>
@@ -644,16 +644,16 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 4. Quick Check Questions Preview */}
           {activePack.questions.length > 0 && (
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <HelpCircle className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <HelpCircle className="w-4 h-4 text-[var(--color-accent)]" />
                   <h3 className="text-sm font-bold">Quick SBA Check ({activePack.questions.length} Qs)</h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => handlePushQuiz(activePack)}
-                  className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  className="text-xs font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Open Full Player in Quiz Lab
                 </button>
@@ -665,7 +665,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                   return (
                     <div
                       key={q.id}
-                      className="p-4 rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2.5"
+                      className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5"
                     >
                       <div className="text-xs font-semibold leading-relaxed">
                         {qi + 1}. {q.stem}
@@ -675,7 +675,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                           const isCorrect = oi === q.correctIndex;
                           const isChosen = chosen === oi;
                           let cls =
-                            "border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] hover:border-[#0B57D0]";
+                            "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]";
                           if (answered) {
                             if (isCorrect) {
                               cls =
@@ -699,8 +699,8 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                         })}
                       </div>
                       {answered && (
-                        <div className="text-[11px] text-[#444746] dark:text-[#C4C7C5] pt-1 leading-relaxed">
-                          <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">Explanation: </span>
+                        <div className="text-[11px] text-[var(--text-muted)] pt-1 leading-relaxed">
+                          <span className="font-semibold text-[var(--color-accent)]">Explanation: </span>
                           {q.explanation}
                         </div>
                       )}

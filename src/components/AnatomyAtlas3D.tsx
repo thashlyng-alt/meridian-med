@@ -68,7 +68,6 @@ import { resolveMuscleDetails } from "../data/muscleOiaiDb";
 import {
   buildFemaleReproductiveSupplement,
   buildFullHumanAnatomy,
-  buildSyntheticIntegumentaryGroup,
   SKIN_TONE_PRESETS,
 } from "../utils/anatomyBuilder";
 import {
@@ -152,7 +151,7 @@ interface OsceStation {
   hint?: string;
 }
 
-const ALL_SYSTEM_IDS: ConcreteSystemId[] = [
+const ATLAS_SYSTEM_IDS: ConcreteSystemId[] = [
   "skeletal",
   "muscular",
   "cardiovascular",
@@ -161,6 +160,10 @@ const ALL_SYSTEM_IDS: ConcreteSystemId[] = [
   "digestive",
   "renal",
   "lymphatic",
+];
+
+const ALL_SYSTEM_IDS: ConcreteSystemId[] = [
+  ...ATLAS_SYSTEM_IDS,
   "integumentary",
 ];
 
@@ -460,11 +463,11 @@ const PEEL_TARGETS: Array<{
 }> = [
   {
     structureId: "heart",
-    hint: "Peel/hide Skin Shell, Pectorals & Core, or Skeletal ribs (or toggle off Skin/Muscular) to click the Heart.",
+    hint: "Peel/hide Pectorals & Core or Skeletal ribs (or toggle off Muscular) to click the Heart.",
   },
   {
     structureId: "portal_triad",
-    hint: "Turn off Skin Shell & Muscular wall, then hide Liver/Stomach if needed to expose the Portal Triad.",
+    hint: "Turn off Muscular wall and hide Liver/Stomach if needed to expose the Portal Triad.",
   },
   {
     structureId: "kidneys",
@@ -564,8 +567,7 @@ function resolveDynamicOiai(
 
 function makeInitialVisibleSystems(
   initial: BodySystemId,
-  includeMuscularOnAll = false,
-  includeIntegumentOnAll = false
+  includeMuscularOnAll = false
 ): Record<ConcreteSystemId, boolean> {
   if (initial === "all") {
     return {
@@ -577,7 +579,7 @@ function makeInitialVisibleSystems(
       digestive: true,
       renal: true,
       lymphatic: true,
-      integumentary: includeIntegumentOnAll,
+      integumentary: false,
     };
   }
   return {
@@ -589,7 +591,7 @@ function makeInitialVisibleSystems(
     digestive: initial === "digestive",
     renal: initial === "renal",
     lymphatic: initial === "lymphatic",
-    integumentary: initial === "integumentary",
+    integumentary: false,
   };
 }
 
@@ -832,13 +834,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [activeOpacitySys, setActiveOpacitySys] = useState<ConcreteSystemId | null>(null);
 
   const [biologicalSex, setBiologicalSex] = useState<BiologicalSex>("male");
-  const [skinToneId, setSkinToneId] = useState<string>("light");
+  const [skinToneId] = useState<string>("light");
   const [speakingStructure, setSpeakingStructure] = useState<boolean>(false);
   const [filterMode, setFilterMode] = useState<FilterTaxonomyMode>("systems");
   const [activeRegion, setActiveRegion] = useState<GraysRegionId>("all");
   const [explodeAmount, setExplodeAmount] = useState<number>(0);
   const [xrayFrame, setXrayFrame] = useState<boolean>(true);
-  const showSkinShell = Boolean(visibleSystems.integumentary);
   const [showAttachments, setShowAttachments] = useState<boolean>(false);
   const [clipMode, setClipMode] = useState<ClipPlaneMode>("off");
   const [clipSlicePercent, setClipSlicePercent] = useState<number>(0);
@@ -878,7 +879,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [popOutSelected, setPopOutSelected] = useState<boolean>(false);
   const [autoSpotlight, setAutoSpotlight] = useState<boolean>(false);
   const [peelMode, setPeelMode] = useState<boolean>(false);
-  const [peelLayer, setPeelLayer] = useState<0 | 1 | 2 | 3 | 4>(0);
+  const [peelLayer, setPeelLayer] = useState<0 | 1 | 2 | 3>(0);
   const [hoveredInfo, setHoveredInfo] = useState<HoveredStructureState | null>(
     null
   );
@@ -1014,7 +1015,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   );
 
   const activeSystemCount = useMemo(
-    () => ALL_SYSTEM_IDS.filter((id) => visibleSystems[id]).length,
+    () => ATLAS_SYSTEM_IDS.filter((id) => visibleSystems[id]).length,
     [visibleSystems]
   );
 
@@ -1434,7 +1435,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       if (!struct) return;
 
       if (modeName === "peel") {
-        setVisibleSystems(makeInitialVisibleSystems("all", true, true));
+        setVisibleSystems(makeInitialVisibleSystems("all", true));
         setXrayFrame(false);
         setHiddenKeys([]);
         setIsolatedKey(null);
@@ -1457,7 +1458,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           ...prev,
           skeletal: true,
           [struct.system]: true,
-          integumentary: struct.system === "integumentary",
+          integumentary: false,
           muscular: struct.system === "muscular",
         }));
         const rMeta = GRAYS_REGIONS.find((r) => r.id === struct.graysRegion);
@@ -1734,16 +1735,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
   const toggleSystemLayer = (id: ConcreteSystemId) => {
     setFilterMode("systems");
-    setVisibleSystems((prev) => {
-      const nextVal = !prev[id];
-      if (id === "integumentary" && nextVal) {
-        setSystemOpacities((op) => ({
-          ...op,
-          integumentary: (op.integumentary ?? 100) < 50 ? 100 : op.integumentary,
-        }));
-      }
-      return { ...prev, [id]: nextVal };
-    });
+    setVisibleSystems((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const isolateSystem = (id: ConcreteSystemId) => {
@@ -1758,20 +1750,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     if (id !== "skeletal") {
       setShowAttachments(false);
     }
-    if (id === "integumentary") {
-      setSystemOpacities((prev) => ({
-        ...prev,
-        integumentary: (prev.integumentary ?? 100) < 90 ? 100 : prev.integumentary,
-      }));
-    }
     setVisibleSystems(makeInitialVisibleSystems(id));
     const preferredId =
       id === "renal"
         ? biologicalSex === "female"
           ? "female_reproductive"
           : "kidneys"
-        : id === "integumentary"
-        ? "integument_layers"
         : null;
     const first =
       (preferredId && STRUCTURE_CATALOG[preferredId]) ||
@@ -1835,48 +1819,26 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     });
   };
 
-  const handleSelectSkinTone = (toneId: string) => {
-    setSkinToneId(toneId);
-    if (!visibleSystems.integumentary) {
-      setVisibleSystems((prev) => ({ ...prev, integumentary: true }));
-      setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
-    } else if ((systemOpacities.integumentary ?? 100) < 15) {
-      setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
-    }
-  };
-
   const setSystemOpacity = (id: ConcreteSystemId, value: number) => {
     setSystemOpacities((prev) => ({ ...prev, [id]: value }));
   };
 
-  const setSkinPresentation = (mode: "off" | "peel" | "full") => {
-    if (mode === "off") {
-      setVisibleSystems((prev) => ({ ...prev, integumentary: false }));
-      return;
-    }
-    setVisibleSystems((prev) => ({ ...prev, integumentary: true }));
-    setSystemOpacities((prev) => ({
-      ...prev,
-      integumentary: mode === "peel" ? 38 : 100,
-    }));
-  };
-
   const applyLayerBundle = (
     bundle:
-      | "all_9"
+      | "all_8"
       | "viscera"
       | "neurovascular"
-      | "lymph_skin"
+      | "lymph"
       | "skeleton"
       | "muscular"
   ) => {
     setFilterMode("systems");
     setActiveRegion("all");
     setIsolatedKey(null);
-    if (bundle === "all_9") {
-      setVisibleSystems(makeInitialVisibleSystems("all", true, true));
+    if (bundle === "all_8") {
+      setVisibleSystems(makeInitialVisibleSystems("all", true));
     } else if (bundle === "viscera") {
-      setVisibleSystems(makeInitialVisibleSystems("all", false, false));
+      setVisibleSystems(makeInitialVisibleSystems("all", false));
     } else if (bundle === "neurovascular") {
       setVisibleSystems({
         skeletal: true,
@@ -1889,7 +1851,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         lymphatic: true,
         integumentary: false,
       });
-    } else if (bundle === "lymph_skin") {
+    } else if (bundle === "lymph") {
       setVisibleSystems({
         skeletal: true,
         muscular: false,
@@ -1899,7 +1861,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         digestive: false,
         renal: false,
         lymphatic: true,
-        integumentary: true,
+        integumentary: false,
       });
     } else if (bundle === "skeleton") {
       isolateSystem("skeletal");
@@ -1996,34 +1958,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setHiddenKeys((prev) => prev.slice(0, -1));
   };
 
-  const applyPeelLayer = (layer: 0 | 1 | 2 | 3 | 4) => {
+  const applyPeelLayer = (layer: 0 | 1 | 2 | 3) => {
     setPeelLayer(layer);
     setIsolatedKey(null);
     setFilterMode("systems");
     if (layer === 0) {
-      setVisibleSystems(makeInitialVisibleSystems("all", true, true));
+      // Full superficial musculature + deep structures intact
+      setVisibleSystems(makeInitialVisibleSystems("all", true));
       setSystemOpacities(makeInitialOpacities());
       setXrayFrame(true);
       return;
     }
     if (layer === 1) {
-      // Skin peeled off — full superficial musculature + organs visible
-      setVisibleSystems({
-        skeletal: true,
-        muscular: true,
-        cardiovascular: true,
-        respiratory: true,
-        nervous: true,
-        digestive: true,
-        renal: true,
-        lymphatic: true,
-        integumentary: false,
-      });
-      setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 100 }));
-      setXrayFrame(true);
-      return;
-    }
-    if (layer === 2) {
       // Superficial muscular window — muscles translucent (22%) exposing neurovasculature & viscera
       setVisibleSystems({
         skeletal: true,
@@ -2040,8 +1986,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       setXrayFrame(true);
       return;
     }
-    if (layer === 3) {
-      // Wall & muscles peeled, thoracic/abdominal skeleton ghosted (24%) exposing deep viscera
+    if (layer === 2) {
+      // Muscles peeled, skeleton ghosted (24%) exposing deep thoracic/abdominal viscera
       setVisibleSystems({
         skeletal: true,
         muscular: false,
@@ -2057,7 +2003,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       setXrayFrame(true);
       return;
     }
-    // Layer 4: Deep neurovascular + bone core
+    // Layer 3: Deep neurovascular + bone core
     setVisibleSystems({
       skeletal: true,
       muscular: false,
@@ -2854,33 +2800,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       currentHeartPulseMeshes = loaded.heartPulseMeshes;
       currentDisposables = loaded.disposables;
       rigTransformRef.current = loaded.rigTransform;
-
-      const hasSkinEnvelope = currentSystemGroups.integumentary.children.some(
-        (c) => Boolean(c.userData?.isSkinSurface)
-      );
-      if (!hasSkinEnvelope) {
-        const refBox =
-          loaded.landmarks?.bodyBox && !loaded.landmarks.bodyBox.isEmpty()
-            ? loaded.landmarks.bodyBox.clone()
-            : new THREE.Box3();
-        if (refBox.isEmpty()) {
-          refBox.expandByObject(currentSystemGroups.skeletal);
-          refBox.expandByObject(currentSystemGroups.muscular);
-        }
-        const activeToneHex =
-          SKIN_TONE_PRESETS.find((t) => t.id === skinToneIdRef.current)?.hex ||
-          SKIN_TONE_PRESETS[1].hex;
-        const synthSkin = buildSyntheticIntegumentaryGroup(
-          refBox,
-          loaded.landmarks,
-          { toneHex: activeToneHex, includeMammaryGlands: true }
-        );
-        [...synthSkin.group.children].forEach((c) =>
-          currentSystemGroups.integumentary.add(c)
-        );
-        currentClickables.push(...synthSkin.meshes);
-        currentDisposables.push(...synthSkin.disposables);
-      }
+      // Synthetic skin envelope intentionally disabled — only authentic Z-Anatomy GLB layers render.
 
       const activeToneHex =
         SKIN_TONE_PRESETS.find((t) => t.id === skinToneIdRef.current)?.hex ||
@@ -3980,7 +3900,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const hideNormalPlate = osceMode !== null && osceMode !== "peel";
 
   return (
-    <div className="relative flex-1 w-full h-full min-h-[540px] overflow-hidden bg-[#E9EEF6] dark:bg-[#0F1218]">
+    <div className="relative flex-1 w-full h-full min-h-[540px] overflow-hidden bg-[var(--bg-canvas)]">
       <div
         ref={mountRef}
         className="w-full h-full cursor-grab active:cursor-grabbing"
@@ -4070,10 +3990,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               style={{ display: "none", left: 0, top: 0 }}
               className={`pointer-events-auto absolute inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-semibold border shadow-sm transition-colors whitespace-nowrap ${
                 isSel
-                  ? "bg-[#2563EB] text-white border-[#2563EB] dark:bg-[#60A5FA] dark:text-[#0F131A] dark:border-[#60A5FA] z-20"
+                  ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)] z-20"
                   : isLo
                   ? "bg-sky-600 text-white border-sky-500 z-10"
-                  : "bg-white/95 dark:bg-[#191B20]/95 text-[#1F242D] dark:text-[#E3E7EE] border-[#D5DCE6] dark:border-[#323642] hover:border-[#2563EB]"
+                  : "bg-[var(--bg-surface)]/95 text-[var(--text-primary)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
               }`}
             >
               <MapPin className="w-3 h-3 shrink-0" />
@@ -4084,14 +4004,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       </div>
 
       {contextLost && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#F4F7FC] dark:bg-[#111419] text-sm text-[#4A505B] dark:text-[#B8BFCC]">
+        <div className="absolute inset-0 flex items-center justify-center bg-[var(--bg-canvas)]/90 text-sm text-[var(--text-muted)]">
           Restoring 3D anatomical model...
         </div>
       )}
 
       {/* Active Muscle Origin/Insertion Color Key */}
       {showAttachments && (
-        <div className="pointer-events-none absolute bottom-20 right-3.5 z-10 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md flex items-center gap-3 text-[11px] font-medium text-[#1D222B] dark:text-[#E5E9F0]">
+        <div className="pointer-events-none absolute bottom-20 right-3.5 z-10 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-md flex items-center gap-3 text-[11px] font-medium text-[var(--text-primary)]">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#d62839]" />
             Origin
@@ -4470,14 +4390,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md overflow-hidden">
                          
                        {/* Header + Search Bar */}
-              <div className="px-3.5 py-2.5 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between gap-2">
+              <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="block truncate text-[11px] font-medium text-[#2563EB] dark:text-[#7BA8FA]">
+                  <span className="block truncate text-[11px] font-medium text-[var(--color-accent)]">
                     {activeMuscleDetail
                       ? `${activeMuscleDetail.graysChapter} · ${selectedStructure?.systemLabel || "Muscular System"}`
                       : selectedStructure
                       ? `${selectedStructure.graysChapter} · ${selectedStructure.systemLabel}`
-                      : "Full Human 9-System Atlas"}
+                      : "Full Human 8-System Atlas"}
                   </span>
                 </div>
 
@@ -4488,8 +4408,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     title="Search anatomical structures"
                     className={`lg:hidden p-1.5 rounded-lg text-xs transition-colors ${
                       searchOpen
-                        ? "bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA]"
-                        : "bg-[#F3F6FA] dark:bg-[#22252C] text-[#4A505B] dark:text-[#B8BFCC]"
+                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Search className="w-3.5 h-3.5" />
@@ -4501,8 +4421,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     title="Toggle Z-Anatomy Structure Tree Directory"
                     className={`p-1.5 rounded-lg text-xs transition-colors ${
                       treeOpen
-                        ? "bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA]"
-                        : "bg-[#F3F6FA] dark:bg-[#22252C] text-[#4A505B] dark:text-[#B8BFCC]"
+                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
@@ -4513,7 +4433,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       type="button"
                       onClick={onToggleDarkMode}
                       title={darkMode ? "Light Studio" : "Dark Studio"}
-                      className="p-1.5 rounded-lg bg-[#F3F6FA] dark:bg-[#22252C] text-[#4A505B] dark:text-[#B8BFCC]"
+                      className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     >
                       {darkMode ? (
                         <Sun className="w-3.5 h-3.5" />
@@ -4527,7 +4447,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     type="button"
                     onClick={() => setPlateCollapsed((v) => !v)}
                     title={plateCollapsed ? "Expand readout" : "Minimize readout"}
-                    className="p-1.5 rounded-lg bg-[#F3F6FA] dark:bg-[#22252C] text-[#4A505B] dark:text-[#B8BFCC]"
+                    className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     {plateCollapsed ? (
                       <ChevronDown className="w-3.5 h-3.5" />
@@ -4540,7 +4460,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     type="button"
                     onClick={() => setPlateHidden(true)}
                     title="Collapse structure plate completely"
-                    className="p-1.5 rounded-lg bg-[#F3F6FA] dark:bg-[#22252C] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB]"
+                    className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                   >
                     <Minimize2 className="w-3.5 h-3.5" />
                   </button>
@@ -4548,19 +4468,19 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               </div>
               {/* Search Catalog Panel (Mobile / Tablet) */}
               {searchOpen && (
-                <div className="lg:hidden p-2.5 border-b border-[#EDF1F7] dark:border-[#252831] bg-[#FAFBFD] dark:bg-[#14161B] space-y-2">
+                <div className="lg:hidden p-2.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search any bone, muscle, vessel, nerve, organ..."
                     autoFocus
-                    className="w-full px-3 py-1.5 rounded-xl border border-[#D8DFEB] dark:border-[#2F333E] bg-white dark:bg-[#1C1F26] text-xs text-[#1D222B] dark:text-[#E5E9F0] outline-none focus:border-[#2563EB]"
+                    className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                   />
                   <div className="max-h-48 overflow-y-auto space-y-1">
                     {glbSearchResults.length > 0 && (
                       <>
-                        <div className="px-2 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                        <div className="px-2 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
                           3D GLB Meshes ({glbMeshEntries.length})
                         </div>
                         {glbSearchResults.map((entry) => (
@@ -4575,21 +4495,21 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                             }}
                             className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
                               selectedMeshName === entry.displayName
-                                ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
-                                : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
+                                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                                : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
                             }`}
                           >
                             <span className="truncate font-medium">
                               {entry.displayName}
                             </span>
-                            <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                            <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                               {entry.systemLabel.split(" ")[0]}
                             </span>
                           </button>
                         ))}
                       </>
                     )}
-                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4]">
+                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Gray's Atlas Regions & Structures
                     </div>
                     {searchResults.map((s) => (
@@ -4599,18 +4519,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => handleSelectStructure(s)}
                         className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors ${
                           selectedStructure?.id === s.id && !selectedMeshName
-                            ? "bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA]"
-                            : "hover:bg-[#EEF2F7] dark:hover:bg-[#21252E] text-[#2B303A] dark:text-[#D5DAE3]"
+                            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                            : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
                         }`}
                       >
                         <span className="truncate font-medium">{s.name}</span>
-                        <span className="shrink-0 text-[10px] text-[#6B7280] dark:text-[#8E96A4]">
+                        <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                           {s.systemLabel.split(" ")[0]}
                         </span>
                       </button>
                     ))}
                     {searchResults.length === 0 && glbSearchResults.length === 0 && (
-                      <p className="text-[11px] text-[#6B7280] px-2 py-2">
+                      <p className="text-[11px] text-[var(--text-muted)] px-2 py-2">
                         No matching structure in catalog.
                       </p>
                     )}
@@ -4623,11 +4543,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 <div className="px-3.5 py-3 space-y-2.5 max-h-[38vh] md:max-h-[70vh] overflow-y-auto overscroll-y-contain pb-5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h2 className="font-display text-[15px] font-semibold leading-snug text-[#1B1F27] dark:text-[#E6EAEF]">
+                      <h2 className="font-display text-[15px] font-semibold leading-snug text-[var(--text-primary)]">
                         {activeDisplayTitle}
                       </h2>
                       {(activeMuscleDetail || selectedMeshName) && (
-                        <p className="text-[10px] text-[#6B7280] dark:text-[#969EAE] truncate">
+                        <p className="text-[10px] text-[var(--text-muted)] truncate">
                           {activeMuscleDetail
                             ? activeMuscleDetail.compartment
                             : `Group: ${selectedStructure.name}`}
@@ -4643,8 +4563,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         title="Read structure name & clinical pearl aloud"
                         className={`p-1 rounded-lg transition-colors ${
                           speakingStructure
-                            ? "bg-[#2563EB] text-white"
-                            : "bg-[#F1F5FA] dark:bg-[#232730] text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#E4ECF7]"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95"
                         }`}
                       >
                         <Volume2 className="w-3.5 h-3.5" />
@@ -4655,7 +4575,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           focusCurrentStructure(selectedStructure.graysRegion)
                         }
                         title="Zoom camera directly to this structure"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] text-[10px] font-medium text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#E4ECF7]"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--color-accent-soft)] text-[10px] font-medium text-[var(--color-accent)] hover:brightness-95"
                       >
                         <Crosshair className="w-3 h-3" />
                         Focus
@@ -4672,7 +4592,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         popOutSelected
                           ? "bg-emerald-600 text-white"
-                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
                       }`}
                     >
                       <Maximize2 className="w-3 h-3" />
@@ -4684,8 +4604,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       title="Focus and ghost surrounding tissues to spotlight this structure"
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         autoSpotlight
-                          ? "bg-[#2563EB] text-white"
-                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <Sparkles className="w-3 h-3" />
@@ -4695,7 +4615,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       type="button"
                       onClick={handleHideSelected}
                       title="Peel / Hide this structure to expose deep anatomy"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F3F6FA] dark:bg-[#23262E] hover:bg-rose-50 dark:hover:bg-rose-950/35 text-[10px] font-medium text-[#3C434F] dark:text-[#CFD5DF] hover:text-rose-600"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-rose-50 dark:hover:bg-rose-950/35 text-[10px] font-medium text-[var(--text-muted)] hover:text-rose-600"
                     >
                       <EyeOff className="w-3 h-3" />
                       Hide
@@ -4706,8 +4626,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       title="Make surrounding structures translucent to see deep 3D relations"
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         ghostOthers
-                          ? "bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA]"
-                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                          ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <Ghost className="w-3 h-3" />
@@ -4719,8 +4639,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       title="Isolate only this structure"
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                         isolatedKey === activeSelectionKey
-                          ? "bg-[#2563EB] text-white"
-                          : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <Box className="w-3 h-3" />
@@ -4750,7 +4670,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   </div>
 
                   {/* Detail Tabs (now includes OIAI) */}
-                  <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#F1F5FA] dark:bg-[#23262E]">
+                  <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[var(--bg-elevated)]">
                     {(
                       [
                         { id: "overview", label: "Relations" },
@@ -4765,8 +4685,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => setPlateTab(t.id)}
                         className={`flex-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
                           plateTab === t.id
-                            ? "bg-white dark:bg-[#15171C] text-[#2563EB] dark:text-[#7BA8FA] shadow-2xs"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
+                            ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         {t.label}
@@ -4776,14 +4696,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                   {plateTab === "overview" && (
                     <div className="space-y-1.5">
-                      <p className="text-xs text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                        <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        <strong className="font-medium text-[var(--text-primary)]">
                           Relations:{" "}
                         </strong>
                         {activeMuscleDetail?.relations || selectedStructure.relations}
                       </p>
-                      <p className="text-xs text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                        <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        <strong className="font-medium text-[var(--text-primary)]">
                           Neurovascular:{" "}
                         </strong>
                         {activeMuscleDetail?.bloodSupply || selectedStructure.bloodSupply}
@@ -4793,7 +4713,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       </p>
                       {crossLinkedStructures.length > 0 && (
                         <div className="pt-1">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#8E96A4] mb-1">
+                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                             Jump to Related Structure
                           </span>
                           <div className="flex flex-wrap gap-1">
@@ -4808,7 +4728,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                   }));
                                   handleSelectStructure(rel);
                                 }}
-                                className="px-2 py-0.5 rounded-md bg-[#EEF4FF] dark:bg-[#212A3B] hover:bg-[#DCE8FF] dark:hover:bg-[#29354B] text-[10px] font-medium text-[#2563EB] dark:text-[#8CB4FF] border border-[#D4E2FA] dark:border-[#324361] transition-colors"
+                                className="px-2 py-0.5 rounded-md bg-[var(--color-accent-soft)] hover:brightness-95 text-[10px] font-medium text-[var(--color-accent)] border border-[var(--border-dim)] transition-colors"
                               >
                                 {rel.pinLabel} →
                               </button>
@@ -4823,33 +4743,33 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <div className="space-y-2 text-xs">
                       {activeOiai ? (
                         <>
-                          <p className="text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                            <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                          <p className="text-[var(--text-muted)] leading-relaxed">
+                            <strong className="text-[var(--text-primary)]">
                               Origin:{" "}
                             </strong>
                             {activeOiai.origin}
                           </p>
-                          <p className="text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                            <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                          <p className="text-[var(--text-muted)] leading-relaxed">
+                            <strong className="text-[var(--text-primary)]">
                               Insertion:{" "}
                             </strong>
                             {activeOiai.insertion}
                           </p>
-                          <p className="text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                            <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                          <p className="text-[var(--text-muted)] leading-relaxed">
+                            <strong className="text-[var(--text-primary)]">
                               Action:{" "}
                             </strong>
                             {activeOiai.action}
                           </p>
-                          <p className="text-[#2563EB] dark:text-[#7BA8FA] leading-relaxed">
-                            <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                          <p className="text-[var(--color-accent)] leading-relaxed">
+                            <strong className="text-[var(--text-primary)]">
                               Innervation:{" "}
                             </strong>
                             {activeOiai.innervation}
                           </p>
                           {activeMuscleDetail?.bloodSupply && (
-                            <p className="text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                              <strong className="text-[#1D222B] dark:text-[#E8ECF2]">
+                            <p className="text-[var(--text-muted)] leading-relaxed">
+                              <strong className="text-[var(--text-primary)]">
                                 Artery:{" "}
                               </strong>
                               {activeMuscleDetail.bloodSupply}
@@ -4857,7 +4777,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           )}
                         </>
                       ) : (
-                        <p className="text-[11px] text-[#6B7280] dark:text-[#969EAE]">
+                        <p className="text-[11px] text-[var(--text-muted)]">
                           Select a muscle, tendon, or retinaculum to view Origin, Insertion, Action, and Innervation (OIAI).
                         </p>
                       )}
@@ -4865,8 +4785,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   )}
 
                   {plateTab === "surface" && (
-                    <p className="text-xs text-[#434954] dark:text-[#BFC6D2] leading-relaxed">
-                      <strong className="font-medium text-[#1D222B] dark:text-[#E8ECF2]">
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                      <strong className="font-medium text-[var(--text-primary)]">
                         Surface Markings:{" "}
                       </strong>
                       {activeMuscleDetail?.surfaceAnatomy || selectedStructure.surfaceAnatomy}
@@ -4874,7 +4794,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   )}
 
                   {plateTab === "clinic" && (
-                    <p className="text-xs text-[#2563EB] dark:text-[#7BA8FA] leading-relaxed">
+                    <p className="text-xs text-[var(--color-accent)] leading-relaxed">
                       {activeMuscleDetail?.clinicalPearl || selectedStructure.clinicalPearl}
                     </p>
                   )}
@@ -4900,7 +4820,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           }`
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E1ECFC] text-xs font-medium text-[#2563EB] dark:text-[#7BA8FA]"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-xs font-medium text-[var(--color-accent)]"
                     >
                       <MessageSquarePlus className="w-3.5 h-3.5" />
                       Ask Study Buddy
@@ -4913,7 +4833,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           `Focus strictly on ${activeDisplayTitle} (${activeMuscleDetail?.graysChapter || selectedStructure.graysChapter}). Surface Anatomy: ${activeMuscleDetail?.surfaceAnatomy || selectedStructure.surfaceAnatomy} Relations: ${activeMuscleDetail?.relations || selectedStructure.relations}`
                         );
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#2563EB] dark:bg-[#60A5FA] text-white dark:text-[#0F131A] text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium"
                     >
                       <Scissors className="w-3.5 h-3.5" />
                       Dissection & Spotter
@@ -4921,7 +4841,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => isolateSystem(selectedStructure.system)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DDE3EE] dark:border-[#323642] text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC] hover:border-[#2563EB] whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap shrink-0"
                     >
                       Solo {selectedStructure.systemLabel.split(" ")[0]}
                     </button>
@@ -4932,8 +4852,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         title="Toggle translucent Z-Anatomy bony pelvis frame behind pelvic organs"
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap shrink-0 ${
                           xrayFrame
-                            ? "border-[#93B8FA] bg-[#EFF5FF] text-[#2563EB] dark:bg-[#222D42] dark:border-[#395589] dark:text-[#7BA8FA]"
-                            : "border-[#DDE3EE] dark:border-[#323642] text-[#4A505B] dark:text-[#B8BFCC] hover:border-[#2563EB]"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                            : "border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                         }`}
                       >
                         + Bony Pelvis
@@ -4953,7 +4873,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           <div className="pointer-events-auto hidden lg:flex flex-col items-center gap-1.5 flex-1 max-w-md mx-2 relative">
             <div className="w-full relative">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-[#5F6368] dark:text-[#969EAE] absolute left-3 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -4963,7 +4883,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     setSearchOpen(true);
                   }}
                   placeholder={`Search ${glbMeshEntries.length > 0 ? glbMeshEntries.length.toLocaleString() : "anatomical"} bones, muscles, vessels, nerves...`}
-                  className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[#DDE3EE] dark:border-[#2D313B] bg-white/95 dark:bg-[#191B20]/95 text-xs text-[#1D222B] dark:text-[#E5E9F0] shadow-sm outline-none focus:border-[#2563EB] backdrop-blur-md"
+                  className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)]/95 text-xs text-[var(--text-primary)] shadow-sm outline-none focus:border-[var(--color-accent)] backdrop-blur-md"
                 />
                 {searchQuery ? (
                   <button
@@ -4972,7 +4892,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       setSearchQuery("");
                       setSearchOpen(false);
                     }}
-                    className="absolute right-2.5 text-[#6B7280] hover:text-[#1D222B]"
+                    className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -4980,22 +4900,22 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               </div>
 
               {searchOpen && (
-                <div className="mt-1.5 rounded-2xl bg-white/98 dark:bg-[#191B20]/98 border border-[#DDE3EE] dark:border-[#2D313B] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
-                  <div className="flex items-center justify-between px-2 pb-1 border-b border-[#EDF1F7] dark:border-[#252831]">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <div className="mt-1.5 rounded-2xl bg-[var(--bg-surface)]/98 border border-[var(--border-dim)] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
+                  <div className="flex items-center justify-between px-2 pb-1 border-b border-[var(--border-dim)]">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                       Quick Jump, Isolate & Pop Out
                     </span>
                     <button
                       type="button"
                       onClick={() => setSearchOpen(false)}
-                      className="text-[10px] text-[#6B7280] hover:text-[#2563EB]"
+                      className="text-[10px] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                     >
                       Close
                     </button>
                   </div>
                   {glbSearchResults.length > 0 && (
                     <>
-                      <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#2563EB] dark:text-[#7BA8FA]">
+                      <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
                         3D Z-Anatomy Meshes ({glbMeshEntries.length})
                       </div>
                       {glbSearchResults.map((entry) => {
@@ -5005,19 +4925,19 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         return (
                           <div
                             key={entry.displayName}
-                            className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                            className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[var(--color-accent-soft)]"
                           >
                             <button
                               type="button"
                               onClick={() =>
                                 handleSelectStructure(meta, entry.displayName)
                               }
-                              className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[#1D222B] dark:text-[#E5E9F0]"
+                              className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[var(--text-primary)]"
                             >
                               <span className="truncate font-medium">
                                 {entry.displayName}
                               </span>
-                              <span className="shrink-0 text-[10px] text-[#6B7280]">
+                              <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                                 {entry.systemLabel.split(" ")[0]}
                               </span>
                             </button>
@@ -5026,7 +4946,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                               onClick={() =>
                                 handleSearchAndIsolate(meta, entry.displayName, "isolate")
                               }
-                              className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                              className="shrink-0 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white transition-colors"
                             >
                               Isolate
                             </button>
@@ -5044,28 +4964,28 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       })}
                     </>
                   )}
-                  <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Gray&apos;s Regional Topics
                   </div>
                   {searchResults.slice(0, 10).map((s) => (
                     <div
                       key={s.id}
-                      className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[#EFF5FF] dark:hover:bg-[#222B3C]"
+                      className="flex items-center gap-1 rounded-lg px-1.5 py-1 hover:bg-[var(--color-accent-soft)]"
                     >
                       <button
                         type="button"
                         onClick={() => handleSelectStructure(s)}
-                        className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[#1D222B] dark:text-[#E5E9F0]"
+                        className="flex-1 min-w-0 text-left px-1 py-0.5 text-xs flex items-center justify-between gap-2 text-[var(--text-primary)]"
                       >
                         <span className="truncate font-medium">{s.name}</span>
-                        <span className="shrink-0 text-[10px] text-[#6B7280]">
+                        <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
                           {s.systemLabel.split(" ")[0]}
                         </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleSearchAndIsolate(s, null, "isolate")}
-                        className="shrink-0 px-2 py-0.5 rounded-md bg-white dark:bg-[#191B22] border border-[#DCE3EE] dark:border-[#2F3442] text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#2563EB] hover:text-white transition-colors"
+                        className="shrink-0 px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-semibold text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white transition-colors"
                       >
                         Isolate
                       </button>
@@ -5079,7 +4999,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     </div>
                   ))}
                   {searchResults.length === 0 && glbSearchResults.length === 0 && (
-                    <p className="text-[11px] text-[#6B7280] px-2 py-2">
+                    <p className="text-[11px] text-[var(--text-muted)] px-2 py-2">
                       No matching structure found.
                     </p>
                   )}
@@ -5089,8 +5009,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
             {/* Peel Tool Active Banner or Floating Selected-Part Study Bar */}
             {peelMode ? (
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#111827]/95 dark:bg-[#0B57D0]/95 text-white border border-white/15 shadow-lg backdrop-blur-md">
-                <Scissors className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[var(--color-accent)]/95 text-white border border-white/15 shadow-lg backdrop-blur-md">
+                <Scissors className="w-3.5 h-3.5 shrink-0" />
                 <span className="text-[11px] font-semibold">
                   Peel Mode · Tap any structure ({hiddenKeys.length} peeled)
                 </span>
@@ -5116,18 +5036,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <button
                     type="button"
                     onClick={() => setPeelMode(false)}
-                    className="px-2 py-0.5 rounded-lg bg-white text-[#111827] text-[10px] font-semibold"
+                    className="px-2 py-0.5 rounded-lg bg-white text-[#1A2420] hover:bg-white/90 text-[10px] font-semibold cursor-pointer"
                   >
                     Done
                   </button>
                 </div>
               </div>
             ) : activeSelectionKey && (
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md max-w-full">
-                <span className="text-[11px] font-semibold text-[#1D222B] dark:text-[#E5E9F0] truncate max-w-[140px] pl-1">
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-md backdrop-blur-md max-w-full">
+                <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate max-w-[140px] pl-1">
                   {activeDisplayTitle}
                 </span>
-                <span className="h-3.5 w-px bg-[#DDE3EE] dark:bg-[#2D313B]" />
+                <span className="h-3.5 w-px bg-[var(--border-dim)]" />
                 <button
                   type="button"
                   onClick={handleTogglePopOut}
@@ -5135,7 +5055,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     popOutSelected
                       ? "bg-emerald-600 text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
                   }`}
                 >
                   <Maximize2 className="w-2.5 h-2.5" />
@@ -5147,8 +5067,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   title="Isolate only this structure or restore all"
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     isolatedKey === activeSelectionKey
-                      ? "bg-[#2563EB] text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-[#E8F0FE] dark:hover:bg-[#232D42]"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
                   }`}
                 >
                   <Box className="w-2.5 h-2.5" />
@@ -5160,8 +5080,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   title="Auto-focus and ghost surrounding tissues on click"
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
                     autoSpotlight
-                      ? "bg-[#2563EB] text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <Sparkles className="w-2.5 h-2.5" />
@@ -5171,7 +5091,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={handleHideSelected}
                   title="Peel / hide this selected structure to expose deep layers"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/35 text-[10px] font-semibold transition-colors"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/35 text-[10px] font-semibold transition-colors"
                 >
                   <Scissors className="w-2.5 h-2.5" />
                   Peel
@@ -5210,14 +5130,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
         {/* Mobile & Tablet Floating Quick Selected-Part & Peel Strip */}
         {!osceMode && (activeSelectionKey || peelMode || hiddenKeys.length > 0) && (
-          <div className="pointer-events-auto lg:hidden w-full flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md backdrop-blur-md overflow-x-auto">
+          <div className="pointer-events-auto lg:hidden w-full flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-md backdrop-blur-md overflow-x-auto">
             <button
               type="button"
               onClick={() => setPeelMode((v) => !v)}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                 peelMode
-                  ? "bg-[#2563EB] text-white"
-                  : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                  ? "bg-[var(--color-accent)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
               }`}
             >
               <Scissors className="w-3 h-3" />
@@ -5228,7 +5148,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 <button
                   type="button"
                   onClick={handleHideSelected}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF] text-[11px] font-semibold whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-elevated)] text-[var(--text-muted)] text-[11px] font-semibold whitespace-nowrap shrink-0"
                 >
                   <EyeOff className="w-3 h-3" />
                   Peel Part
@@ -5239,7 +5159,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                     popOutSelected
                       ? "bg-emerald-600 text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                   }`}
                 >
                   <Maximize2 className="w-3 h-3" />
@@ -5250,8 +5170,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   onClick={handleToggleIsolateSelected}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                     isolatedKey === activeSelectionKey
-                      ? "bg-[#2563EB] text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                   }`}
                 >
                   <Box className="w-3 h-3" />
@@ -5262,8 +5182,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   onClick={handleToggleSpotlight}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                     autoSpotlight
-                      ? "bg-[#2563EB] text-white"
-                      : "bg-[#F3F6FA] dark:bg-[#23262E] text-[#3C434F] dark:text-[#CFD5DF]"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                   }`}
                 >
                   <Sparkles className="w-3 h-3" />
@@ -5303,8 +5223,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             title="Click-to-Peel Tool: tap any structure directly on the 3D body to peel it away"
             className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
               peelMode
-                ? "bg-[#2563EB] text-white border-[#2563EB]"
-                : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB]"
+                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
             }`}
           >
             <Scissors className="w-4 h-4" />
@@ -5317,8 +5237,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             title="Z-Anatomy Structure Directory Tree"
             className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
               treeOpen
-                ? "bg-[#2563EB] text-white border-[#2563EB]"
-                : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB]"
+                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
             }`}
           >
             <Layers className="w-4 h-4" />
@@ -5331,8 +5251,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             title="Toggle Z-Anatomy Muscle Origin (Red) & Insertion (Blue) maps on bones"
             className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
               showAttachments
-                ? "bg-[#1D222B] text-white border-[#1D222B] dark:bg-[#2563EB] dark:border-[#2563EB]"
-                : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB]"
+                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
             }`}
           >
             <span className="inline-flex items-center gap-0.5">
@@ -5471,8 +5391,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           }
           className={`p-2 rounded-2xl border text-xs font-semibold shadow-sm transition-all ${
             plateHidden && dockHidden
-              ? "bg-[#2563EB] text-white border-[#2563EB]"
-              : "bg-white/95 dark:bg-[#191B20]/95 border-[#DDE3EE] dark:border-[#2D313B] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB]"
+              ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+              : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
           }`}
         >
           {plateHidden && dockHidden ? (
@@ -5489,28 +5409,28 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               setLabOpen((v) => !v);
               setOsceMenuOpen(false);
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0] shadow-sm hover:border-[#2563EB]"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] text-xs font-semibold text-[var(--text-primary)] shadow-sm hover:border-[var(--color-accent)]"
           >
-            <BookOpen className="w-4 h-4 text-[#2563EB] dark:text-[#7BA8FA]" />
+            <BookOpen className="w-4 h-4 text-[var(--color-accent)]" />
             <span className="hidden sm:inline">Gray's PDF & Dissection Lab</span>
             <span className="sm:hidden">Lab</span>
           </button>
 
           {labOpen && (
-            <div className="mt-2 w-[92vw] max-w-[420px] max-h-[75vh] flex flex-col rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#EDF1F7] dark:border-[#252831] flex items-center justify-between">
+            <div className="mt-2 w-[92vw] max-w-[420px] max-h-[75vh] flex flex-col rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                     Dissection Lab & PDF Examiner
                   </h3>
-                  <p className="text-[11px] text-[#6B7280] dark:text-[#969EAE]">
+                  <p className="text-[11px] text-[var(--text-muted)]">
                     Load your Gray's PDF, map lecture LOs, or test real .glb meshes
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setLabOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-[#F1F5FA] dark:hover:bg-[#232730] text-[#5A6270]"
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -5520,18 +5440,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 <GraysUploadCard grays={grays} />
 
                 {/* 3D Model Source & Compression Optimizer */}
-                <div className="rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] p-3 space-y-2.5">
+                <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="block text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
                         3D Mesh Source:{" "}
-                        <span className="text-[#2563EB] dark:text-[#7BA8FA]">
+                        <span className="text-[var(--color-accent)]">
                           {modelMode === "glb"
                             ? `Z-Anatomy (${glbMeshEntries.length} parts)`
-                            : "Built-in 9-System Model"}
+                            : "Built-in 8-System Model"}
                         </span>
                       </span>
-                      <span className="block text-[10px] text-[#6B7280] dark:text-[#8E96A4] truncate">
+                      <span className="block text-[10px] text-[var(--text-muted)] truncate">
                         {glbAttribution ||
                           "Uploads auto-compress to lightweight .glb & save into codebase + cache"}
                       </span>
@@ -5540,14 +5460,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                   {/* Upload Category & Compression Preset Controls */}
                   <div className="grid grid-cols-2 gap-1.5">
-                    <div className="flex items-center p-0.5 rounded-lg bg-white dark:bg-[#1B1E26] border border-[#DDE3EE] dark:border-[#2E323D]">
+                    <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
                       <button
                         type="button"
                         onClick={() => setUploadCategory("anatomy")}
                         className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
                           uploadCategory === "anatomy"
-                            ? "bg-[#2563EB] text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         Anatomy Layer
@@ -5558,20 +5478,20 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
                           uploadCategory === "pathology"
                             ? "bg-rose-600 text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         Pathology
                       </button>
                     </div>
-                    <div className="flex items-center p-0.5 rounded-lg bg-white dark:bg-[#1B1E26] border border-[#DDE3EE] dark:border-[#2E323D]">
+                    <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
                       <button
                         type="button"
                         onClick={() => setCompressionPreset("compact")}
                         className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
                           compressionPreset === "compact"
                             ? "bg-emerald-600 text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         Compact GLB
@@ -5581,8 +5501,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => setCompressionPreset("balanced")}
                         className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
                           compressionPreset === "balanced"
-                            ? "bg-[#2563EB] text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--text-muted)]"
                         }`}
                       >
                         Balanced
@@ -5600,7 +5520,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         glbInputRef.current?.click();
                       }}
                       title="Compress & merge .fbx / .glb / .gltf layer into atlas & codebase"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-medium hover:bg-[#1D4ED8] disabled:opacity-60"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110 disabled:opacity-60"
                     >
                       <Upload className="w-3 h-3" />
                       {uploadCategory === "pathology"
@@ -5615,7 +5535,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         glbInputRef.current?.click();
                       }}
                       title="Replace active scene with compressed .fbx / .glb upload"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA] text-[11px] font-medium hover:bg-[#DCE7FD] disabled:opacity-60"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium hover:brightness-95 disabled:opacity-60"
                     >
                       Replace
                     </button>
@@ -5624,14 +5544,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   {/* Compression Progress Bar */}
                   {packProgressPct !== null && (
                     <div className="space-y-1">
-                      <div className="w-full h-1.5 rounded-full bg-[#DCE4F0] dark:bg-[#252A36] overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
                         <div
-                          className="h-full bg-[#2563EB] transition-all duration-150"
+                          className="h-full bg-[var(--color-accent)] transition-all duration-150"
                           style={{ width: `${packProgressPct}%` }}
                         />
                       </div>
                       {glbStatus && (
-                        <p className="text-[10px] text-[#2563EB] dark:text-[#7BA8FA] truncate">
+                        <p className="text-[10px] text-[var(--color-accent)] truncate">
                           {glbStatus}
                         </p>
                       )}
@@ -5640,8 +5560,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                   {/* Saved Compressed Packs List */}
                   {savedPacksList.length > 0 && (
-                    <div className="pt-1.5 border-t border-[#E5EAF2] dark:border-[#262A36] space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] font-semibold text-[#5A6270] dark:text-[#969EAE]">
+                    <div className="pt-1.5 border-t border-[var(--border-dim)] space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)]">
                         <span className="inline-flex items-center gap-1">
                           <Package className="w-3 h-3" />
                           Saved Compressed Packs ({savedPacksList.length})
@@ -5651,7 +5571,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         {savedPacksList.map((pack) => (
                           <div
                             key={pack.id}
-                            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-[#1B1E26] border border-[#E5EAF2] dark:border-[#2B303D] text-[10px]"
+                            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px]"
                           >
                             <div className="min-w-0 flex items-center gap-1.5">
                               <span
@@ -5663,10 +5583,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                               >
                                 {pack.category === "pathology" ? "Path" : "Anat"}
                               </span>
-                              <span className="truncate font-medium text-[#1D222B] dark:text-[#E5E9F0]">
+                              <span className="truncate font-medium text-[var(--text-primary)]">
                                 {pack.label}
                               </span>
-                              <span className="shrink-0 font-mono text-[#6B7280] dark:text-[#8E96A4]">
+                              <span className="shrink-0 font-mono text-[var(--text-muted)]">
                                 {(pack.sizeBytes / (1024 * 1024)).toFixed(2)} MB
                               </span>
                             </div>
@@ -5675,7 +5595,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                 type="button"
                                 onClick={() => void handleDownloadSavedPack(pack)}
                                 title="Download compressed .glb"
-                                className="p-1 rounded hover:bg-[#EFF5FF] dark:hover:bg-[#242C3D] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB]"
+                                className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                               >
                                 <Download className="w-3 h-3" />
                               </button>
@@ -5683,7 +5603,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                 type="button"
                                 onClick={() => void handleRemoveSavedPack(pack.id)}
                                 title="Remove saved pack"
-                                className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[#4A505B] dark:text-[#B8BFCC] hover:text-rose-600"
+                                className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[var(--text-muted)] hover:text-rose-600"
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>
@@ -5699,14 +5619,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       <button
                         type="button"
                         onClick={() => restoreProceduralFnRef.current?.()}
-                        className="px-2 py-1 rounded-lg border border-[#DDE3EE] dark:border-[#323642] text-[10px] font-medium text-[#4A505B] dark:text-[#B8BFCC]"
+                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         Switch to Built-in Model
                       </button>
                       <button
                         type="button"
                         onClick={() => void clearGlbModelCache()}
-                        className="px-2 py-1 rounded-lg border border-[#DDE3EE] dark:border-[#323642] text-[10px] font-medium text-[#4A505B] dark:text-[#B8BFCC]"
+                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         Clear GLB Cache
                       </button>
@@ -5716,7 +5636,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                 {/* Practical Presets */}
                 <div className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-[#5A6270] dark:text-[#969EAE]">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
                     High-Yield Practical Presets
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -5729,7 +5649,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           handleSelectRegion(p.region);
                           void handleRunDissectionPrep(p.prompt, p.label);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-[#F3F6FA] dark:bg-[#22252E] hover:bg-[#E5EEFC] dark:hover:bg-[#283145] text-[11px] font-medium text-[#2A313D] dark:text-[#D5DAE3] border border-[#E2E7F0] dark:border-[#303542]"
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] border border-[var(--border-dim)]"
                       >
                         {p.label}
                       </button>
@@ -5738,9 +5658,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 </div>
 
                 {/* File Dropbox */}
-                <div className="rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] p-3 space-y-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#1D222B] dark:text-[#E5E9F0]">
-                    <FileText className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#7BA8FA]" />
+                <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
+                    <FileText className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                     <span className="truncate">
                       {pdfSession
                         ? `${pdfSession.fileName} (${pdfSession.numPages} pp.)`
@@ -5763,7 +5683,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   {pdfSession && (
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
-                        <label className="block text-[10px] text-[#6B7280] mb-0.5">
+                        <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">
                           From p.
                         </label>
                         <input
@@ -5774,11 +5694,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           onChange={(e) =>
                             setPdfFromPage(Math.max(1, Number(e.target.value) || 1))
                           }
-                          className="w-full px-2 py-1 rounded-lg border border-[#D8DFEB] dark:border-[#323644] bg-white dark:bg-[#1C1F26] text-xs tabular-nums"
+                          className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs tabular-nums"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-[#6B7280] mb-0.5">
+                        <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">
                           To p.
                         </label>
                         <input
@@ -5794,11 +5714,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                               )
                             )
                           }
-                          className="w-full px-2 py-1 rounded-lg border border-[#D8DFEB] dark:border-[#323644] bg-white dark:bg-[#1C1F26] text-xs tabular-nums"
+                          className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs tabular-nums"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-[#6B7280] mb-0.5">
+                        <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">
                           Topic filter
                         </label>
                         <input
@@ -5806,7 +5726,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           value={pdfKeyword}
                           onChange={(e) => setPdfKeyword(e.target.value)}
                           placeholder="e.g. plexus"
-                          className="w-full px-2 py-1 rounded-lg border border-[#D8DFEB] dark:border-[#323644] bg-white dark:bg-[#1C1F26] text-xs"
+                          className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                         />
                       </div>
                       <button
@@ -5821,7 +5741,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                             true
                           )
                         }
-                        className="col-span-3 py-1.5 rounded-lg bg-[#E8F0FE] dark:bg-[#232D42] text-[#2563EB] dark:text-[#7BA8FA] text-[11px] font-medium"
+                        className="col-span-3 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium"
                       >
                         Extract Pages & Map to 3D Model
                       </button>
@@ -5834,13 +5754,13 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   cases.length > 0 ||
                   courseUploads.length > 0) && (
                   <div>
-                    <label className="block text-[11px] font-medium text-[#5A6270] dark:text-[#969EAE] mb-1">
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
                       Or pull from your uploaded materials
                     </label>
                     <select
                       value={selectedSourceId}
                       onChange={(e) => setSelectedSourceId(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-xl border border-[#D8DFEB] dark:border-[#323644] bg-[#F8FAFD] dark:bg-[#14161B] text-xs text-[#1D222B] dark:text-[#E5E9F0]"
+                      className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]"
                     >
                       <option value="">Use text below / active study sources</option>
                       {cases.map((c) => (
@@ -5867,14 +5787,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   value={customLoText}
                   onChange={(e) => setCustomLoText(e.target.value)}
                   placeholder="Paste anatomy learning objectives, dissection brief, or lecture notes..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#D8DFEB] dark:border-[#323644] bg-[#F8FAFD] dark:bg-[#14161B] text-xs text-[#1D222B] dark:text-[#E5E9F0] outline-none focus:border-[#2563EB]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
 
                 <button
                   type="button"
                   onClick={() => void handleRunDissectionPrep()}
                   disabled={labLoading}
-                  className="w-full py-2 px-3 rounded-xl bg-[#2563EB] dark:bg-[#60A5FA] text-white dark:text-[#0F131A] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="w-full py-2 px-3 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 hover:brightness-110"
                 >
                   {labLoading ? (
                     <>
@@ -5896,13 +5816,13 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 )}
 
                 {dissectionGuide && (
-                  <div className="pt-2 border-t border-[#EDF1F7] dark:border-[#252831] space-y-3">
+                  <div className="pt-2 border-t border-[var(--border-dim)] space-y-3">
                     <div>
-                      <h4 className="font-display text-sm font-semibold text-[#1D222B] dark:text-[#E5E9F0]">
+                      <h4 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                         {dissectionGuide.title}
                       </h4>
                       {dissectionGuide.graysCorrelation && (
-                        <p className="text-[11px] text-[#2563EB] dark:text-[#7BA8FA] mt-0.5">
+                        <p className="text-[11px] text-[var(--color-accent)] mt-0.5">
                           {dissectionGuide.graysCorrelation}
                         </p>
                       )}
@@ -5910,16 +5830,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                     {dissectionGuide.surfaceLandmarks?.length > 0 && (
                       <div className="space-y-1">
-                        <span className="text-[11px] font-semibold text-[#3C434F] dark:text-[#CFD5DF]">
+                        <span className="text-[11px] font-semibold text-[var(--text-primary)]">
                           Surface Landmarks
                         </span>
                         <ul className="space-y-1">
                           {dissectionGuide.surfaceLandmarks.map((item, idx) => (
                             <li
                               key={idx}
-                              className="text-xs text-[#4A505B] dark:text-[#B8BFCC] flex gap-1.5"
+                              className="text-xs text-[var(--text-muted)] flex gap-1.5"
                             >
-                              <span className="text-[#2563EB] dark:text-[#7BA8FA]">•</span>
+                              <span className="text-[var(--color-accent)]">•</span>
                               <span>{item}</span>
                             </li>
                           ))}
@@ -5929,14 +5849,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                     {dissectionGuide.dissectionLayers?.length > 0 && (
                       <div className="space-y-1">
-                        <span className="text-[11px] font-semibold text-[#3C434F] dark:text-[#CFD5DF]">
+                        <span className="text-[11px] font-semibold text-[var(--text-primary)]">
                           Superficial → Deep Dissection Layers
                         </span>
                         <ol className="space-y-1 list-decimal list-inside">
                           {dissectionGuide.dissectionLayers.map((item, idx) => (
                             <li
                               key={idx}
-                              className="text-xs text-[#4A505B] dark:text-[#B8BFCC]"
+                              className="text-xs text-[var(--text-muted)]"
                             >
                               {item}
                             </li>
@@ -5964,10 +5884,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     {dissectionGuide.spotterQuestions?.length > 0 && (
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-semibold text-[#3C434F] dark:text-[#CFD5DF]">
+                          <span className="text-[11px] font-semibold text-[var(--text-primary)]">
                             Spotter & Steeplechase Check
                           </span>
-                          <span className="text-[11px] font-mono tabular-nums text-[#2563EB] dark:text-[#7BA8FA]">
+                          <span className="text-[11px] font-mono tabular-nums text-[var(--color-accent)]">
                             {spotterCorrectCount}/
                             {dissectionGuide.spotterQuestions.length}
                           </span>
@@ -5977,9 +5897,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           return (
                             <div
                               key={qIdx}
-                              className="rounded-xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#FAFBFD] dark:bg-[#14161B] p-2.5 space-y-1.5"
+                              className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-2.5 space-y-1.5"
                             >
-                              <p className="text-xs font-medium text-[#1D222B] dark:text-[#E5E9F0]">
+                              <p className="text-xs font-medium text-[var(--text-primary)]">
                                 {qIdx + 1}. {q.prompt}
                               </p>
                               <div className="space-y-1">
@@ -6011,8 +5931,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                             ? "bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 text-emerald-800 dark:text-emerald-200"
                                             : isPicked
                                             ? "bg-rose-50 dark:bg-rose-950/35 border-rose-400 text-rose-800 dark:text-rose-200"
-                                            : "border-transparent text-[#6B7280] dark:text-[#8E96A4]"
-                                          : "border-[#E2E7F0] dark:border-[#2E323F] hover:border-[#2563EB] text-[#2B303A] dark:text-[#D5DAE3]"
+                                            : "border-transparent text-[var(--text-muted)]"
+                                          : "border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[var(--text-primary)]"
                                       }`}
                                     >
                                       {opt}
@@ -6021,8 +5941,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                 })}
                               </div>
                               {picked !== undefined && (
-                                <p className="text-[11px] text-[#4A505B] dark:text-[#B8BFCC] flex items-start gap-1 pt-0.5">
-                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#2563EB] mt-0.5" />
+                                <p className="text-[11px] text-[var(--text-muted)] flex items-start gap-1 pt-0.5">
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)] mt-0.5" />
                                   <span>{q.explanation}</span>
                                 </p>
                               )}
@@ -6047,26 +5967,26 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             type="button"
             onClick={() => setDockHidden(false)}
             title="Expand Systems & Controls Toolbar"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md text-xs font-semibold text-[#1D222B] dark:text-[#E5E9F0] hover:border-[#2563EB] transition-all"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all"
           >
-            <Layers className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#7BA8FA]" />
-            <span>Systems & Controls ({activeSystemCount}/{ALL_SYSTEM_IDS.length})</span>
-            <ChevronUp className="w-3.5 h-3.5 text-[#5A6270] dark:text-[#969EAE]" />
+            <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span>Systems & Controls ({activeSystemCount}/{ATLAS_SYSTEM_IDS.length})</span>
+            <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
           </button>
         ) : (
-          <div className="w-full rounded-2xl bg-white/95 dark:bg-[#191B20]/95 border border-[#DDE3EE] dark:border-[#2D313B] shadow-md overflow-hidden">
+          <div className="w-full rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md overflow-hidden">
             {/* Slim toolbar */}
             <div className="px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
               <div className="flex items-center gap-1.5 shrink-0">
                 {/* Sex Toggle & Quick Repro Focus */}
-                <div className="flex items-center p-0.5 rounded-xl bg-[#EFF3F9] dark:bg-[#121419] border border-[#DDE3EE] dark:border-[#2A2E38]">
+                <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
                   <button
                     type="button"
                     onClick={() => handleChangeBiologicalSex("male")}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
                       biologicalSex === "male"
-                        ? "bg-white dark:bg-[#232732] text-[#2563EB] dark:text-[#7BA8FA] shadow-2xs"
-                        : "text-[#5A6270] dark:text-[#969EAE]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     <User className="w-3 h-3" />
@@ -6077,8 +5997,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => handleChangeBiologicalSex("female")}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
                       biologicalSex === "female"
-                        ? "bg-white dark:bg-[#232732] text-[#d4708a] shadow-2xs"
-                        : "text-[#5A6270] dark:text-[#969EAE]"
+                        ? "bg-[var(--bg-surface)] text-[#d4708a] shadow-2xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     <span>Female ♀</span>
@@ -6087,32 +6007,32 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     type="button"
                     onClick={handleSoloReproductive}
                     title={`Isolate & focus ${biologicalSex === "female" ? "Female" : "Male"} Reproductive & Pelvic Anatomy`}
-                    className="ml-0.5 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[#E8F0FE] dark:bg-[#222B3C] text-[#2563EB] dark:text-[#7BA8FA] hover:bg-[#D8E7FE]"
+                    className="ml-0.5 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95"
                   >
                     Solo Repro
                   </button>
                 </div>
 
                 {/* Taxonomy Switcher */}
-                <div className="flex items-center p-0.5 rounded-xl bg-[#EFF3F9] dark:bg-[#121419]">
+                <div className="flex items-center p-0.5 rounded-xl bg-[var(--bg-elevated)]">
                   <button
                     type="button"
                     onClick={() => setFilterMode("systems")}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                       filterMode === "systems"
-                        ? "bg-white dark:bg-[#232732] text-[#2563EB] dark:text-[#7BA8FA] shadow-2xs"
-                        : "text-[#5A6270] dark:text-[#969EAE]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
-                    9 Systems
+                    8 Systems
                   </button>
                   <button
                     type="button"
                     onClick={() => setFilterMode("regions")}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                       filterMode === "regions"
-                        ? "bg-white dark:bg-[#232732] text-[#2563EB] dark:text-[#7BA8FA] shadow-2xs"
-                        : "text-[#5A6270] dark:text-[#969EAE]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     Regions
@@ -6122,31 +6042,31 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 {/* Layer Bundles */}
                 <button
                   type="button"
-                  onClick={() => applyLayerBundle("all_9")}
-                  className="px-2 py-1 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E2ECFC] text-[11px] font-medium text-[#2A313D] dark:text-[#D5DAE3]"
+                  onClick={() => applyLayerBundle("all_8")}
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
                 >
-                  All 9
+                  All 8
                 </button>
                 <button
                   type="button"
                   onClick={() => applyLayerBundle("viscera")}
-                  className="px-2 py-1 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E2ECFC] text-[11px] font-medium text-[#2A313D] dark:text-[#D5DAE3]"
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   Viscera
                 </button>
                 <button
                   type="button"
                   onClick={() => applyLayerBundle("neurovascular")}
-                  className="px-2 py-1 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E2ECFC] text-[11px] font-medium text-[#2A313D] dark:text-[#D5DAE3]"
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
                 >
                   Neurovasc
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyLayerBundle("lymph_skin")}
-                  className="px-2 py-1 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] hover:bg-[#E2ECFC] text-[11px] font-medium text-[#2A313D] dark:text-[#D5DAE3]"
+                  onClick={() => applyLayerBundle("lymph")}
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
                 >
-                  Lymph + Skin
+                  Lymph
                 </button>
               </div>
 
@@ -6167,8 +6087,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => applyCameraPreset(v.id)}
                     className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 ${
                       preset === v.id
-                        ? "bg-[#2563EB] text-white"
-                        : "bg-[#F1F5FA] dark:bg-[#232730] text-[#4A505B] dark:text-[#B8BFCC]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {v.label}
@@ -6186,14 +6106,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     applyCameraPreset("anterior");
                   }}
                   title="Reset Camera & Dissection"
-                  className="p-1.5 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB]"
+                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setHudExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC]"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-muted)]"
                 >
                   <Layers className="w-3.5 h-3.5" />
                   {hudExpanded ? (
@@ -6206,7 +6126,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={() => setDockHidden(true)}
                   title="Collapse toolbar to floating pill"
-                  className="p-1.5 rounded-lg bg-[#F1F5FA] dark:bg-[#232730] text-[#4A505B] dark:text-[#B8BFCC] hover:text-[#2563EB]"
+                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
                 </button>
@@ -6214,11 +6134,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             </div>
 
             {hudExpanded && (
-              <div className="px-3 pb-3 pt-1.5 border-t border-[#EDF1F7] dark:border-[#252831] space-y-2.5 max-h-[38vh] md:max-h-none overflow-y-auto">
+              <div className="px-3 pb-3 pt-1.5 border-t border-[var(--border-dim)] space-y-2.5 max-h-[38vh] md:max-h-none overflow-y-auto">
                 {/* Row 1: System Toggles with Inline 0-100% Opacity Sliders */}
                 {filterMode === "systems" ? (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {BODY_SYSTEMS.map((sys) => {
+                    {BODY_SYSTEMS.filter((s) => s.id !== "integumentary").map((sys) => {
                       const sysKey = sys.id as ConcreteSystemId;
                       const isOn = Boolean(visibleSystems[sysKey]);
                       const opacity = systemOpacities[sysKey] ?? 100;
@@ -6229,15 +6149,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           key={sys.id}
                           className={`inline-flex items-center rounded-xl border transition-colors ${
                             isOn
-                              ? "bg-[#EFF5FF] dark:bg-[#1E293D] border-[#93B8FA] dark:border-[#395589]"
-                              : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] opacity-75"
+                              ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75"
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => toggleSystemLayer(sysKey)}
                             title={`Toggle ${sys.name} layer`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[#1D222B] dark:text-[#E5E9F0]"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
                           >
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -6245,9 +6165,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                             />
                             <span>{sys.shortName}</span>
                             {isOn ? (
-                              <Eye className="w-3 h-3 text-[#2563EB] dark:text-[#7BA8FA]" />
+                              <Eye className="w-3 h-3 text-[var(--color-accent)]" />
                             ) : (
-                              <EyeOff className="w-3 h-3 text-[#8E96A4]" />
+                              <EyeOff className="w-3 h-3 text-[var(--text-muted)]" />
                             )}
                           </button>
 
@@ -6258,10 +6178,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                 setActiveOpacitySys(isSliderActive ? null : sysKey)
                               }
                               title={`Adjust ${sys.shortName} Opacity (${opacity}%)`}
-                              className={`px-1.5 py-1 text-[10px] font-mono tabular-nums border-l border-[#DDE3EE] dark:border-[#323642] ${
+                              className={`px-1.5 py-1 text-[10px] font-mono tabular-nums border-l border-[var(--border-dim)] ${
                                 opacity < 100
-                                  ? "text-[#2563EB] dark:text-[#7BA8FA] font-semibold"
-                                  : "text-[#5A6270] dark:text-[#969EAE]"
+                                  ? "text-[var(--color-accent)] font-semibold"
+                                  : "text-[var(--text-muted)]"
                               }`}
                             >
                               {opacity}%
@@ -6272,7 +6192,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                             type="button"
                             onClick={() => isolateSystem(sysKey)}
                             title={`Solo ${sys.name}`}
-                            className="pr-2 pl-1 py-1 text-[10px] font-medium text-[#5A6270] dark:text-[#969EAE] hover:text-[#2563EB] border-l border-[#DDE3EE] dark:border-[#323642]"
+                            className="pr-2 pl-1 py-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] border-l border-[var(--border-dim)]"
                           >
                             Solo
                           </button>
@@ -6289,8 +6209,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => handleSelectRegion(reg.id)}
                         className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-colors ${
                           activeRegion === reg.id
-                            ? "bg-[#2563EB] text-white"
-                            : "bg-[#F1F5FA] dark:bg-[#232730] text-[#2A313D] dark:text-[#D5DAE3] hover:bg-[#E4ECF7]"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--color-accent-soft)]"
                         }`}
                       >
                         {reg.label}
@@ -6301,9 +6221,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                 {/* Sub-row: Opacity Slider Tray */}
                 {activeOpacitySys && (
-                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#F4F7FC] dark:bg-[#181C24] border border-[#DCE5F2] dark:border-[#2C3442] text-xs">
-                    <Sliders className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#7BA8FA] shrink-0" />
-                    <span className="font-semibold text-[#1D222B] dark:text-[#E5E9F0] capitalize">
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs">
+                    <Sliders className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                    <span className="font-semibold text-[var(--text-primary)] capitalize">
                       {activeOpacitySys} Opacity:
                     </span>
                     <input
@@ -6314,7 +6234,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       onChange={(e) =>
                         setSystemOpacity(activeOpacitySys, Number(e.target.value))
                       }
-                      className="w-36 accent-[#2563EB] cursor-pointer"
+                      className="w-36 accent-[var(--color-accent)] cursor-pointer"
                     />
                     <span className="font-mono tabular-nums text-[11px] w-8">
                       {systemOpacities[activeOpacitySys] ?? 100}%
@@ -6322,84 +6242,30 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => setSystemOpacity(activeOpacitySys, 100)}
-                      className="px-2 py-0.5 rounded-lg text-[10px] bg-white dark:bg-[#232730] border border-[#DDE3EE] dark:border-[#323642]"
+                      className="px-2 py-0.5 rounded-lg text-[10px] bg-[var(--bg-surface)] border border-[var(--border-dim)]"
                     >
                       Reset 100%
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveOpacitySys(null)}
-                      className="p-1 rounded-lg hover:bg-[#E2E8F0] dark:hover:bg-[#2C3442] ml-auto"
+                      className="p-1 rounded-lg hover:bg-[var(--bg-surface)] ml-auto"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
 
-                {/* Row 2: Skin Ghost, X-Ray, Pulse, Pins, Explode, Slice */}
+                {/* Row 2: X-Ray, Pulse, Pins, Peel Layer, Explode, Slice */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D] text-[10.5px] font-semibold">
-                      <span className="px-1.5 text-[#5A6270] dark:text-[#969EAE]">Skin:</span>
-                      <button
-                        type="button"
-                        onClick={() => setSkinPresentation("off")}
-                        className={`px-2 py-0.5 rounded-md transition-colors ${
-                          !showSkinShell
-                            ? "bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] shadow-2xs"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
-                        }`}
-                      >
-                        Off
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSkinPresentation("peel")}
-                        title="Translucent skin peel (38%) showing deep muscles & neurovasculature"
-                        className={`px-2 py-0.5 rounded-md transition-colors ${
-                          showSkinShell && (systemOpacities.integumentary ?? 100) < 90
-                            ? "bg-[#2563EB] text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
-                        }`}
-                      >
-                        Peel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSkinPresentation("full")}
-                        title="Realistic opaque surface skin (100%)"
-                        className={`px-2 py-0.5 rounded-md transition-colors ${
-                          showSkinShell && (systemOpacities.integumentary ?? 100) >= 90
-                            ? "bg-[#2563EB] text-white"
-                            : "text-[#5A6270] dark:text-[#969EAE]"
-                        }`}
-                      >
-                        Full
-                      </button>
-                    </div>
-                    <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D]">
-                      {SKIN_TONE_PRESETS.map((tone) => (
-                        <button
-                          key={tone.id}
-                          type="button"
-                          onClick={() => handleSelectSkinTone(tone.id)}
-                          title={`Skin tone: ${tone.label}`}
-                          className={`w-3.5 h-3.5 rounded-full border transition-transform ${
-                            skinToneId === tone.id
-                              ? "scale-125 border-[#2563EB] ring-1 ring-[#2563EB]"
-                              : "border-black/20 dark:border-white/20 hover:scale-110"
-                          }`}
-                          style={{ backgroundColor: tone.hex }}
-                        />
-                      ))}
-                    </div>
                     <button
                       type="button"
                       onClick={() => setXrayFrame((v) => !v)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                         xrayFrame
-                          ? "bg-[#E8F0FE] dark:bg-[#222D42] border-[#93B8FA] dark:border-[#395589] text-[#2563EB] dark:text-[#7BA8FA]"
-                          : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] text-[#5A6270] dark:text-[#969EAE]"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
                       }`}
                     >
                       X-Ray Frame
@@ -6410,7 +6276,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                         cardiacPulse
                           ? "bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/50 text-rose-700 dark:text-rose-300"
-                          : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] text-[#5A6270] dark:text-[#969EAE]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
                       }`}
                     >
                       <Activity className="w-3 h-3" />
@@ -6421,8 +6287,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       onClick={() => setShowPins((v) => !v)}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                         showPins
-                          ? "bg-[#E8F0FE] dark:bg-[#222D42] border-[#93B8FA] dark:border-[#395589] text-[#2563EB] dark:text-[#7BA8FA]"
-                          : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] text-[#5A6270] dark:text-[#969EAE]"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                          : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
                       }`}
                     >
                       <MapPin className="w-3 h-3" />
@@ -6436,7 +6302,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
                           showPathology
                             ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300"
-                            : "bg-[#F5F7FA] dark:bg-[#20232B] border-[#E2E7F0] dark:border-[#2E323D] text-[#5A6270] dark:text-[#969EAE]"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
                         }`}
                       >
                         <ShieldAlert className="w-3 h-3" />
@@ -6444,24 +6310,23 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       </button>
                     )}
 
-                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D] text-[10.5px] font-semibold">
-                      <span className="px-1.5 text-[#5A6270] dark:text-[#969EAE]">Peel Layer:</span>
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10.5px] font-semibold">
+                      <span className="px-1.5 text-[var(--text-muted)]">Peel Layer:</span>
                       <button
                         type="button"
-                        onClick={() => applyPeelLayer(Math.max(0, peelLayer - 1) as 0 | 1 | 2 | 3 | 4)}
+                        onClick={() => applyPeelLayer(Math.max(0, peelLayer - 1) as 0 | 1 | 2 | 3)}
                         disabled={peelLayer === 0}
                         title="Restore 1 anatomical layer outward"
-                        className="px-1.5 py-0.5 rounded-md bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] disabled:opacity-40"
+                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40"
                       >
                         −
                       </button>
                       {(
                         [
                           { lvl: 0, label: "Intact" },
-                          { lvl: 1, label: "No Skin" },
-                          { lvl: 2, label: "Muscle Ghost" },
-                          { lvl: 3, label: "Deep Viscera" },
-                          { lvl: 4, label: "Core" },
+                          { lvl: 1, label: "Muscle Ghost" },
+                          { lvl: 2, label: "Deep Viscera" },
+                          { lvl: 3, label: "Core" },
                         ] as const
                       ).map((step) => (
                         <button
@@ -6470,8 +6335,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           onClick={() => applyPeelLayer(step.lvl)}
                           className={`px-1.5 py-0.5 rounded-md transition-colors ${
                             peelLayer === step.lvl
-                              ? "bg-[#2563EB] text-white"
-                              : "text-[#5A6270] dark:text-[#969EAE] hover:text-[#1D222B] dark:hover:text-white"
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           {step.label}
@@ -6479,17 +6344,17 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       ))}
                       <button
                         type="button"
-                        onClick={() => applyPeelLayer(Math.min(4, peelLayer + 1) as 0 | 1 | 2 | 3 | 4)}
-                        disabled={peelLayer === 4}
+                        onClick={() => applyPeelLayer(Math.min(3, peelLayer + 1) as 0 | 1 | 2 | 3)}
+                        disabled={peelLayer === 3}
                         title="Peel 1 anatomical layer deeper"
-                        className="px-1.5 py-0.5 rounded-md bg-white dark:bg-[#171920] text-[#1D222B] dark:text-[#E5E9F0] disabled:opacity-40"
+                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40"
                       >
                         +
                       </button>
                     </div>
 
-                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#F5F7FA] dark:bg-[#20232B] border border-[#E2E7F0] dark:border-[#2E323D]">
-                      <span className="text-[11px] font-medium text-[#4A505B] dark:text-[#B8BFCC]">
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
                         Explode
                       </span>
                       <input
@@ -6498,9 +6363,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         max={100}
                         value={explodeAmount}
                         onChange={(e) => setExplodeAmount(Number(e.target.value))}
-                        className="w-20 accent-[#2563EB] cursor-pointer"
+                        className="w-20 accent-[var(--color-accent)] cursor-pointer"
                       />
-                      <span className="text-[10px] font-mono tabular-nums text-[#6B7280] w-7 text-right">
+                      <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)] w-7 text-right">
                         {explodeAmount}%
                       </span>
                     </div>
@@ -6508,8 +6373,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {clipMode !== "off" && (
-                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#E8F0FE] dark:bg-[#222D42] border border-[#93B8FA] dark:border-[#395589]">
-                        <span className="text-[10px] font-semibold text-[#2563EB] dark:text-[#7BA8FA]">
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40">
+                        <span className="text-[10px] font-semibold text-[var(--color-accent)]">
                           Slice
                         </span>
                         <input
@@ -6520,11 +6385,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           onChange={(e) =>
                             setClipSlicePercent(Number(e.target.value))
                           }
-                          className="w-20 accent-[#2563EB] cursor-pointer"
+                          className="w-20 accent-[var(--color-accent)] cursor-pointer"
                         />
                       </div>
                     )}
-                    <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#F1F5FA] dark:bg-[#13151B]">
+                    <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[var(--bg-elevated)]">
                       {(
                         [
                           { id: "off", label: "Whole" },
@@ -6539,8 +6404,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           onClick={() => setClipMode(pl.id)}
                           className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors ${
                             clipMode === pl.id
-                              ? "bg-white dark:bg-[#232732] text-[#2563EB] dark:text-[#7BA8FA] shadow-2xs"
-                              : "text-[#5A6270] dark:text-[#969EAE]"
+                              ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                              : "text-[var(--text-muted)]"
                           }`}
                         >
                           {pl.label}

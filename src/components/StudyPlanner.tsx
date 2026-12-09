@@ -113,6 +113,9 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
   const [wsLoading, setWsLoading] = useState(false);
   const [wsError, setWsError] = useState<string | null>(null);
 
+  // Task filter ("all" | "pending")
+  const [taskFilter, setTaskFilter] = useState<"all" | "pending">("all");
+
   // Explicit Confirmation Dialog before Calendar/Tasks mutation
   const [pendingSyncTask, setPendingSyncTask] = useState<{
     task: StudyTask;
@@ -121,6 +124,15 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
   const timetableFileRef = useRef<HTMLInputElement>(null);
   const notesFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!pendingSyncTask) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPendingSyncTask(null);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingSyncTask]);
 
   useEffect(() => {
     return initWorkspaceAuth(
@@ -272,6 +284,17 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
     () => tasks.filter((t) => t.completed).length,
     [tasks]
   );
+
+  const pendingCount = tasks.length - doneCount;
+
+  const visibleTasks = useMemo(
+    () => (taskFilter === "pending" ? tasks.filter((t) => !t.completed) : tasks),
+    [tasks, taskFilter]
+  );
+
+  const handleClearCompleted = () => {
+    tasks.filter((t) => t.completed).forEach((t) => onDeleteTask(t.id));
+  };
 
   const upcomingExams = useMemo(
     () =>
@@ -501,13 +524,13 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
                 placeholder="Add a quick study task..."
-                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-[#F8FAFD] dark:bg-[#131314] text-sm outline-none"
+                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-sm outline-none focus:border-[var(--color-accent)]"
               />
               <input
                 type="time"
                 value={quickTime}
                 onChange={(e) => setQuickTime(e.target.value)}
-                className="px-2.5 py-2 rounded-xl bg-[#F8FAFD] dark:bg-[#131314] text-xs font-mono tabular-nums"
+                className="px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs font-mono tabular-nums"
               />
               <input
                 type="number"
@@ -516,47 +539,111 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 step={5}
                 value={quickDuration}
                 onChange={(e) => setQuickDuration(Number(e.target.value))}
-                className="w-16 px-2.5 py-2 rounded-xl bg-[#F8FAFD] dark:bg-[#131314] text-xs font-mono tabular-nums"
+                className="w-16 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs font-mono tabular-nums"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium whitespace-nowrap cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add
               </button>
             </form>
 
+            {/* Task List Toolbar */}
+            {tasks.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                  <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                    {pendingCount} pending
+                  </span>
+                  {doneCount > 0 && (
+                    <span>· {doneCount} completed</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTaskFilter("all")}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                        taskFilter === "all"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      All ({tasks.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTaskFilter("pending")}
+                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
+                        taskFilter === "pending"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Pending ({pendingCount})
+                    </button>
+                  </div>
+
+                  {doneCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearCompleted}
+                      className="px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-muted)] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                    >
+                      Clear completed
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Task List */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] divide-y divide-[#E9EEF6] dark:divide-[#282A2C]">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] divide-y divide-[var(--border-dim)]">
               {tasks.length === 0 ? (
-                <div className="p-8 text-center text-sm text-[#5F6368]">
+                <div className="p-8 text-center text-sm text-[var(--text-muted)]">
                   No study tasks yet. Upload your timetable above or add a light task!
                 </div>
+              ) : visibleTasks.length === 0 ? (
+                <div className="p-8 text-center space-y-2">
+                  <p className="text-sm text-[var(--text-muted)]">
+                    All caught up! Everything on your list is checked off.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTaskFilter("all")}
+                    className="text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                  >
+                    Show completed tasks
+                  </button>
+                </div>
               ) : (
-                tasks.map((task) => (
+                visibleTasks.map((task) => (
                   <div
                     key={task.id}
                     className={`p-4 flex items-start justify-between gap-3 transition-colors ${
-                      task.completed ? "opacity-65 bg-[#F8FAFD] dark:bg-[#18191B]" : ""
+                      task.completed ? "opacity-65 bg-[var(--bg-elevated)]" : ""
                     }`}
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <button
                         onClick={() => onToggleTask(task.id)}
                         aria-label="Toggle task completion"
-                        className="mt-0.5 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0"
+                        className="mt-0.5 text-[var(--color-accent)] shrink-0 cursor-pointer"
                       >
                         {task.completed ? (
                           <CheckCircle2 className="w-5 h-5" />
                         ) : (
-                          <Circle className="w-5 h-5 text-[#80868B]" />
+                          <Circle className="w-5 h-5 text-[var(--text-muted)]" />
                         )}
                       </button>
 
                       <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                          <span className="font-mono tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3] font-medium">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                          <span className="font-mono tabular-nums text-[var(--text-primary)] font-medium">
                             {task.dayLabel} · {task.suggestedTime}
                           </span>
                           <span aria-hidden="true">·</span>
@@ -570,15 +657,15 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                         <p
                           className={`text-sm sm:text-[15px] font-medium ${
                             task.completed
-                              ? "line-through text-[#5F6368]"
-                              : "text-[#1F1F1F] dark:text-[#E3E3E3]"
+                              ? "line-through text-[var(--text-muted)]"
+                              : "text-[var(--text-primary)]"
                           }`}
                         >
                           {task.title}
                         </p>
 
                         {task.gentleTip && (
-                          <p className="text-xs text-[#444746] dark:text-[#C4C7C5]">
+                          <p className="text-xs text-[var(--text-muted)]">
                             {task.gentleTip}
                           </p>
                         )}
@@ -593,7 +680,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                               setPendingSyncTask({ task, target: "calendar" })
                             }
                             title="Add to Google Calendar"
-                            className="p-1.5 rounded-lg text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                            className="p-1.5 rounded-lg text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                           >
                             <CalendarPlus className="w-4 h-4" />
                           </button>
@@ -602,7 +689,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                               setPendingSyncTask({ task, target: "tasks" })
                             }
                             title="Add to Google Tasks"
-                            className="p-1.5 rounded-lg text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                            className="p-1.5 rounded-lg text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                           >
                             <ListTodo className="w-4 h-4" />
                           </button>
@@ -611,7 +698,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                       <button
                         onClick={() => onDeleteTask(task.id)}
                         aria-label="Delete task"
-                        className="p-1.5 rounded-lg text-[#5F6368] hover:text-red-600 dark:hover:text-red-400"
+                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -625,10 +712,10 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
           {/* Right 5 cols: Google Calendar & Tasks + Exam Goals */}
           <div className="lg:col-span-5 space-y-5">
             {/* Google Calendar & Tasks Integration Card */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <Calendar className="w-4 h-4 text-[var(--color-accent)]" />
                   <h2 className="font-display text-base font-semibold">
                     Google Calendar & Tasks
                   </h2>
@@ -639,7 +726,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                       signOutWorkspace();
                       setWorkspaceUser(null);
                     }}
-                    className="inline-flex items-center gap-1 text-xs text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                    className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     Sign out
@@ -649,14 +736,14 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
               {!workspaceUser ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     Connect your Google account to view today&apos;s calendar events and send suggested study tasks straight to Google Calendar & Google Tasks.
                   </p>
 
                   {isWorkspaceConfigured ? (
                     <button
                       onClick={handleGoogleSignIn}
-                      className="inline-flex items-center gap-3 px-4 py-2.5 rounded-full border border-[#747775] bg-white text-[#1F1F1F] text-sm font-medium hover:bg-[#F8FAFD] transition-colors"
+                      className="inline-flex items-center gap-3 px-4 py-2.5 rounded-full border border-[#747775] bg-white text-[#1F1F1F] text-sm font-medium hover:bg-[#F8FAFD] transition-colors cursor-pointer"
                     >
                       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
                         <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
@@ -667,7 +754,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                       Sign in with Google
                     </button>
                   ) : (
-                    <div className="rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] p-3 text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                    <div className="rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-3 text-xs text-[var(--text-muted)] leading-relaxed">
                       Accept the Google Calendar & Tasks card in the workspace prompt to enable live Google sign-in, or use <strong>Export .ics Calendar</strong> above right away!
                     </div>
                   )}
@@ -680,12 +767,12 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Signed in as {workspaceUser.email}
                   </p>
 
                   {wsLoading && (
-                    <div className="flex items-center gap-2 text-xs text-[#5F6368]">
+                    <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       Syncing with Google...
                     </div>
@@ -693,7 +780,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
                         Today&apos;s Google Calendar ({calEvents.length})
                       </p>
                       {calEvents.length > 0 && (
@@ -706,16 +793,16 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                             setTimetableText(formatted);
                             setShowBuilder(true);
                           }}
-                          className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                          className="text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                         >
                           Plan around these
                         </button>
                       )}
                     </div>
                     {calEvents.length === 0 ? (
-                      <p className="text-xs text-[#5F6368]">No events scheduled today.</p>
+                      <p className="text-xs text-[var(--text-muted)]">No events scheduled today.</p>
                     ) : (
-                      <ul className="space-y-1 text-xs text-[#444746] dark:text-[#C4C7C5]">
+                      <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                         {calEvents.slice(0, 5).map((ev) => (
                           <li key={ev.id} className="truncate">
                             · {ev.summary}
@@ -725,14 +812,14 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                     )}
                   </div>
 
-                  <div className="space-y-1.5 pt-2 border-t border-[#E9EEF6] dark:border-[#282A2C]">
-                    <p className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  <div className="space-y-1.5 pt-2 border-t border-[var(--border-dim)]">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
                       Google Tasks ({googleTasks.length})
                     </p>
                     {googleTasks.length === 0 ? (
-                      <p className="text-xs text-[#5F6368]">No Google Tasks found.</p>
+                      <p className="text-xs text-[var(--text-muted)]">No Google Tasks found.</p>
                     ) : (
-                      <ul className="space-y-1 text-xs text-[#444746] dark:text-[#C4C7C5]">
+                      <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                         {googleTasks.slice(0, 5).map((gt) => (
                           <li key={gt.id} className="truncate">
                             {gt.status === "completed" ? "✓" : "○"} {gt.title}
@@ -746,14 +833,14 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
             </div>
 
             {/* Goal Milestones */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-semibold">
                   Upcoming Goals
                 </h2>
                 <button
                   onClick={() => setShowAddExam((v) => !v)}
-                  className="text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                  className="text-xs font-medium text-[var(--color-accent)] cursor-pointer"
                 >
                   {showAddExam ? "Close" : "+ Add Goal"}
                 </button>
@@ -769,7 +856,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                     setExamDate("");
                     setShowAddExam(false);
                   }}
-                  className="space-y-2 pt-2 border-t border-[#E9EEF6] dark:border-[#282A2C]"
+                  className="space-y-2 pt-2 border-t border-[var(--border-dim)]"
                 >
                   <input
                     type="text"
@@ -777,7 +864,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                     value={examName}
                     onChange={(e) => setExamName(e.target.value)}
                     placeholder="e.g., Anatomy Practical"
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
                   />
                   <div className="flex gap-2">
                     <input
@@ -785,11 +872,11 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                       required
                       value={examDate}
                       onChange={(e) => setExamDate(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs font-mono"
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs font-mono"
                     />
                     <button
                       type="submit"
-                      className="px-3.5 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                      className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
                     >
                       Save
                     </button>
@@ -797,7 +884,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 </form>
               )}
 
-              <div className="divide-y divide-[#E9EEF6] dark:divide-[#282A2C]">
+              <div className="divide-y divide-[var(--border-dim)]">
                 {exams.map((exam) => {
                   const days = getDaysUntil(exam.date);
                   return (
@@ -809,13 +896,13 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                         {exam.name}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-xs tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                        <span className="font-mono text-xs tabular-nums text-[var(--color-accent)]">
                           {days >= 0 ? `${days}d away` : "Completed"}
                         </span>
                         <button
                           onClick={() => onDeleteExam(exam.id)}
                           aria-label="Remove goal"
-                          className="p-1 text-[#5F6368] hover:text-red-600"
+                          className="p-1 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -832,13 +919,13 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
       {/* Explicit Confirmation Modal Before Workspace Mutation */}
       {pendingSyncTask && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-md rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-md rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4 shadow-xl">
             <h3 className="font-display text-lg font-semibold">
               {pendingSyncTask.target === "calendar"
                 ? "Add Study Block to Google Calendar?"
                 : "Add Study Task to Google Tasks?"}
             </h3>
-            <p className="text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+            <p className="text-sm text-[var(--text-muted)] leading-relaxed">
               This will create a new{" "}
               {pendingSyncTask.target === "calendar"
                 ? `calendar event at ${pendingSyncTask.task.suggestedTime} (${pendingSyncTask.task.durationMinutes} min)`
@@ -848,13 +935,13 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setPendingSyncTask(null)}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5]"
+                className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleConfirmSync}
-                className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
               >
                 Confirm & Add
               </button>

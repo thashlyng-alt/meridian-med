@@ -849,22 +849,7 @@ export function buildFullHumanAnatomy(isSoftwareGl: boolean): BuiltAnatomyScene 
     mammaryMat
   );
 
-  // =====================================================================
-  // 9. INTEGUMENTARY SYSTEM (REALISTIC ARTICULATED SKIN ENVELOPE)
-  // =====================================================================
-  const synthSkin = buildSyntheticIntegumentaryGroup(undefined, undefined, {
-    toneHex: SKIN_TONE_PRESETS[1].hex,
-    includeMammaryGlands: true,
-  });
-  for (const m of synthSkin.meshes) {
-    registerPart(
-      m,
-      (m.userData.structureId as string) || "integument_layers",
-      "integumentary",
-      { sex: m.userData.sex as "male" | "female" | undefined }
-    );
-  }
-  disposables.push(...synthSkin.disposables);
+  // Integumentary synthetic loft omitted (real Z-Anatomy GLB assets cover 8 core anatomical systems)
 
   // =====================================================================
   // 1. SKELETAL SYSTEM

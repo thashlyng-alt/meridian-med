@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useTheme, ThemeName, AccentHue } from '../ThemeContext';
 import { Palette, X, Moon, Sun, Leaf, Heart, Cloud, BookOpen, Check } from 'lucide-react';
 
@@ -85,6 +85,15 @@ const ACCENTS: { id: AccentHue; color: string; name: string }[] = [
 
 export const ThemeModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { theme, accent, setTheme, setAccent } = useTheme();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

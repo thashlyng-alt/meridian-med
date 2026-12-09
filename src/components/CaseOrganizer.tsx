@@ -515,14 +515,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-[#5F6368]" />
+            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)]" />
             <select
               aria-label="Filter by course"
               value={courseFilter}
               onChange={(e) =>
                 setCourseFilter(e.target.value as CourseId | "biomedical" | "all")
               }
-              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
             >
               <option value="all">All Courses</option>
               <option value="biomedical">Biomedical Blocks</option>
@@ -537,7 +537,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               aria-label="Filter by term or exam"
               value={termFilter}
               onChange={(e) => setTermFilter(e.target.value as TermPeriod)}
-              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
             >
               <option value="all">All Terms</option>
               {getAllTerms(profile).map((t) => (
@@ -551,7 +551,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               aria-label="Filter by body system"
               value={systemFilter}
               onChange={(e) => setSystemFilter(e.target.value as BodySystemId)}
-              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
             >
               <option value="all">All Systems</option>
               {BODY_SYSTEMS.map((b) => (
@@ -567,7 +567,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               onChange={(e) =>
                 setMasteryFilter(e.target.value as MasteryFilter)
               }
-              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
             >
               <option value="all">All Status</option>
               <option value="needs_review">Needs Review (0%)</option>
@@ -575,14 +575,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               <option value="mastered">Mastered (100%)</option>
             </select>
 
-            <span className="inline-flex items-center gap-1 text-xs text-[#5F6368] pl-1">
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] pl-1">
               <ArrowUpDown className="w-3.5 h-3.5" />
             </span>
             <select
               aria-label="Sort cases"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
             >
               <option value="manual">Sort: Custom / Pinned Order</option>
               <option value="priority">Sort: High-Yield Priority</option>
@@ -597,9 +597,9 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       {/* Main Split Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Left List: Sorted & Rearrangeable Cases */}
-        <aside className="w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] overflow-y-auto p-3 space-y-2 max-h-[38vh] lg:max-h-none">
+        <aside className="w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] bg-[var(--bg-surface)] overflow-y-auto p-3 space-y-2 max-h-[38vh] lg:max-h-none">
           {filteredCases.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            <div className="p-6 text-center text-xs text-[var(--text-muted)]">
               No cases match your filters. Try clearing filters or upload slides to auto-sort!
             </div>
           ) : (
@@ -621,18 +621,33 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   }}
                   className={`group p-3.5 rounded-2xl border cursor-pointer transition-colors space-y-2 ${
                     isSelected
-                      ? "bg-[#F0F4F9] dark:bg-[#282A2C] border-[#0B57D0] dark:border-[#A8C7FA]"
-                      : "bg-[#F8FAFD] dark:bg-[#18191B] border-[#E9EEF6] dark:border-[#282A2C] hover:border-[#CBD5E1] dark:hover:border-[#3C4043]"
+                      ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-dim)] hover:border-[var(--color-accent)]/40"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: meta?.swatchHex || "#0B57D0" }}
+                        style={{ backgroundColor: meta?.swatchHex || "var(--color-accent)" }}
                       />
-                      <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] truncate">
-                        {c.blockWeek}
+                      <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
+                        {c.blockWeek} ·{" "}
+                        <span
+                          className={
+                            c.priority === "high"
+                              ? "text-rose-600 dark:text-rose-400 font-semibold"
+                              : c.priority === "medium"
+                              ? "text-amber-700 dark:text-amber-400 font-medium"
+                              : "text-[var(--text-muted)]"
+                          }
+                        >
+                          {c.priority === "high"
+                            ? "High priority"
+                            : c.priority === "medium"
+                            ? "Medium"
+                            : "Low"}
+                        </span>
                       </span>
                     </div>
                     <div
@@ -645,8 +660,8 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           title={c.pinned ? "Unpin case" : "Pin case to top"}
                           className={`p-0.5 rounded ${
                             c.pinned
-                              ? "text-[#0B57D0] dark:text-[#A8C7FA]"
-                              : "opacity-0 group-hover:opacity-100 text-[#5F6368] hover:text-[#0B57D0]"
+                              ? "text-[var(--color-accent)]"
+                              : "opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                           }`}
                         >
                           <Pin
@@ -660,55 +675,44 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           <button
                             onClick={() => onMoveCase(c.id, "up")}
                             title="Move up"
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
                           <button
                             onClick={() => onMoveCase(c.id, "down")}
                             title="Move down"
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
                         </>
                       )}
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-md uppercase tracking-wide ${
-                          c.priority === "high"
-                            ? "bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
-                            : c.priority === "medium"
-                            ? "bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300"
-                            : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-                        }`}
-                      >
-                        {c.priority}
-                      </span>
                       <button
                         onClick={() => onDeleteCase(c.id)}
                         aria-label="Delete case"
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[#5F6368] hover:text-red-600"
+                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-red-600"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  <h3 className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] leading-snug">
+                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)] leading-snug">
                     {c.title}
                   </h3>
 
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                       <span>
                         {c.learningObjectives.filter((o) => o.mastered).length}/
                         {c.learningObjectives.length} LOs mastered
                       </span>
                       <span className="font-mono tabular-nums">{pct}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[#DDE3EA] dark:bg-[#333537] overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
                       <div
-                        className="h-full bg-[#0B57D0] dark:bg-[#A8C7FA] transition-all"
+                        className="h-full bg-[var(--color-accent)] transition-all"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -723,20 +727,20 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         <section className="flex-1 overflow-y-auto p-4 sm:p-7">
           {activeCase ? (
             <div className="max-w-4xl mx-auto space-y-6">
-              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 space-y-4">
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-medium">
                     <span
                       className="w-2.5 h-2.5 rounded-full"
                       style={{
-                        backgroundColor: sysMeta?.swatchHex || "#0B57D0",
+                        backgroundColor: sysMeta?.swatchHex || "var(--color-accent)",
                       }}
                     />
-                    <span className="text-[#0B57D0] dark:text-[#A8C7FA]">
+                    <span className="text-[var(--color-accent)]">
                       {sysMeta?.name || activeCase.systemTag}
                     </span>
-                    <span className="text-[#5F6368]">·</span>
-                    <span className="text-[#5F6368] dark:text-[#9AA0A6]">
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span className="text-[var(--text-muted)]">
                       {activeCase.blockWeek}
                     </span>
                   </div>
@@ -744,7 +748,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => onOpenCaseInNotebook(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 whitespace-nowrap"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
                       Study with Buddy
@@ -758,21 +762,21 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           text: `${activeCase.title}\n${activeCase.patientVignette}\nLearning Objectives:\n${activeCase.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${activeCase.slideSummaries.join("\n")}`,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
                     >
                       <Box className="w-3.5 h-3.5" />
                       Tailor 3D Atlas
                     </button>
                     <button
                       onClick={() => handleScheduleCasePlan(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
                     >
                       <CalendarPlus className="w-3.5 h-3.5" />
                       Planner
                     </button>
                     <button
                       onClick={() => onGenerateCardsFromCase(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#004A77] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       Recall
@@ -780,23 +784,23 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   </div>
                 </div>
 
-                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
                   {activeCase.title}
                 </h2>
 
-                <div className="rounded-2xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] flex items-center gap-1.5">
+                <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-4 space-y-1">
+                  <p className="text-xs font-semibold text-[var(--color-accent)] flex items-center gap-1.5">
                     <Stethoscope className="w-3.5 h-3.5" />
                     Clinical Case Presentation
                   </p>
-                  <p className="text-sm text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                  <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                     {activeCase.patientVignette}
                   </p>
                 </div>
 
                 {activeCase.uctContext && (
-                  <div className="rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] px-4 py-3 text-xs leading-relaxed">
-                    <strong className="text-[#0B57D0] dark:text-[#A8C7FA]">
+                  <div className="rounded-2xl bg-[var(--color-accent-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--text-primary)]">
+                    <strong className="text-[var(--color-accent)]">
                       UCT / South African Clinical Context:{" "}
                     </strong>
                     {activeCase.uctContext}
@@ -805,12 +809,12 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </div>
 
               {/* Learning Objectives Checklist */}
-              <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 sm:p-6 space-y-3">
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="font-display text-base font-semibold">
                     Mapped Learning Objectives
                   </h3>
-                  <span className="text-xs font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                  <span className="text-xs font-mono tabular-nums text-[var(--color-accent)]">
                     {getMasteryPct(activeCase)}% mastered
                   </span>
                 </div>
@@ -820,18 +824,18 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                     <button
                       key={obj.id}
                       onClick={() => onToggleObjective(activeCase.id, obj.id)}
-                      className="w-full text-left flex items-start gap-3 p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] hover:border-[#0B57D0]/50 transition-colors"
+                      className="w-full text-left flex items-start gap-3 p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] hover:border-[var(--color-accent)]/50 transition-colors"
                     >
                       {obj.mastered ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       ) : (
-                        <Circle className="w-4 h-4 text-[#80868B] shrink-0 mt-0.5" />
+                        <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                       )}
                       <span
                         className={`text-sm leading-relaxed ${
                           obj.mastered
                             ? "line-through opacity-70"
-                            : "text-[#1F1F1F] dark:text-[#E3E3E3]"
+                            : "text-[var(--text-primary)]"
                         }`}
                       >
                         {obj.text}
@@ -854,11 +858,11 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                     value={newObjText}
                     onChange={(e) => setNewObjText(e.target.value)}
                     placeholder="Add custom learning objective to this case..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
                   />
                   <button
                     type="submit"
-                    className="px-3 py-2 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    className="px-3 py-2 rounded-xl bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
                   >
                     + Add LO
                   </button>
@@ -866,36 +870,36 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
-                  <h3 className="font-display text-sm font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
+                  <h3 className="font-display text-sm font-semibold text-[var(--color-accent)]">
                     Efficient Teaching & Learning Plan
                   </h3>
-                  <div className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed whitespace-pre-line">
+                  <div className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed whitespace-pre-line">
                     {activeCase.teachingPlan}
                   </div>
                 </div>
 
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
                   <h3 className="font-display text-sm font-semibold text-amber-700 dark:text-amber-300">
                     Exam Prep Strategy (UCT & AMBOSS)
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                  <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
                     {activeCase.examPrepStrategy}
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
                   <h3 className="font-display text-sm font-semibold">
                     Sorted Slide Takeaways
                   </h3>
                   {activeCase.slideSummaries.length === 0 ? (
-                    <p className="text-xs text-[#5F6368]">
+                    <p className="text-xs text-[var(--text-muted)]">
                       No slide summaries mapped yet.
                     </p>
                   ) : (
-                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[var(--text-muted)]">
                       {activeCase.slideSummaries.map((s, i) => (
                         <li key={i}>{s}</li>
                       ))}
@@ -903,16 +907,16 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   )}
                 </div>
 
-                <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-2.5">
+                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
                   <h3 className="font-display text-sm font-semibold text-emerald-700 dark:text-emerald-300">
                     AMBOSS High-Yield Pearls
                   </h3>
                   {activeCase.ambossPearls.length === 0 ? (
-                    <p className="text-xs text-[#5F6368]">
+                    <p className="text-xs text-[var(--text-muted)]">
                       Ask Study Buddy to extract pearls for this case.
                     </p>
                   ) : (
-                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[#444746] dark:text-[#C4C7C5]">
+                    <ul className="list-disc pl-4 space-y-1.5 text-xs sm:text-sm text-[var(--text-muted)]">
                       {activeCase.ambossPearls.map((p, i) => (
                         <li key={i}>{p}</li>
                       ))}
@@ -922,7 +926,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </div>
             </div>
           ) : (
-            <div className="h-full flex items-center justify-center text-sm text-[#5F6368]">
+            <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">
               Select or upload slides to create your first UCT Case!
             </div>
           )}
@@ -934,21 +938,21 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
           <form
             onSubmit={handleAutoSortIntoCases}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl"
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display text-lg font-semibold">
                   Upload Lecture PDFs, Slides & Learning Objectives
                 </h3>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   We&apos;ll sort them into coherent UCT PBL cases, map every objective, and tag them by Course &amp; Term.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSorterModal(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -964,7 +968,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   onChange={(e) =>
                     setSorterCourse(e.target.value as CourseId | "biomedical")
                   }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 >
                   <option value="biomedical">Biomedical Organ Blocks</option>
                   {getAllCourses(profile).map((c) => (
@@ -983,7 +987,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   onChange={(e) =>
                     setSorterTerm(e.target.value as SpecificTermPeriod)
                   }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 >
                   {getAllTerms(profile).map((t) => (
                     <option key={t.id} value={t.id}>
@@ -1004,14 +1008,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                     <button
                       type="button"
                       onClick={() => setCloudTargetField("slides")}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent)] hover:underline"
                     >
                       <Cloud className="w-3 h-3" /> Cloud Drive
                     </button>
                     <button
                       type="button"
                       onClick={handleImportNotebookSources}
-                      className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                      className="text-[11px] font-medium text-[var(--color-accent)] hover:underline"
                     >
                       Use Notebook
                     </button>
@@ -1032,7 +1036,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   value={slidesText}
                   onChange={(e) => setSlidesText(e.target.value)}
                   placeholder="Paste slide deck text, lecture handouts, or drop files above..."
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs"
                 />
               </div>
 
@@ -1044,7 +1048,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   <button
                     type="button"
                     onClick={() => setCloudTargetField("objectives")}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent)] hover:underline"
                   >
                     <Cloud className="w-3 h-3" /> Cloud Drive
                   </button>
@@ -1064,7 +1068,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   value={objectivesText}
                   onChange={(e) => setObjectivesText(e.target.value)}
                   placeholder="Paste your UCT block learning objectives or drop LO files above..."
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] p-3 text-xs"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs"
                 />
               </div>
             </div>
@@ -1090,7 +1094,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   readingFiles ||
                   (!slidesText.trim() && !objectivesText.trim())
                 }
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium disabled:opacity-60 hover:brightness-110"
               >
                 {sorting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1111,7 +1115,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
           <form
             onSubmit={handleCreateManualCase}
-            className="w-full max-w-lg rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl"
+            className="w-full max-w-lg rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold">
@@ -1137,7 +1141,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   value={manualTitle}
                   onChange={(e) => setManualTitle(e.target.value)}
                   placeholder="e.g., Community-Acquired Pneumonia"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 />
               </div>
               <div>
@@ -1149,7 +1153,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                     type="text"
                     value={manualBlock}
                     onChange={(e) => setManualBlock(e.target.value)}
-                    className="flex-1 px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="flex-1 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                   />
                   <select
                     value={manualSystem}
@@ -1158,7 +1162,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                         e.target.value as Exclude<BodySystemId, "all">
                       )
                     }
-                    className="px-2 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="px-2 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                   >
                     {BODY_SYSTEMS.map((b) => (
                       <option key={b.id} value={b.id}>
@@ -1180,7 +1184,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   onChange={(e) =>
                     setManualCourse(e.target.value as CourseId | "biomedical")
                   }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 >
                   <option value="biomedical">Biomedical Organ Blocks</option>
                   {getAllCourses(profile).map((c) => (
@@ -1199,7 +1203,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   onChange={(e) =>
                     setManualTerm(e.target.value as SpecificTermPeriod)
                   }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 >
                   {getAllTerms(profile).map((t) => (
                     <option key={t.id} value={t.id}>
@@ -1219,7 +1223,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 value={manualVignette}
                 onChange={(e) => setManualVignette(e.target.value)}
                 placeholder="Patient presentation or case stem..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
               />
             </div>
 
@@ -1232,7 +1236,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 value={manualObjectivesRaw}
                 onChange={(e) => setManualObjectivesRaw(e.target.value)}
                 placeholder="Objective 1&#10;Objective 2"
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
               />
             </div>
 
@@ -1246,7 +1250,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110"
               >
                 Create Case
               </button>

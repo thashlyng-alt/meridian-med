@@ -16,7 +16,7 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={install}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F0F4F9] dark:bg-[#1E1F20] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] hover:brightness-95 text-xs font-medium text-[var(--color-accent)] transition-all whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Install App</span>
@@ -26,9 +26,9 @@ export const PWAInstallButton: React.FC = () => {
           type="button"
           onClick={() => setShowGuide(true)}
           title="Install Meridian Med on your phone, tablet, or laptop"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <MonitorSmartphone className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+          <MonitorSmartphone className="w-3.5 h-3.5 text-[var(--color-accent)]" />
           <span className="hidden sm:inline">Get App</span>
         </button>
       )}
@@ -40,42 +40,42 @@ export const PWAInstallButton: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-xl"
+            className="w-full max-w-md rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
                 Install Meridian Med
               </h3>
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
                 aria-label="Close install guide"
-                className="p-1.5 rounded-lg text-[#5F6368] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {isIOS ? (
-              <div className="space-y-2 text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+              <div className="space-y-2 text-sm text-[var(--text-muted)] leading-relaxed">
                 <p>Save Meridian Med to your iPhone or iPad home screen for full-screen offline study:</p>
                 <ol className="list-decimal pl-5 space-y-1">
-                  <li>Tap the <strong>Share</strong> icon in Safari&apos;s toolbar.</li>
-                  <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                  <li>Tap the <strong className="text-[var(--text-primary)]">Share</strong> icon in Safari&apos;s toolbar.</li>
+                  <li>Scroll down and tap <strong className="text-[var(--text-primary)]">Add to Home Screen</strong>.</li>
                 </ol>
               </div>
             ) : (
-              <div className="space-y-2.5 text-sm text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+              <div className="space-y-2.5 text-sm text-[var(--text-muted)] leading-relaxed">
                 <p>Install Meridian Med as a standalone app on your phone, tablet, or laptop:</p>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>
-                    <strong>Desktop (Chrome / Edge):</strong> Click the install icon in the right side of the address bar or open browser menu → <em>Install Meridian Med</em>.
+                    <strong className="text-[var(--text-primary)]">Desktop (Chrome / Edge):</strong> Click the install icon in the right side of the address bar or open browser menu → <em>Install Meridian Med</em>.
                   </li>
                   <li>
-                    <strong>Android:</strong> Open browser menu (⋮) → <em>Add to Home screen</em> / <em>Install app</em>.
+                    <strong className="text-[var(--text-primary)]">Android:</strong> Open browser menu (⋮) → <em>Add to Home screen</em> / <em>Install app</em>.
                   </li>
                   <li>
-                    <strong>iPhone / iPad (Safari):</strong> Tap <em>Share</em> → <em>Add to Home Screen</em>.
+                    <strong className="text-[var(--text-primary)]">iPhone / iPad (Safari):</strong> Tap <em>Share</em> → <em>Add to Home Screen</em>.
                   </li>
                 </ul>
               </div>
@@ -84,7 +84,7 @@ export const PWAInstallButton: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowGuide(false)}
-              className="w-full py-2.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-sm font-medium cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-sm font-medium cursor-pointer"
             >
               Got it
             </button>

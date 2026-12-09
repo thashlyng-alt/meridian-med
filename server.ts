@@ -34,21 +34,64 @@ const FIREBASE_PROJECT_ID: string = (() => {
 
 function normalizeGeminiModel(raw: string | undefined, fallback: string): string {
   const val = (raw || "").trim();
-  if (!val || val === "gemini-3.5-flash-lite" || val === "gemini-3.5-flash") {
+  const lower = val.toLowerCase();
+  if (
+    !val ||
+    lower === "gemini-3.5-flash-lite" ||
+    lower === "gemini-3.5-flash" ||
+    lower.startsWith("gemini-1.5") ||
+    lower.startsWith("gemini-2.0") ||
+    lower === "gemini-pro"
+  ) {
     return fallback;
+  }
+  if (
+    lower === "hydrogen" ||
+    lower === "gemini-4-hydrogen" ||
+    lower === "gemini 4 hydrogen" ||
+    lower === "gemini-4-flash" ||
+    lower === "gemini 4 flash" ||
+    lower === "flash"
+  ) {
+    return "gemini-4-hydrogen";
+  }
+  if (
+    lower === "neon" ||
+    lower === "gemini-4-neon" ||
+    lower === "gemini 4 neon" ||
+    lower === "gemini 4" ||
+    lower === "gemini-4"
+  ) {
+    return "gemini-4-neon";
+  }
+  if (lower === "carbon" || lower === "gemini-4-carbon" || lower === "gemini 4 carbon") {
+    return "gemini-4-carbon";
+  }
+  if (lower === "argon" || lower === "gemini-4-argon" || lower === "gemini 4 argon") {
+    return "gemini-4-argon";
+  }
+  if (
+    lower === "lite" ||
+    lower === "3.1" ||
+    lower === "gemini-3.1" ||
+    lower === "gemini-3.1-flash-lite" ||
+    lower === "flash lite"
+  ) {
+    return "gemini-3.1-flash-lite";
   }
   return val;
 }
 
-// Fast free-tier-ready models with valid active aliases and reliable waterfall fallbacks
+// Primary model defaults to Gemini 4 Hydrogen with reliable Gemini 3.1 Flash Lite fallback
 const MODEL_NAME = normalizeGeminiModel(
   process.env.GEMINI_MODEL,
-  "gemini-3.1-flash-lite"
+  "gemini-4-hydrogen"
 );
 const FALLBACK_MODELS = [
-  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-4-hydrogen"),
-  "gemini-2.5-flash",
-].filter(Boolean);
+  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-3.1-flash-lite"),
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
 function shouldFallback(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -89,32 +132,50 @@ function setCachedStudio(key: string, data: any, ttlMinutes = 60) {
   studioCache.set(key, { data, expiry: Date.now() + ttlMinutes * 60 * 1000 });
 }
 
-// Waterfall retry through fast models when one is overloaded or throttled
+function sanitizeThinkingConfig(model: string, thinkingConfig: any) {
+  if (!thinkingConfig) return undefined;
+  if (!model.includes("3.") && !model.includes("4-")) return undefined;
+  const level = thinkingConfig.thinkingLevel;
+  if (model.startsWith("gemini-4-") && level === ThinkingLevel.MINIMAL) {
+    return { ...thinkingConfig, thinkingLevel: ThinkingLevel.LOW };
+  }
+  if (model.startsWith("gemini-3.") && level === ("XHIGH" as ThinkingLevel)) {
+    return { ...thinkingConfig, thinkingLevel: ThinkingLevel.HIGH };
+  }
+  return thinkingConfig;
+}
+
+// Waterfall retry through configured primary & fallback models
 function withRetry(fn: (params: any) => Promise<any>) {
   return async (params: any) => {
-    const models = [params.model, ...FALLBACK_MODELS].filter((v, i, a) => v && a.indexOf(v) === i);
+    const models = [params.model, ...FALLBACK_MODELS].filter(
+      (v, i, a) => v && a.indexOf(v) === i
+    );
     let lastErr: unknown;
     for (const model of models) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const supportsThinkingLevel =
-            model.includes("3.") || model.includes("4-");
-          const useParams = {
-            ...params,
+          const sanitizedThinking = sanitizeThinkingConfig(
             model,
-            config: {
-              ...params.config,
-              thinkingConfig: supportsThinkingLevel
-                ? params.config?.thinkingConfig
-                : undefined,
-            },
-          };
+            params.config?.thinkingConfig
+          );
+          const nextConfig = params.config
+            ? { ...params.config, thinkingConfig: sanitizedThinking }
+            : undefined;
+          const useParams = nextConfig
+            ? { ...params, model, config: nextConfig }
+            : { ...params, model };
           return await fn(useParams);
         } catch (err) {
           lastErr = err;
           const msg = err instanceof Error ? err.message : String(err);
-          const is404 = msg.includes("404") || msg.includes("NOT_FOUND") || msg.toLowerCase().includes("not found");
-          if (is404) break; // don't retry or sleep on a missing model—jump straight to next
+          const isMissingModel =
+            msg.includes("404") ||
+            msg.includes("NOT_FOUND") ||
+            msg.toLowerCase().includes("not found");
+          const isUnsupportedModelAccess =
+            msg.includes("403") || msg.includes("PERMISSION_DENIED");
+          if (isMissingModel || isUnsupportedModelAccess) break;
           if (!isOverloaded(err)) throw err;
           await sleep(200);
         }
@@ -139,7 +200,7 @@ function getAiClient(): GoogleGenAI {
     apiKey,
     httpOptions: {
       headers: {
-        "User-Agent": "meridian-med-v4",
+        "User-Agent": "aistudio-build",
       },
     },
   });

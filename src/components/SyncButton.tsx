@@ -69,7 +69,7 @@ export const SyncButton: React.FC<Props> = ({
     status === "synced"
       ? "bg-emerald-500"
       : status === "syncing" || isPulling
-      ? "bg-[var(--color-accent)] animate-pulse"
+      ? "bg-[var(--color-accent)]"
       : status === "offline"
       ? "bg-amber-500"
       : status === "error"

@@ -62,6 +62,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     decks[0]?.id || ""
   );
   const [studyFilter, setStudyFilter] = useState<"all" | "due" | "cram">("all");
+  const [gentleSprint, setGentleSprint] = useState(false);
   const [showForecast, setShowForecast] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -111,22 +112,28 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   );
 
   const activeItems = useMemo(() => {
-    if (isCombinedDueMode) return allDueItems;
-    if (!activeDeck) return [];
-    const cards =
-      studyFilter === "due"
-        ? activeDeck.cards.filter((c) => c.nextReviewAt <= now)
-        : studyFilter === "cram"
-        ? activeDeck.cards.filter(
-            (c) => c.easeFactor < 2.35 || c.intervalDays <= 2 || c.reviews === 0
-          )
-        : activeDeck.cards;
-    return cards.map((card) => ({
-      deckId: activeDeck.id,
-      deckTitle: activeDeck.title,
-      card,
-    }));
-  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, now]);
+    let base: Array<{ deckId: string; deckTitle: string; card: Flashcard }>;
+    if (isCombinedDueMode) {
+      base = allDueItems;
+    } else if (!activeDeck) {
+      base = [];
+    } else {
+      const cards =
+        studyFilter === "due"
+          ? activeDeck.cards.filter((c) => c.nextReviewAt <= now)
+          : studyFilter === "cram"
+          ? activeDeck.cards.filter(
+              (c) => c.easeFactor < 2.35 || c.intervalDays <= 2 || c.reviews === 0
+            )
+          : activeDeck.cards;
+      base = cards.map((card) => ({
+        deckId: activeDeck.id,
+        deckTitle: activeDeck.title,
+        card,
+      }));
+    }
+    return gentleSprint ? base.slice(0, 10) : base;
+  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, gentleSprint, now]);
 
   const forecastData = useMemo(() => {
     const scopeCards = activeDeck
@@ -515,6 +522,24 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                setGentleSprint((v) => !v);
+                setCurrentIndex(0);
+                setRevealed(false);
+              }}
+              title="Cap your current queue to 10 bite-sized cards to avoid burnout"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                gentleSprint
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <Flame className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              10-Card Sprint
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowForecast((v) => !v)}
               className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 showForecast
@@ -618,10 +643,10 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                   Add Flashcard Offline {activeDeck ? `to "${activeDeck.title}"` : ""}
                 </h2>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   Saved locally immediately — works with zero signal and syncs when online.
                 </p>
               </div>
@@ -632,7 +657,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
                   Front / Prompt
                 </label>
                 <textarea
@@ -641,11 +666,11 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   value={newCardFront}
                   onChange={(e) => setNewCardFront(e.target.value)}
                   placeholder="e.g., First-line medication for acute eclampsia seizure termination?"
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] mb-1">
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
                   Back / Answer
                 </label>
                 <textarea
@@ -654,7 +679,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   value={newCardBack}
                   onChange={(e) => setNewCardBack(e.target.value)}
                   placeholder="e.g., Magnesium sulfate 4 g IV loading dose over 5–10 min, then 1 g/hr maintenance."
-                  className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
             </div>
@@ -664,20 +689,20 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               value={newCardPearl}
               onChange={(e) => setNewCardPearl(e.target.value)}
               placeholder="Optional Board / Ward Pearl (e.g., Antidote for Mg toxicity is Calcium gluconate 10%)"
-              className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+              className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
             />
 
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowAddCardForm(false)}
-                className="px-3.5 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
+                className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 Save Card Offline
@@ -690,13 +715,13 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
         {showGenerator && (
           <form
             onSubmit={handleGenerateDeck}
-            className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-5 space-y-4"
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4"
           >
             <div>
-              <h2 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 Create High-Yield Recall Cards (AI or Offline Parser)
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Paste notes in <span className="font-mono">Term: Definition</span> or <span className="font-mono">Question :: Answer</span> format, upload a PDF/TXT, or enter any topic. Use <strong>Build Offline</strong> anytime without internet.
               </p>
             </div>
@@ -729,7 +754,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               value={deckTitleInput}
               onChange={(e) => setDeckTitleInput(e.target.value)}
               placeholder="Optional Deck Title (e.g., Upper Limb Brachial Plexus & Dermatomes)"
-              className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] px-3 py-2 text-xs text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+              className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
             />
 
             <textarea
@@ -738,16 +763,16 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               value={topicInput}
               onChange={(e) => setTopicInput(e.target.value)}
               placeholder="Paste notes (e.g. 'Erb-Duchenne palsy :: C5-C6 upper trunk injury, waiter tip posture') or enter any clinical topic..."
-              className="w-full rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-3 text-sm text-[#1F1F1F] dark:text-[#E3E3E3] focus:outline-none focus:border-[#0B57D0]"
+              className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-[#444746] dark:text-[#C4C7C5]">
+              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
                 <span>Card count:</span>
                 <select
                   value={cardCount}
                   onChange={(e) => setCardCount(Number(e.target.value))}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] font-mono tabular-nums"
+                  className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-mono tabular-nums"
                 >
                   <option value={4}>4 cards</option>
                   <option value={6}>6 cards</option>
@@ -760,7 +785,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowGenerator(false)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-[#E9EEF6] dark:hover:bg-[#282A2C]"
+                  className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -768,7 +793,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   type="button"
                   disabled={!topicInput.trim()}
                   onClick={handleBuildOfflineDeck}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA] text-xs font-semibold hover:bg-[#E8F0FE] dark:hover:bg-[#004A77]/30 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--color-accent)] text-[var(--color-accent)] text-xs font-semibold hover:bg-[var(--color-accent-soft)] disabled:opacity-50 cursor-pointer"
                 >
                   <WifiOff className="w-3.5 h-3.5" />
                   Build Offline Now
@@ -776,7 +801,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 <button
                   type="submit"
                   disabled={generating || !topicInput.trim()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium disabled:opacity-60 hover:brightness-110 cursor-pointer"
                 >
                   {generating ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -789,7 +814,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             </div>
 
             {genError && (
-              <p className="text-xs text-red-600 dark:text-red-400">{genError}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400">{genError}</p>
             )}
           </form>
         )}
@@ -952,7 +977,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                           onDeleteDeck(deck.id);
                         }}
                         aria-label="Delete deck"
-                        className="p-1 rounded text-[#5F6368] hover:text-red-600 dark:hover:text-red-400 shrink-0"
+                        className="p-1 rounded text-[var(--text-muted)] hover:text-rose-600 dark:hover:text-rose-400 shrink-0 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -965,6 +990,20 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
           {/* Right 8 cols: Interactive Card Stage or Instant Offline Quiz Mode */}
           <div className="lg:col-span-8 space-y-4">
+            {gentleSprint && sessionReviewed > 0 && sessionReviewed % 10 === 0 && !revealed && (
+              <div className="rounded-2xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-[var(--text-primary)]">
+                  Nice work — {sessionReviewed} cards reviewed in this gentle sprint! Feel free to pause or keep going.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGentleSprint(false)}
+                  className="font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                >
+                  Show full queue
+                </button>
+              </div>
+            )}
             {offlineQuiz && offlineQuiz.questions.length > 0 ? (
               (() => {
                 const q = offlineQuiz.questions[offlineQuizIdx] || offlineQuiz.questions[0];
@@ -974,30 +1013,30 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   (item) => offlineQuizAnswers[item.id] === item.correctIndex
                 ).length;
                 return (
-                  <div className="rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#1E1F20] p-6 sm:p-8 space-y-5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DDE3EA] dark:border-[#333537]">
+                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                       <div>
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                           <WifiOff className="w-3.5 h-3.5" /> Offline Deck Quiz · {earned}/{offlineQuiz.questions.length} correct
                         </span>
-                        <h3 className="font-display text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
                           {offlineQuiz.title}
                         </h3>
                       </div>
                       <button
                         type="button"
                         onClick={() => setOfflineQuiz(null)}
-                        className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium text-[#444746] dark:text-[#C4C7C5] hover:bg-white dark:hover:bg-[#282A2C]"
+                        className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
                         Back to Flashcards
                       </button>
                     </div>
 
-                    <div className="text-xs font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                       Question {offlineQuizIdx + 1} of {offlineQuiz.questions.length} · {q.topicTag}
                     </div>
 
-                    <p className="font-display text-base sm:text-lg font-medium text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">
+                    <p className="font-display text-base sm:text-lg font-medium text-[var(--text-primary)] leading-relaxed">
                       {q.stem}
                     </p>
 
@@ -1013,14 +1052,14 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                             onClick={() =>
                               setOfflineQuizAnswers((prev) => ({ ...prev, [q.id]: idx }))
                             }
-                            className={`w-full text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition-colors flex items-center justify-between gap-2 ${
+                            className={`w-full text-left px-4 py-3 rounded-xl border text-xs sm:text-sm transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                               answered
                                 ? isRight
                                   ? "bg-emerald-50 dark:bg-emerald-950/35 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-medium"
                                   : isPicked
                                   ? "bg-rose-50 dark:bg-rose-950/35 border-rose-500 text-rose-900 dark:text-rose-200"
-                                  : "border-[#E0E4EC] dark:border-[#2C2F36] opacity-60"
-                                : "bg-white dark:bg-[#131314] border-[#DDE3EA] dark:border-[#333537] hover:border-[#0B57D0]"
+                                  : "border-[var(--border-dim)] opacity-60"
+                                : "bg-[var(--bg-canvas)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
                             }`}
                           >
                             <span>{opt}</span>
@@ -1032,20 +1071,20 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                     </div>
 
                     {answered && (
-                      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] p-4 text-xs space-y-1">
-                        <div className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-4 text-xs space-y-1">
+                        <div className="font-semibold text-[var(--color-accent)]">
                           Offline Recall Answer
                         </div>
-                        <p className="text-[#1F1F1F] dark:text-[#E3E3E3] leading-relaxed">{q.explanation}</p>
+                        <p className="text-[var(--text-primary)] leading-relaxed">{q.explanation}</p>
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-2 border-t border-[#DDE3EA] dark:border-[#333537]">
+                    <div className="flex items-center justify-between pt-2 border-t border-[var(--border-dim)]">
                       <button
                         type="button"
                         disabled={offlineQuizIdx === 0}
                         onClick={() => setOfflineQuizIdx((i) => Math.max(0, i - 1))}
-                        className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium disabled:opacity-40 cursor-pointer"
                       >
                         Previous
                       </button>
@@ -1058,7 +1097,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                             handleStartOfflineDeckQuiz();
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
                       >
                         {offlineQuizIdx + 1 < offlineQuiz.questions.length ? (
                           <>
@@ -1249,25 +1288,58 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-12 text-center space-y-3">
-                <p className="font-display text-lg font-medium text-[var(--text-primary)]">
-                  {studyFilter === "cram"
-                    ? "No hard or unreviewed cards to cram in this deck right now!"
-                    : studyFilter === "due" || isCombinedDueMode
-                    ? "All caught up on due cards right now!"
-                    : "Select or generate a deck to start reviewing"}
-                </p>
-                {(studyFilter !== "all" || isCombinedDueMode) && decks.length > 0 && (
-                  <button
-                    onClick={() => {
-                      setStudyFilter("all");
-                      if (isCombinedDueMode && decks[0]) setSelectedDeckId(decks[0].id);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium cursor-pointer"
-                  >
-                    Review All Cards Anyway
-                  </button>
-                )}
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 sm:p-12 text-center space-y-4">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-[var(--color-accent)] flex items-center justify-center">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5 max-w-md mx-auto">
+                  <p className="font-display text-lg font-semibold text-[var(--text-primary)]">
+                    {studyFilter === "cram"
+                      ? "No hard or unreviewed cards left to cram"
+                      : studyFilter === "due" || isCombinedDueMode
+                      ? "All caught up on due cards right now"
+                      : "Select or generate a deck to start reviewing"}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {sessionReviewed > 0
+                      ? `You've reviewed ${sessionReviewed} ${sessionReviewed === 1 ? "card" : "cards"} this session. Take a calm sip of water or test yourself with a quick offline drill.`
+                      : "Spaced repetition keeps your ward memory fresh without cramming."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  {(studyFilter !== "all" || isCombinedDueMode) && decks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudyFilter("all");
+                        if (isCombinedDueMode && decks[0]) setSelectedDeckId(decks[0].id);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
+                    >
+                      Review All Cards
+                    </button>
+                  )}
+                  {activeDeck && activeDeck.cards.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={handleStartOfflineDeckQuiz}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                    >
+                      <HelpCircle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Quiz Deck Offline
+                    </button>
+                  )}
+                  {onAddCardToDeck && activeDeck && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddCardForm(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Card
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

@@ -108,6 +108,7 @@ interface StudyLabViewProps {
     specialty: string,
     cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
   ) => void;
+  osceAttempts?: Array<{ stationTitle?: string; specialty?: string; scorePct?: number }>;
 }
 
 function getLocalDateStr(d = new Date()): string {
@@ -255,6 +256,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   customUWorldBanks = [],
   onSaveCustomUWorldBanks,
   onSaveCardsToRecall,
+  osceAttempts: syncedOsceAttempts,
 }) => {
   const [activeTab, setActiveTab] = useState<StudyLabTab>(initialTab || "quiz");
   const [requestedSmartSet, setRequestedSmartSet] = useState<SmartStudySet | null>(null);
@@ -806,15 +808,18 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
       },
     ];
 
-    let osceAttempts: Array<{ stationTitle?: string; specialty?: string; scorePct?: number }> = [];
-    try {
-      const raw = localStorage.getItem("meridian_osce_attempts_v1");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) osceAttempts = parsed;
+    let osceAttempts: Array<{ stationTitle?: string; specialty?: string; scorePct?: number }> =
+      syncedOsceAttempts && syncedOsceAttempts.length > 0 ? syncedOsceAttempts : [];
+    if (osceAttempts.length === 0) {
+      try {
+        const raw = localStorage.getItem("meridian_osce_attempts_v1");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) osceAttempts = parsed;
+        }
+      } catch {
+        osceAttempts = [];
       }
-    } catch {
-      osceAttempts = [];
     }
 
     const matchesKeywords = (text: string, kws: string[]) => {
@@ -915,7 +920,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
     })[0];
 
     return { rows, overallMastery, weakest };
-  }, [decks, quizzes, cases, weakSpots, customUWorldBanks]);
+  }, [decks, quizzes, cases, weakSpots, customUWorldBanks, syncedOsceAttempts]);
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
@@ -928,7 +933,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
           <div>
             <h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">Study Lab & Cognitive Accelerator</h1>
             <p className="text-xs text-[var(--text-muted)]">
-              Turbo Study Packs · Smart Memorize Loops · SBA Quizzes · Timed Exam · Socratic Tutor
+              Gentle, focused active practice at your own pace
             </p>
           </div>
         </div>
@@ -2363,6 +2368,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
           <UWorldExamBuilderView
             customBanks={customUWorldBanks}
             onSaveCustomBanks={onSaveCustomUWorldBanks}
+            onSaveCardsToRecall={onSaveCardsToRecall}
           />
         )}
       </div>

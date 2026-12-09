@@ -87,15 +87,15 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({
           compact ? "p-3" : "p-5"
         } ${
           isDragging
-            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE] dark:bg-[#004A77]/40 scale-[0.99]"
-            : "border-[#CBD5E1] dark:border-[#3C4043] bg-[#F8FAFD] dark:bg-[#18191B] hover:border-[#0B57D0] dark:hover:border-[#A8C7FA] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] scale-[0.99]"
+            : "border-[var(--border-dim)] bg-[var(--bg-elevated)]/70 hover:border-[var(--color-accent)]/50 hover:bg-[var(--bg-elevated)]"
         } ${isBusy ? "opacity-75 cursor-wait" : ""}`}
       >
         <div className="flex flex-col items-center gap-1.5">
           <div
             className={`${
               compact ? "w-7 h-7" : "w-9 h-9"
-            } rounded-xl bg-[#E8F0FE] dark:bg-[#004A77]/60 text-[#0B57D0] dark:text-[#A8C7FA] flex items-center justify-center`}
+            } rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center`}
           >
             {isBusy ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -103,11 +103,11 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({
               <Upload className="w-4 h-4" />
             )}
           </div>
-          <p className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+          <p className="text-xs font-semibold text-[var(--text-primary)]">
             {isBusy ? busyLabel : isDragging ? "Release to upload files" : title}
           </p>
           {!compact && (
-            <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] max-w-md">
+            <p className="text-[11px] text-[var(--text-muted)] max-w-md">
               {subtitle}
             </p>
           )}

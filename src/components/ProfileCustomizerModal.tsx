@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -104,6 +104,14 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
   const [newPromptBody, setNewPromptBody] = useState("");
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   // Custom courses & terms state
   const [newCourseTitle, setNewCourseTitle] = useState("");
@@ -292,17 +300,17 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <form
         onSubmit={handleSave}
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#E9EEF6] dark:border-[#282A2C] flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-[var(--border-dim)] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <User className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+            <User className="w-5 h-5 text-[var(--color-accent)]" />
             <div>
               <h2 className="font-display text-lg font-semibold">
                 Personalize Your Meridian Med
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+              <p className="text-xs text-[var(--text-muted)]">
                 Switch course layouts, rearrange tabs & courses, and customize your AI study partner
               </p>
             </div>
@@ -310,21 +318,21 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Sub-Tabs */}
-        <div className="px-6 pt-3 flex gap-3 border-b border-[#E9EEF6] dark:border-[#282A2C] overflow-x-auto">
+        <div className="px-6 pt-3 flex gap-3 border-b border-[var(--border-dim)] overflow-x-auto">
           <button
             type="button"
             onClick={() => setTab("layout")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "layout"
-                ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA]"
-                : "border-transparent text-[#5F6368]"
+                ? "border-[var(--color-accent)] text-[var(--color-accent)]"
+                : "border-transparent text-[var(--text-muted)]"
             }`}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -335,10 +343,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           <button
             type="button"
             onClick={() => setTab("profile")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "profile"
-                ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA]"
-                : "border-transparent text-[#5F6368]"
+                ? "border-[var(--color-accent)] text-[var(--color-accent)]"
+                : "border-transparent text-[var(--text-muted)]"
             }`}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -349,10 +357,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           <button
             type="button"
             onClick={() => setTab("customize")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "customize"
-                ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA]"
-                : "border-transparent text-[#5F6368]"
+                ? "border-[var(--color-accent)] text-[var(--color-accent)]"
+                : "border-transparent text-[var(--text-muted)]"
             }`}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -363,10 +371,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           <button
             type="button"
             onClick={() => setTab("courses_terms")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "courses_terms"
-                ? "border-[#0B57D0] dark:border-[#A8C7FA] text-[#0B57D0] dark:text-[#A8C7FA]"
-                : "border-transparent text-[#5F6368]"
+                ? "border-[var(--color-accent)] text-[var(--color-accent)]"
+                : "border-transparent text-[var(--text-muted)]"
             }`}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -386,7 +394,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                   <span className="text-xs font-semibold">
                     1-Click Course / Block Workspace Mode
                   </span>
-                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <span className="text-[11px] text-[var(--text-muted)]">
                     Rearranges tabs, courses & AI focus together
                   </span>
                 </div>
@@ -398,16 +406,16 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                         key={preset.id}
                         type="button"
                         onClick={() => handleApplyPreset(preset.id)}
-                        className={`text-left p-3 rounded-2xl border transition-colors ${
+                        className={`text-left p-3 rounded-2xl border transition-colors cursor-pointer ${
                           active
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                            : "border-[#E9EEF6] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#18191B] hover:border-[#0B57D0]/40"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/50"
                         }`}
                       >
-                        <p className="font-display text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                        <p className="font-display text-xs font-semibold text-[var(--color-accent)]">
                           {preset.label}
                         </p>
-                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-snug">
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
                           {preset.description}
                         </p>
                       </button>
@@ -422,7 +430,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                   <span className="text-xs font-semibold">
                     Rearrange Top Tabs & Choose Opening Tab
                   </span>
-                  <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <span className="text-[11px] text-[var(--text-muted)]">
                     Star ★ = opens on launch
                   </span>
                 </div>
@@ -436,19 +444,19 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                         key={v.id}
                         className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                           enabled
-                            ? "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B]"
-                            : "border-[#E9EEF6] dark:border-[#282A2C] opacity-55"
+                            ? "border-[var(--border-dim)] bg-[var(--bg-elevated)]"
+                            : "border-[var(--border-dim)] opacity-55"
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => handleToggleView(v.id)}
-                          className="flex items-center gap-2.5 flex-1 text-left font-medium"
+                          className="flex items-center gap-2.5 flex-1 text-left font-medium cursor-pointer"
                         >
                           {enabled ? (
-                            <CheckSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+                            <CheckSquare className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                           ) : (
-                            <Square className="w-4 h-4 text-[#80868B] shrink-0" />
+                            <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                           )}
                           <span>{v.label}</span>
                         </button>
@@ -461,10 +469,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                               onClick={() =>
                                 setDraft({ ...draft, defaultView: v.id })
                               }
-                              className={`p-1 rounded-lg ${
+                              className={`p-1 rounded-lg cursor-pointer ${
                                 isDefault
                                   ? "text-amber-500 bg-amber-50 dark:bg-amber-950/40"
-                                  : "text-[#80868B] hover:text-amber-500"
+                                  : "text-[var(--text-muted)] hover:text-amber-500"
                               }`}
                             >
                               <Star
@@ -476,7 +484,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                               type="button"
                               disabled={idx === 0}
                               onClick={() => handleMoveView(v.id, "up")}
-                              className="p-1 rounded-lg text-[#5F6368] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] disabled:opacity-30"
+                              className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-surface)] disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowUp className="w-3.5 h-3.5" />
                             </button>
@@ -484,7 +492,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                               type="button"
                               disabled={idx === draft.visibleViews.length - 1}
                               onClick={() => handleMoveView(v.id, "down")}
-                              className="p-1 rounded-lg text-[#5F6368] hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] disabled:opacity-30"
+                              className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-surface)] disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowDown className="w-3.5 h-3.5" />
                             </button>
@@ -511,14 +519,14 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                         onClick={() =>
                           setDraft({ ...draft, notebookLayout: opt.id })
                         }
-                        className={`p-2.5 rounded-xl border text-left ${
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer ${
                           active
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                            : "border-[#E9EEF6] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#18191B]"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)]"
                         }`}
                       >
                         <p className="text-xs font-semibold">{opt.label}</p>
-                        <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        <p className="text-[10px] text-[var(--text-muted)]">
                           {opt.hint}
                         </p>
                       </button>
@@ -539,10 +547,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     return (
                       <div
                         key={cid}
-                        className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B] flex items-center justify-between gap-2 text-xs"
+                        className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="font-medium truncate">
-                          <span className="font-mono text-[10px] text-[#5F6368] mr-1.5">
+                          <span className="font-mono text-[10px] text-[var(--text-muted)] mr-1.5">
                             {idx + 1}.
                           </span>
                           {meta.shortTitle}
@@ -552,7 +560,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                             type="button"
                             disabled={idx === 0}
                             onClick={() => handleMoveCourse(cid, "up")}
-                            className="p-1 rounded hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] disabled:opacity-30"
+                            className="p-1 rounded hover:bg-[var(--bg-surface)] disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
@@ -560,7 +568,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                             type="button"
                             disabled={idx === currentCourseOrder.length - 1}
                             onClick={() => handleMoveCourse(cid, "down")}
-                            className="p-1 rounded hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C] disabled:opacity-30"
+                            className="p-1 rounded hover:bg-[var(--bg-surface)] disabled:opacity-30 cursor-pointer"
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
@@ -576,8 +584,8 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
               {/* Custom Courses Section */}
               <div className="space-y-3">
                 <div>
-                  <h3 className="font-display text-sm font-semibold">Custom Courses</h3>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">Custom Courses</h3>
+                  <p className="text-xs text-[var(--text-muted)]">
                     Add your own modules, clerkships, or years (e.g. Year 4 Paediatrics, Year 5 Surgery, Elective).
                   </p>
                 </div>
@@ -588,21 +596,21 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     placeholder="Full Course Title (e.g. Paediatrics & Child Health)"
                     value={newCourseTitle}
                     onChange={(e) => setNewCourseTitle(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                   />
                   <input
                     type="text"
                     placeholder="Short Title (e.g. Paeds)"
                     value={newCourseShort}
                     onChange={(e) => setNewCourseShort(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                   />
                   <input
                     type="text"
                     placeholder="Subtitle / Department description"
                     value={newCourseSubtitle}
                     onChange={(e) => setNewCourseSubtitle(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                   />
                   <div className="flex gap-2">
                     <input
@@ -610,12 +618,12 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                       placeholder="Code (e.g. PAED 401)"
                       value={newCourseCode}
                       onChange={(e) => setNewCourseCode(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                     />
                     <button
                       type="button"
                       onClick={handleAddCustomCourse}
-                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0b57d0]/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                      className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add Course
@@ -625,23 +633,23 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
 
                 {draft.customCourses && draft.customCourses.length > 0 && (
                   <div className="space-y-1.5 pt-2">
-                    <span className="text-[11px] font-medium text-[#5F6368]">Your Added Custom Courses:</span>
+                    <span className="text-[11px] font-medium text-[var(--text-muted)]">Your Added Custom Courses:</span>
                     <div className="space-y-1.5">
                       {draft.customCourses.map((c) => (
                         <div
                           key={c.id}
-                          className="px-3 py-2.5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B] flex items-center justify-between gap-3 text-xs"
+                          className="px-3 py-2.5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 text-xs"
                         >
                           <div>
-                            <p className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
-                              {c.title} <span className="text-[10px] font-mono text-[#5F6368] ml-1">({c.code})</span>
+                            <p className="font-semibold text-[var(--color-accent)]">
+                              {c.title} <span className="text-[10px] font-mono text-[var(--text-muted)] ml-1">({c.code})</span>
                             </p>
-                            <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{c.subtitle}</p>
+                            <p className="text-[11px] text-[var(--text-muted)]">{c.subtitle}</p>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleDeleteCustomCourse(c.id)}
-                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -653,10 +661,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
               </div>
 
               {/* Custom Terms & Semesters Section */}
-              <div className="space-y-3 pt-4 border-t border-[#E9EEF6] dark:border-[#282A2C]">
+              <div className="space-y-3 pt-4 border-t border-[var(--border-dim)]">
                 <div>
-                  <h3 className="font-display text-sm font-semibold">Custom Terms & Semesters</h3>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">Custom Terms & Semesters</h3>
+                  <p className="text-xs text-[var(--text-muted)]">
                     Add custom periods (e.g. Year 4 Term 1, Year 5 Block A, Elective Rotation).
                   </p>
                 </div>
@@ -667,14 +675,14 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     placeholder="Term Key (e.g. yr4_term1)"
                     value={newTermId}
                     onChange={(e) => setNewTermId(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs font-mono"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs font-mono focus:outline-none focus:border-[var(--color-accent)]"
                   />
                   <input
                     type="text"
                     placeholder="Short Label (e.g. Yr4 T1)"
                     value={newTermShort}
                     onChange={(e) => setNewTermShort(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                   />
                   <div className="flex gap-2">
                     <input
@@ -682,12 +690,12 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                       placeholder="Full Label (e.g. Year 4 · Term 1 Rotation)"
                       value={newTermLabel}
                       onChange={(e) => setNewTermLabel(e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                     />
                     <button
                       type="button"
                       onClick={handleAddCustomTerm}
-                      className="px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0b57d0]/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                      className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add Term
@@ -697,23 +705,23 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
 
                 {draft.customTerms && draft.customTerms.length > 0 && (
                   <div className="space-y-1.5 pt-2">
-                    <span className="text-[11px] font-medium text-[#5F6368]">Your Added Custom Terms:</span>
+                    <span className="text-[11px] font-medium text-[var(--text-muted)]">Your Added Custom Terms:</span>
                     <div className="space-y-1.5">
                       {draft.customTerms.map((t) => (
                         <div
                           key={t.id}
-                          className="px-3 py-2 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#18191B] flex items-center justify-between gap-3 text-xs"
+                          className="px-3 py-2 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 text-xs"
                         >
                           <div>
-                            <span className="font-mono text-[10px] bg-[#E9EEF6] dark:bg-[#282A2C] px-1.5 py-0.5 rounded mr-2">
+                            <span className="font-mono text-[10px] bg-[var(--bg-surface)] border border-[var(--border-dim)] px-1.5 py-0.5 rounded mr-2 text-[var(--text-primary)]">
                               {t.short}
                             </span>
-                            <span className="font-medium">{t.label}</span>
+                            <span className="font-medium text-[var(--text-primary)]">{t.label}</span>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleDeleteCustomTerm(t.id)}
-                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                            className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -728,7 +736,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
             <>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                     Preferred Salutation
                   </label>
                   <select
@@ -736,7 +744,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, salutation: e.target.value })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--color-accent)]"
                   >
                     <option value="">First Name Only</option>
                     <option value="Dr.">Dr.</option>
@@ -747,7 +755,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium mb-1">
+                  <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                     How Should Meridian Med Address You?
                   </label>
                   <input
@@ -758,14 +766,14 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                       setDraft({ ...draft, preferredName: e.target.value })
                     }
                     placeholder="e.g., Thashlyn"
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                     Medical School / Hospital
                   </label>
                   <input
@@ -774,11 +782,11 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     onChange={(e) =>
                       setDraft({ ...draft, institution: e.target.value })
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1">
+                  <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                     Year / Block Focus
                   </label>
                   <input
@@ -788,13 +796,13 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                       setDraft({ ...draft, yearLabel: e.target.value })
                     }
                     placeholder="e.g., MBChB Year 4 · Medicine & Paeds"
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-sm"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-sm focus:outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-medium">
+                <label className="block text-xs font-medium text-[var(--text-primary)]">
                   AI Teaching Personality
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -807,16 +815,16 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                         onClick={() =>
                           setDraft({ ...draft, tutorPersona: pKey })
                         }
-                        className={`text-left p-3 rounded-2xl border transition-colors ${
+                        className={`text-left p-3 rounded-2xl border transition-colors cursor-pointer ${
                           active
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                            : "border-[#E9EEF6] dark:border-[#282A2C] bg-[#F8FAFD] dark:bg-[#18191B]"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/50"
                         }`}
                       >
-                        <p className="font-display text-xs font-semibold">
+                        <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
                           {PERSONA_META[pKey].label}
                         </p>
-                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-snug">
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5 leading-snug">
                           {PERSONA_META[pKey].description}
                         </p>
                       </button>
@@ -826,7 +834,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium mb-1">
+                <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                   Custom Teaching Instructions (Always Applied)
                 </label>
                 <textarea
@@ -836,7 +844,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     setDraft({ ...draft, customInstructions: e.target.value })
                   }
                   placeholder="Tell Meridian Med how you learn best—e.g. compare SA STG/EML vs international guidelines, give OSCE checklists, use concise bullet tables..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs leading-relaxed"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs leading-relaxed focus:outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
             </>
@@ -845,10 +853,10 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-xs font-semibold block">
+                    <span className="text-xs font-semibold block text-[var(--text-primary)]">
                       Cozy Themes &amp; Appearance
                     </span>
-                    <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    <span className="text-[11px] text-[var(--text-muted)]">
                       Customize Matcha, Rose Oat, Lavender Mist, Claude Warm &amp; Night themes
                     </span>
                   </div>
@@ -856,7 +864,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                     <button
                       type="button"
                       onClick={onToggleDarkMode}
-                      className="px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-primary)] text-xs font-medium cursor-pointer hover:border-[var(--color-accent)]/40"
                     >
                       {darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
                     </button>
@@ -867,7 +875,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                           onClose();
                           onOpenThemes();
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
                       >
                         <Palette className="w-3.5 h-3.5" />
                         Open Cozy Themes
@@ -878,20 +886,20 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <span className="text-xs font-semibold block">
+                <span className="text-xs font-semibold block text-[var(--text-primary)]">
                   Custom Quick-Access Chat Prompts
                 </span>
                 <div className="space-y-1.5">
                   {draft.quickPrompts.map((qp) => (
                     <div
                       key={qp.id}
-                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C]"
+                      className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold truncate">
+                        <p className="text-xs font-semibold truncate text-[var(--text-primary)]">
                           {qp.label}
                         </p>
-                        <p className="text-[11px] text-[#5F6368] truncate">
+                        <p className="text-[11px] text-[var(--text-muted)] truncate">
                           {qp.prompt}
                         </p>
                       </div>
@@ -905,7 +913,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                             ),
                           })
                         }
-                        className="p-1 text-[#5F6368] hover:text-red-600 shrink-0"
+                        className="p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -913,26 +921,26 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                   ))}
                 </div>
 
-                <div className="p-3 rounded-xl border border-dashed border-[#DDE3EA] dark:border-[#3C4043] space-y-2">
+                <div className="p-3 rounded-xl border border-dashed border-[var(--border-dim)] space-y-2">
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={newPromptLabel}
                       onChange={(e) => setNewPromptLabel(e.target.value)}
                       placeholder="Button label (e.g., GSH Drug Dose)"
-                      className="sm:w-44 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                      className="sm:w-44 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                     />
                     <input
                       type="text"
                       value={newPromptBody}
                       onChange={(e) => setNewPromptBody(e.target.value)}
                       placeholder="Prompt sent to Study Buddy when clicked..."
-                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs focus:outline-none focus:border-[var(--color-accent)]"
                     />
                     <button
                       type="button"
                       onClick={handleAddQuickPrompt}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Add
@@ -941,8 +949,8 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-[#E9EEF6] dark:border-[#282A2C] flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+              <div className="pt-2 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-[var(--text-muted)]">
                   Export or restore all notes, cases, decks, and settings
                 </span>
                 <div className="flex items-center gap-2">
@@ -956,7 +964,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => importInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs font-medium cursor-pointer hover:border-[var(--color-accent)]/40"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     Import JSON
@@ -964,7 +972,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                   <button
                     type="button"
                     onClick={onExportWorkspace}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] cursor-pointer hover:brightness-95"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Export Backup
@@ -981,17 +989,17 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-[#E9EEF6] dark:border-[#282A2C] flex justify-end gap-2 bg-[#F8FAFD] dark:bg-[#18191B]">
+        <div className="px-6 py-4 border-t border-[var(--border-dim)] flex justify-end gap-2 bg-[var(--bg-elevated)]">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-[#444746] dark:text-[#C4C7C5]"
+            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+            className="px-5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
           >
             Save Layout & Settings
           </button>

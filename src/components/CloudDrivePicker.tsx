@@ -685,18 +685,18 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:hidden">
-      <div className="w-full max-w-2xl rounded-3xl bg-white dark:bg-[#1E1F20] border border-[#DDE3EA] dark:border-[#333537] p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-primary)] p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#E9EEF6] dark:border-[#282A2C] shrink-0">
+        <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-900/30 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+            <div className="p-2 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
               <Cloud className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-display text-base font-semibold truncate">
+              <h3 className="font-display text-base font-semibold truncate text-[var(--text-primary)]">
                 Cloud Drive &amp; AI Learning Plug-In
               </h3>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
+              <p className="text-xs text-[var(--text-muted)] truncate">
                 {contextLabel
                   ? `Plug notes, papers, or 3D models into ${contextLabel}`
                   : "Browse Google Drive, Microsoft OneDrive, or paste any cloud link directly into AI study tools"}
@@ -711,7 +711,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                 title={`Disconnect ${
                   provider === "google_drive" ? "Google Drive" : "OneDrive"
                 }`}
-                className="px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:text-red-600 inline-flex items-center gap-1"
+                className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-muted)] hover:text-red-600 inline-flex items-center gap-1 cursor-pointer"
               >
                 <LogOut className="w-3 h-3" />
                 Sign out
@@ -720,7 +720,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[#5F6368]"
+              className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -728,7 +728,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
         </div>
 
         {/* Provider Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#131314] shrink-0">
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] shrink-0">
           {(
             [
               {
@@ -760,10 +760,10 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                 setErrorMsg(null);
                 setSelectedIds({});
               }}
-              className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 provider === tab.id
-                  ? "bg-white dark:bg-[#282A2C] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                  : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               {tab.id === "cloud_link" ? (
@@ -783,14 +783,14 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">
           {provider === "cloud_link" ? (
             <form onSubmit={handleFetchCloudLink} className="space-y-3 py-2">
-              <div className="p-4 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] space-y-2.5">
+              <div className="p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <Link2 className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
-                  <h4 className="text-xs font-bold">
+                  <Link2 className="w-4 h-4 text-[var(--color-accent)]" />
+                  <h4 className="text-xs font-bold text-[var(--text-primary)]">
                     Paste a Google Drive, OneDrive, or Public Medical Link
                   </h4>
                 </div>
-                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   Supports <span className="font-mono">drive.google.com/file/d/...</span>,{" "}
                   <span className="font-mono">docs.google.com</span> (Docs, Slides, Sheets),{" "}
                   <span className="font-mono">1drv.ms / onedrive.live.com</span> share links,
@@ -803,12 +803,12 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     value={cloudLinkUrl}
                     onChange={(e) => setCloudLinkUrl(e.target.value)}
                     placeholder="https://drive.google.com/file/d/... or https://1drv.ms/..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs outline-none focus:border-[#0B57D0]"
+                    className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                   />
                   <button
                     type="submit"
                     disabled={cloudLinkBusy || importing || !cloudLinkUrl.trim()}
-                    className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0"
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 shrink-0 cursor-pointer"
                   >
                     {cloudLinkBusy ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -823,12 +823,12 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
           ) : !isSignedInForTab ? (
             provider === "google_drive" ? (
               <div className="py-7 px-4 text-center space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] mx-auto flex items-center justify-center text-[#0B57D0] dark:text-[#A8C7FA]">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--color-accent-soft)] mx-auto flex items-center justify-center text-[var(--color-accent)]">
                   <HardDrive className="w-6 h-6" />
                 </div>
                 <div className="space-y-1 max-w-md mx-auto">
-                  <h4 className="text-sm font-bold">Connect Your Google Drive</h4>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                  <h4 className="text-sm font-bold text-[var(--text-primary)]">Connect Your Google Drive</h4>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     Browse folders, Shared with me files, lecture PDFs, Google Docs,
                     past year papers, or compressed 3D Z-Anatomy files and plug them
                     straight into Meridian Med&apos;s AI tools.
@@ -846,7 +846,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     type="button"
                     disabled={authBusy || !isWorkspaceConfigured}
                     onClick={handleGoogleSignIn}
-                    className="inline-flex items-center gap-3 px-5 py-2.5 rounded-full bg-white dark:bg-[#131314] border border-[#747775] dark:border-[#8E918F] hover:bg-[#F8FAFD] dark:hover:bg-[#282A2C] text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-3 px-5 py-2.5 rounded-full bg-white dark:bg-[#131314] border border-[#747775] dark:border-[#8E918F] hover:bg-[#F8FAFD] dark:hover:bg-[#282A2C] text-sm font-medium text-[#1F1F1F] dark:text-[#E3E3E3] shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {authBusy ? (
                       <Loader2 className="w-4 h-4 animate-spin text-[#0B57D0]" />
@@ -884,10 +884,10 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                   <div className="w-11 h-11 rounded-2xl bg-[#EEF4FF] dark:bg-[#1E2A44] mx-auto flex items-center justify-center text-[#0078D4] dark:text-[#66B2FF]">
                     <Cloud className="w-5 h-5" />
                   </div>
-                  <h4 className="text-sm font-bold">
+                  <h4 className="text-sm font-bold text-[var(--text-primary)]">
                     Connect Microsoft OneDrive
                   </h4>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     Sign in to Microsoft OneDrive / UCT Office 365 to browse
                     lecture slides, Word notes, and Z-Anatomy model packs.
                   </p>
@@ -899,7 +899,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                       type="button"
                       disabled={authBusy}
                       onClick={handleOneDriveSignIn}
-                      className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#0078D4] hover:bg-[#106EBE] text-white text-sm font-medium shadow-xs disabled:opacity-50"
+                      className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#0078D4] hover:bg-[#106EBE] text-white text-sm font-medium shadow-xs disabled:opacity-50 cursor-pointer"
                     >
                       {authBusy ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -917,12 +917,12 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                         href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--color-accent)] hover:underline"
                       >
                         Azure App Portal <ExternalLink className="w-3 h-3" />
                       </a>
                     </div>
-                    <p className="text-[11px] text-[#4A4E54] dark:text-[#C4C7C5]">
+                    <p className="text-[11px] text-[var(--text-muted)]">
                       To enable seamless Microsoft OneDrive sign-in, register a Web
                       App in Microsoft Entra, add secrets{" "}
                       <code className="px-1 py-0.5 rounded bg-black/5 dark:bg-white/10 font-mono">
@@ -935,8 +935,8 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                       in AI Studio Secrets, and set Redirect URI:
                     </p>
                     {currentOriginCallback && (
-                      <div className="flex items-center gap-2 p-2 rounded-xl bg-white dark:bg-[#131314] border border-[#DDE3EA] dark:border-[#333537]">
-                        <code className="flex-1 text-[11px] font-mono truncate">
+                      <div className="flex items-center gap-2 p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <code className="flex-1 text-[11px] font-mono truncate text-[var(--text-primary)]">
                           {currentOriginCallback}
                         </code>
                         <button
@@ -946,7 +946,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                             setCopiedUri(currentOriginCallback);
                             window.setTimeout(() => setCopiedUri(null), 1800);
                           }}
-                          className="px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] text-[10px] font-semibold inline-flex items-center gap-1"
+                          className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-primary)] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
                           {copiedUri === currentOriginCallback ? (
                             <>
@@ -960,12 +960,12 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                         </button>
                       </div>
                     )}
-                    <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                    <p className="text-[11px] text-[var(--text-muted)]">
                       Or paste an OneDrive share link anytime in the{" "}
                       <button
                         type="button"
                         onClick={() => setProvider("cloud_link")}
-                        className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA] underline"
+                        className="font-semibold text-[var(--color-accent)] underline cursor-pointer"
                       >
                         Cloud Link Plug-In
                       </button>{" "}
@@ -987,7 +987,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                   className="flex gap-2"
                 >
                   <div className="relative flex-1">
-                    <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+                    <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
                     <input
                       type="text"
                       value={searchQuery}
@@ -995,13 +995,13 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                       placeholder={`Search ${
                         provider === "google_drive" ? "Google Drive" : "OneDrive"
                       } (e.g. Anatomy, Past Paper, .glb)...`}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loadingList}
-                    className="px-3 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold whitespace-nowrap"
+                    className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                   >
                     Search
                   </button>
@@ -1010,7 +1010,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     disabled={loadingList}
                     onClick={() => handleRefreshList()}
                     title="Refresh cloud folder"
-                    className="p-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                    className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--color-accent)]/40 cursor-pointer"
                   >
                     <RefreshCw
                       className={`w-4 h-4 ${loadingList ? "animate-spin" : ""}`}
@@ -1024,15 +1024,15 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     {activeCrumbs.map((crumb, idx) => (
                       <React.Fragment key={crumb.id}>
                         {idx > 0 && (
-                          <ChevronRight className="w-3 h-3 text-[#5F6368]" />
+                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)]" />
                         )}
                         <button
                           type="button"
                           onClick={() => handleCrumbClick(idx)}
-                          className={`px-2 py-0.5 rounded-lg font-medium truncate max-w-[140px] ${
+                          className={`px-2 py-0.5 rounded-lg font-medium truncate max-w-[140px] cursor-pointer ${
                             !isSharedMode && idx === activeCrumbs.length - 1
-                              ? "bg-[#E8F0FE] dark:bg-[#232D42] text-[#0B57D0] dark:text-[#A8C7FA]"
-                              : "text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                              : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           {crumb.name}
@@ -1043,10 +1043,10 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleShared}
-                    className={`px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
                       isSharedMode
-                        ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
-                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <Users className="w-3 h-3" />
@@ -1071,10 +1071,10 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                       key={chip.id}
                       type="button"
                       onClick={() => setFilterType(chip.id as DriveFilter)}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
                         filterType === chip.id
-                          ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
-                          : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                          ? "bg-[var(--color-accent)] text-white"
+                          : "bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {chip.label}
@@ -1086,12 +1086,12 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
               {/* Directory & File List */}
               <div className="space-y-1.5 max-h-[270px] overflow-y-auto pr-1">
                 {loadingList ? (
-                  <div className="py-10 text-center text-xs text-[#5F6368] flex items-center justify-center gap-2">
+                  <div className="py-10 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Loading {provider === "google_drive" ? "Google Drive" : "OneDrive"}...
                   </div>
                 ) : activeEntries.length === 0 ? (
-                  <div className="py-10 text-center text-xs text-[#5F6368]">
+                  <div className="py-10 text-center text-xs text-[var(--text-muted)]">
                     No matching files or folders here. Try clearing search or switching filter.
                   </div>
                 ) : (
@@ -1102,22 +1102,22 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                           key={entry.id}
                           type="button"
                           onClick={() => handleOpenFolder(entry.id, entry.name)}
-                          className="w-full text-left px-3 py-2.5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] hover:border-amber-400 flex items-center justify-between gap-3 transition-all"
+                          className="w-full text-left px-3 py-2.5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-amber-400 flex items-center justify-between gap-3 transition-all cursor-pointer"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 shrink-0">
                               {renderEntryIcon(entry)}
                             </div>
                             <div className="min-w-0">
-                              <p className="text-xs font-semibold truncate">
+                              <p className="text-xs font-semibold truncate text-[var(--text-primary)]">
                                 {entry.name}
                               </p>
-                              <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
+                              <p className="text-[10px] text-[var(--text-muted)]">
                                 Folder · Open
                               </p>
                             </div>
                           </div>
-                          <ChevronRight className="w-4 h-4 text-[#5F6368] shrink-0" />
+                          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                         </button>
                       );
                     }
@@ -1128,8 +1128,8 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                         key={entry.id}
                         className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-2.5 ${
                           checked
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-blue-50/50 dark:bg-blue-950/20"
-                            : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] hover:border-[#0B57D0]/50"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/50"
                         }`}
                       >
                         <button
@@ -1141,21 +1141,21 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                               [entry.id]: !prev[entry.id],
                             }))
                           }
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                         >
                           {checked ? (
-                            <CheckSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+                            <CheckSquare className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                           ) : (
-                            <Square className="w-4 h-4 text-[#9AA0A6] shrink-0" />
+                            <Square className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                           )}
-                          <div className="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+                          <div className="p-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
                             {renderEntryIcon(entry)}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold truncate">
+                            <p className="text-xs font-semibold truncate text-[var(--text-primary)]">
                               {entry.name}
                             </p>
-                            <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6] truncate font-mono tabular-nums">
+                            <p className="text-[10px] text-[var(--text-muted)] truncate font-mono tabular-nums">
                               {entry.isGoogleNative
                                 ? "Google Workspace Doc (auto-exports)"
                                 : entry.sizeBytes
@@ -1172,7 +1172,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                           type="button"
                           disabled={importing}
                           onClick={() => void handleImportItems([entry])}
-                          className="px-2.5 py-1.5 rounded-xl bg-[#E8F0FE] dark:bg-[#232D42] text-[#0B57D0] dark:text-[#A8C7FA] text-[11px] font-semibold hover:bg-[#D2E3FC] shrink-0 disabled:opacity-50"
+                          className="px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold hover:brightness-95 shrink-0 disabled:opacity-50 cursor-pointer"
                         >
                           {AI_ACTION_META[chosenAiAction].short}
                         </button>
@@ -1191,7 +1191,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
           )}
 
           {importing && progressText && (
-            <div className="p-3 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] flex items-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
               <span>{progressText}</span>
             </div>
@@ -1199,11 +1199,11 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
         </div>
 
         {/* AI Plug-In Pipeline Bar & Batch Action */}
-        <div className="pt-3 border-t border-[#E9EEF6] dark:border-[#282A2C] space-y-2.5 shrink-0">
+        <div className="pt-3 border-t border-[var(--border-dim)] space-y-2.5 shrink-0">
           {supportedAiActions.length > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-[#4A4E54] dark:text-[#C4C7C5] inline-flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+              <span className="text-[11px] font-semibold text-[var(--text-muted)] inline-flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 After import, plug into AI tool:
               </span>
               <div className="flex flex-wrap gap-1">
@@ -1212,10 +1212,10 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     key={act}
                     type="button"
                     onClick={() => setChosenAiAction(act)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors ${
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
                       chosenAiAction === act
-                        ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
-                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {AI_ACTION_META[act].label}
@@ -1225,7 +1225,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+          <div className="flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">
             <span className="truncate">
               {provider === "google_drive" && gUserEmail
                 ? `Google Drive: ${gUserEmail}`
@@ -1244,7 +1244,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                   );
                   void handleImportItems(chosen);
                 }}
-                className="px-3.5 py-1.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                className="px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 {AI_ACTION_META[chosenAiAction].short} Selected ({selectedCount})

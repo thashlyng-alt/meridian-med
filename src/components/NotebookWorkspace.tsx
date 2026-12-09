@@ -24,12 +24,14 @@ import {
   Clock,
   Cloud,
   Code2,
+  Coffee,
   Compass,
   Copy,
   Download,
   FileCheck2,
   FileText,
   Film,
+  Flame,
   Headphones,
   HelpCircle,
   Layers,
@@ -49,6 +51,7 @@ import {
   Sparkles,
   Square,
   Table2,
+  Timer,
   Trash2,
   AlertTriangle,
   Info,
@@ -56,6 +59,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { useFocusTimer } from "../FocusTimerContext";
 import type {
   AttachmentPayload,
   BodySystemId,
@@ -129,9 +133,11 @@ interface NotebookWorkspaceProps {
     detail: string
   ) => void;
   onTriggerAiAction?: (action: MeridianUiAction) => void;
+  studioLibrary?: SavedStudioEntry[];
+  onSaveStudioLibrary?: (next: SavedStudioEntry[]) => void;
 }
 
-interface SavedStudioEntry {
+export interface SavedStudioEntry {
   id: string;
   createdAt: number;
   focusLabel?: string;
@@ -190,12 +196,6 @@ interface ThinkingProcessDrawerProps {
   onToggle: () => void;
 }
 
-const QUICK_CLINICAL_CHIPS = [
-  "Guide My Study Next",
-  "Clinical Pearls",
-  "SA STG Regimen",
-];
-
 type LearningLensId =
   | "standard"
   | "feynman"
@@ -236,9 +236,8 @@ const LEARNING_LENSES: Array<{
 ];
 
 const FOLLOWUP_SUGGESTIONS = [
-  "Contrast the top differentials in a comparison table",
-  "What are the SA STG contraindications & drug traps here?",
-  "Give me 1 vivid mnemonic + 1 clinical vignette to test me",
+  "Contrast top differentials in a table",
+  "Summarize SA STG first-line plan & traps",
 ];
 
 const STUDIO_FOCUS_CHIPS = [
@@ -320,35 +319,25 @@ const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
   const isOpen = expanded ?? isActivelyThinking;
 
   return (
-    <div className="rounded-2xl border border-[#E3E9F2] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#141923]/90 backdrop-blur-md transition-all overflow-hidden">
+    <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] transition-all overflow-hidden">
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs font-medium text-[#3C4657] dark:text-slate-300 hover:bg-[#EBF0F8]/70 dark:hover:bg-white/5 transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/70 transition-colors cursor-pointer"
       >
         <span className="flex items-center gap-2.5 min-w-0">
           {isActivelyThinking ? (
             <>
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[#E0EAFA] dark:bg-cyan-500/15 text-[#1A5FB4] dark:text-cyan-400 shrink-0">
-                <span className="meridian-spark-thinking inline-flex">
-                  <Sparkles className="w-3 h-3" />
-                </span>
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
+                <Sparkles className="w-3 h-3" />
               </span>
-              <span className="truncate font-semibold text-[#1A5FB4] dark:text-cyan-400">
+              <span className="truncate font-semibold text-[var(--color-accent)]">
                 Thinking through clinical steps
-              </span>
-              <span
-                aria-hidden="true"
-                className="meridian-thinking-dots text-[#1A5FB4] dark:text-cyan-400 shrink-0"
-              >
-                <span />
-                <span />
-                <span />
               </span>
             </>
           ) : (
             <>
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[#E6EDF7] dark:bg-white/10 text-[#1A5FB4] dark:text-cyan-400 shrink-0">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
                 <Brain className="w-3 h-3" />
               </span>
               <span className="truncate">Clinical reasoning trail</span>
@@ -356,7 +345,7 @@ const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
           )}
         </span>
 
-        <span className="flex items-center gap-2 shrink-0 text-[11px] font-mono tabular-nums text-[#647084] dark:text-slate-400">
+        <span className="flex items-center gap-2 shrink-0 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
           <span>
             {isActivelyThinking ? secondsText : `Thought for ${secondsText}`}
           </span>
@@ -369,7 +358,7 @@ const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
       </button>
 
       {isOpen && (
-        <div className="px-4 pb-3.5 pt-2 border-t border-[#E3E9F2] dark:border-white/10 space-y-2 text-xs text-[#4A5568] dark:text-slate-300 leading-relaxed">
+        <div className="px-4 pb-3.5 pt-2 border-t border-[var(--border-dim)] space-y-2 text-xs text-[var(--text-muted)] leading-relaxed">
           {msg.reasoning ? (
             <div className="prose-medical text-xs leading-relaxed">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -377,16 +366,16 @@ const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
               </ReactMarkdown>
             </div>
           ) : (
-            <ul className="space-y-1.5 text-[11.5px] text-[#5B677A] dark:text-slate-400">
+            <ul className="space-y-1.5 text-[11.5px] text-[var(--text-muted)]">
               <li className="flex items-center gap-2">
-                <Clock className="w-3 h-3 text-[#1A5FB4] dark:text-cyan-400 shrink-0" />
+                <Clock className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
                 <span>
                   Reading {sourceCount} active notebook{" "}
                   {sourceCount === 1 ? "source" : "sources"} and case objectives...
                 </span>
               </li>
               <li className="flex items-center gap-2">
-                <Brain className="w-3 h-3 text-[#1A5FB4] dark:text-cyan-400 shrink-0" />
+                <Brain className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
                 <span>
                   Cross-checking pathophysiology, differentials, and SA STG/EML safety rules...
                 </span>
@@ -542,6 +531,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onSaveCardsToRecall,
   onLogWeakSpot,
   onTriggerAiAction,
+  studioLibrary: syncedStudioLibrary,
+  onSaveStudioLibrary,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -556,6 +547,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null);
   const [learningLens, setLearningLens] = useState<LearningLensId>("standard");
+  const [studyMood, setStudyMood] = useState<"steady" | "tired" | "sprint">("steady");
+  const {
+    isTimerRunning,
+    isActiveSession,
+    secondsRemaining,
+    toggleTimerRunning,
+    switchTimerMode,
+    formatTimer,
+  } = useFocusTimer();
+  const [expandedMsgActions, setExpandedMsgActions] = useState<Record<string, boolean>>({});
+  const [showAllStudioTools, setShowAllStudioTools] = useState(false);
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
@@ -573,7 +575,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const [isStudioDragOver, setIsStudioDragOver] = useState(false);
 
   // Persistent NotebookLM Studio Library + Active Output
-  const [studioLibrary, setStudioLibrary] = useState<SavedStudioEntry[]>(() => {
+  const [localStudioLibrary, setLocalStudioLibrary] = useState<SavedStudioEntry[]>(() => {
     try {
       const raw = localStorage.getItem(STUDIO_LIBRARY_KEY);
       if (!raw) return [];
@@ -583,6 +585,15 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       return [];
     }
   });
+  const studioLibrary = syncedStudioLibrary ?? localStudioLibrary;
+  const updateStudioLibrary = (updater: (prev: SavedStudioEntry[]) => SavedStudioEntry[]) => {
+    const next = updater(studioLibrary);
+    if (onSaveStudioLibrary) {
+      onSaveStudioLibrary(next);
+    } else {
+      setLocalStudioLibrary(next);
+    }
+  };
   const [activeStudioId, setActiveStudioId] = useState<string | null>(() =>
     studioLibrary[0]?.id ?? null
   );
@@ -633,6 +644,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   );
 
   useEffect(() => {
+    if (onSaveStudioLibrary) return;
     try {
       localStorage.setItem(
         STUDIO_LIBRARY_KEY,
@@ -641,7 +653,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     } catch {
       /* ignore quota limits */
     }
-  }, [studioLibrary]);
+  }, [studioLibrary, onSaveStudioLibrary]);
 
   const orderedSources = useMemo(() => {
     const pinned = sources.filter((s) => s.pinned);
@@ -850,7 +862,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       focusLabel: focusLabel || undefined,
       output,
     };
-    setStudioLibrary((prev) => [entry, ...prev].slice(0, 25));
+    updateStudioLibrary((prev) => [entry, ...prev].slice(0, 25));
     setActiveStudioId(entry.id);
     setQuizAnswers({});
     setSlideIndex(0);
@@ -880,7 +892,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
   const handleDeleteStudioEntry = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setStudioLibrary((prev) => {
+    updateStudioLibrary((prev) => {
       const next = prev.filter((item) => item.id !== id);
       if (activeStudioId === id) {
         setActiveStudioId(next[0]?.id ?? null);
@@ -1306,11 +1318,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         }),
       });
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Card extraction failed.");
+      if (!resp.ok || !Array.isArray(data.cards) || data.cards.length === 0) {
+        throw new Error(data.error || "Card extraction failed.");
+      }
       onSaveCardsToRecall(
         data.deckTitle || "Notebook Recall Deck",
         data.specialty || "Medicine",
-        data.cards || []
+        data.cards
+      );
+    } catch {
+      const heading = /^#+\s+(.+)$/m.exec(msgText)?.[1]?.replace(/[*`]/g, "").trim();
+      handleConvertTextToFlashcards(
+        heading ? `Synthesis: ${heading.slice(0, 48)}` : "Study Buddy Synthesis",
+        msgText,
+        "Notebook Synthesis"
       );
     } finally {
       setStudioLoadingLabel(null);
@@ -1451,10 +1472,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold dark:text-white">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 {out.subtitle}
               </p>
             </div>
@@ -1472,14 +1493,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     }))
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] cursor-pointer"
               >
                 <Layers className="w-3 h-3" />
                 To Recall
               </button>
               <button
                 onClick={handleCopySlidesMarkdown}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
               >
                 {copiedId === "slides-deck" ? (
                   <Check className="w-3 h-3 text-emerald-500" />
@@ -1492,16 +1513,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           </div>
 
           {out.slides[slideIndex] && (
-            <div className="p-4 rounded-2xl bg-[#F8FAFD] dark:bg-white/5 border border-[#DDE3EA] dark:border-white/10 space-y-3">
-              <div className="flex items-center justify-between text-[11px] text-[#5F6368] dark:text-slate-400">
-                <span className="font-mono">
+            <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span className="font-mono tabular-nums">
                   Slide {slideIndex + 1} / {out.slides.length}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => setSlideIndex((i) => Math.max(0, i - 1))}
                     disabled={slideIndex === 0}
-                    className="p-1 rounded-lg hover:bg-[#E4EBF5] dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+                    className="p-1 rounded-lg hover:bg-[var(--bg-surface)] disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
@@ -1512,18 +1533,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       )
                     }
                     disabled={slideIndex === out.slides.length - 1}
-                    className="p-1 rounded-lg hover:bg-[#E4EBF5] dark:hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+                    className="p-1 rounded-lg hover:bg-[var(--bg-surface)] disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
 
-              <h4 className="font-display text-sm font-semibold text-[#0B57D0] dark:text-cyan-400">
+              <h4 className="font-display text-sm font-semibold text-[var(--color-accent)]">
                 {out.slides[slideIndex].title}
               </h4>
 
-              <ul className="list-disc pl-4 space-y-1.5 text-xs text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+              <ul className="list-disc pl-4 space-y-1.5 text-xs text-[var(--text-primary)] leading-relaxed">
                 {out.slides[slideIndex].bullets.map((b, i) => (
                   <li key={i}>{b}</li>
                 ))}
@@ -1537,12 +1558,12 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               <div>
                 <button
                   onClick={() => setShowSpeakerNotes((s) => !s)}
-                  className="text-[11px] font-medium text-[#0B57D0] dark:text-cyan-400 hover:underline cursor-pointer"
+                  className="text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                 >
                   {showSpeakerNotes ? "Hide Speaker Notes" : "Show Speaker Notes"}
                 </button>
                 {showSpeakerNotes && (
-                  <p className="mt-1.5 text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed">
+                  <p className="mt-1.5 text-[11px] text-[var(--text-muted)] leading-relaxed">
                     {out.slides[slideIndex].speakerNotes}
                   </p>
                 )}
@@ -1558,16 +1579,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold dark:text-white">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 {out.durationLabel} · Narrated Canvas Explainer
               </p>
             </div>
             <button
               onClick={handleToggleVideoPlayback}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-medium shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--color-accent)] text-white text-xs font-medium shrink-0 cursor-pointer hover:brightness-110"
             >
               {isPlayingVideo ? (
                 <>
@@ -1583,7 +1604,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </button>
           </div>
 
-          <div className="rounded-2xl overflow-hidden border border-white/10 bg-[#0F172A]">
+          <div className="rounded-2xl overflow-hidden border border-[var(--border-dim)] bg-[#0F172A]">
             <canvas
               ref={videoCanvasRef}
               width={460}
@@ -1602,8 +1623,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 }}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                   videoSceneIndex === idx
-                    ? "bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300"
-                    : "bg-[#F0F4F9] dark:bg-white/5 text-[#444746] dark:text-slate-300"
+                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                    : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {idx + 1}. {sc.highlightTag}
@@ -1612,11 +1633,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           </div>
 
           {out.scenes[videoSceneIndex] && (
-            <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 text-xs leading-relaxed">
-              <p className="font-semibold text-[#0B57D0] dark:text-cyan-400 mb-1">
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs leading-relaxed">
+              <p className="font-semibold text-[var(--color-accent)] mb-1">
                 Narration Script — {out.scenes[videoSceneIndex].title}
               </p>
-              <p className="text-[#444746] dark:text-slate-300">
+              <p className="text-[var(--text-muted)]">
                 {out.scenes[videoSceneIndex].narration}
               </p>
             </div>
@@ -1630,10 +1651,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-3.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-semibold dark:text-white">
+              <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+              <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                 {out.summary}
               </p>
             </div>
@@ -1659,7 +1680,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     ]
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] cursor-pointer"
               >
                 <Layers className="w-3 h-3" />
                 Recall
@@ -1671,7 +1692,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     formatStudioOutputToMarkdown(out).content
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
               >
                 {copiedId === "briefing" ? (
                   <Check className="w-3 h-3 text-emerald-500" />
@@ -1682,11 +1703,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5">
-            <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+          <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5">
+            <p className="text-xs font-semibold text-[var(--color-accent)]">
               Diagnostics & Workup
             </p>
-            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--text-primary)]">
               {out.diagnostics.map((d, i) => (
                 <li key={i}>{d}</li>
               ))}
@@ -1697,7 +1718,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
               South African STG / First-Line Management
             </p>
-            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--text-primary)]">
               {out.managementSA.map((m, i) => (
                 <li key={i}>{m}</li>
               ))}
@@ -1708,7 +1729,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
               Critical Red Flags & Traps
             </p>
-            <ul className="list-disc pl-4 space-y-1 text-xs text-[#1F1F1F] dark:text-slate-200">
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--text-primary)]">
               {out.redFlags.map((rf, i) => (
                 <li key={i}>{rf}</li>
               ))}
@@ -1723,10 +1744,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-semibold dark:text-white">
+              <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+              <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                 {out.overview}
               </p>
             </div>
@@ -1744,7 +1765,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     }))
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] cursor-pointer"
               >
                 <Layers className="w-3 h-3" />
                 Recall
@@ -1756,7 +1777,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     formatStudioOutputToMarkdown(out).content
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
               >
                 {copiedId === "study_guide" ? (
                   <Check className="w-3 h-3 text-emerald-500" />
@@ -1768,16 +1789,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+            <p className="text-xs font-semibold text-[var(--color-accent)]">
               Core Mechanisms & Concepts
             </p>
             {out.keyConcepts.map((kc, i) => (
               <div
                 key={i}
-                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10"
+                className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]"
               >
-                <p className="text-xs font-semibold dark:text-white">{kc.term}</p>
-                <p className="text-xs text-[#444746] dark:text-slate-300 mt-1 leading-relaxed">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">{kc.term}</p>
+                <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                   {kc.explanation}
                 </p>
               </div>
@@ -1788,7 +1809,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
               Exam Traps to Watch
             </p>
-            <ul className="list-disc pl-4 space-y-1 text-xs text-[#444746] dark:text-slate-300">
+            <ul className="list-disc pl-4 space-y-1 text-xs text-[var(--text-muted)]">
               {out.examTraps.map((trap, i) => (
                 <li key={i}>{trap}</li>
               ))}
@@ -1803,10 +1824,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold dark:text-white">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 ~{out.estimatedMinutes} min study conversation
               </p>
             </div>
@@ -1816,14 +1837,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 onClick={() =>
                   setAudioRate((r) => (r === 1 ? 1.25 : r === 1.25 ? 1.5 : 1))
                 }
-                className="px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-mono font-semibold dark:text-slate-200 cursor-pointer"
+                className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-mono tabular-nums font-semibold text-[var(--text-primary)] cursor-pointer"
                 title="Playback Speed"
               >
                 {audioRate}x
               </button>
               <button
                 onClick={() => handleToggleAudioPlayback(out)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--color-accent)] text-white text-xs font-medium cursor-pointer hover:brightness-110"
               >
                 {isSpeakingAudio ? (
                   <>
@@ -1848,20 +1869,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   key={i}
                   className={`p-3 rounded-xl border text-xs leading-relaxed transition-all ${
                     isSpeakingNow
-                      ? "bg-cyan-500/15 border-cyan-500/50 shadow-sm"
-                      : "bg-[#F8FAFD] dark:bg-white/5 border-[#E9EEF6] dark:border-white/10"
+                      ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] shadow-xs"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-dim)]"
                   }`}
                 >
-                  <span className="font-semibold text-[#0B57D0] dark:text-cyan-400 flex items-center gap-1.5 mb-1">
-                    <Volume2 className={`w-3 h-3 ${isSpeakingNow ? "animate-pulse" : ""}`} />
+                  <span className="font-semibold text-[var(--color-accent)] flex items-center gap-1.5 mb-1">
+                    <Volume2 className="w-3 h-3" />
                     {t.speaker}
                     {isSpeakingNow && (
-                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-400">
-                        Speaking
+                      <span className="text-[10px] font-mono text-[var(--color-accent)]">
+                        · Speaking
                       </span>
                     )}
                   </span>
-                  <p className="text-[#1F1F1F] dark:text-slate-200">{t.line}</p>
+                  <p className="text-[var(--text-primary)]">{t.line}</p>
                 </div>
               );
             })}
@@ -1873,27 +1894,27 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     if (out.kind === "mind_map") {
       return (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-gradient-to-r from-cyan-500/15 to-indigo-500/15 border border-cyan-500/30 text-center">
-            <p className="font-display text-sm font-semibold text-[#041E49] dark:text-cyan-300">
+          <div className="p-3 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-center">
+            <p className="font-display text-sm font-semibold text-[var(--color-accent)]">
               {out.centralTopic}
             </p>
           </div>
 
-          <div className="space-y-2.5 pl-2 border-l-2 border-cyan-500/30">
+          <div className="space-y-2.5 pl-2 border-l-2 border-[var(--color-accent)]/30">
             {out.branches.map((br, i) => (
               <div
                 key={i}
-                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5"
+                className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5"
               >
-                <p className="font-display text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+                <p className="font-display text-xs font-semibold text-[var(--color-accent)]">
                   {br.title}
                 </p>
-                <ul className="list-disc pl-4 text-xs text-[#1F1F1F] dark:text-slate-200 space-y-0.5">
+                <ul className="list-disc pl-4 text-xs text-[var(--text-primary)] space-y-0.5">
                   {br.nodes.map((n, j) => (
                     <li key={j}>{n}</li>
                   ))}
                 </ul>
-                <p className="text-[11px] text-[#5F6368] dark:text-slate-400 pt-1">
+                <p className="text-[11px] text-[var(--text-muted)] pt-1">
                   Clinical link: {br.clinicalLink}
                 </p>
               </div>
@@ -1921,10 +1942,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold dark:text-white">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
-              <p className="text-[11px] font-mono text-[#0B57D0] dark:text-cyan-400">
+              <p className="text-[11px] font-mono tabular-nums text-[var(--color-accent)]">
                 {answeredCount > 0
                   ? `Score: ${correctCount}/${answeredCount} (${Math.round(
                       (correctCount / out.questions.length) * 100
@@ -1990,7 +2011,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     }))
                   )
                 }
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] cursor-pointer"
               >
                 <Layers className="w-3 h-3" />
                 All → Recall
@@ -1998,9 +2019,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 transition-all duration-300"
+              className="h-full bg-[var(--color-accent)] transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -2010,9 +2031,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             return (
               <div
                 key={qIdx}
-                className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-2.5"
+                className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
               >
-                <p className="text-xs font-medium leading-relaxed dark:text-slate-100">
+                <p className="text-xs font-medium leading-relaxed text-[var(--text-primary)]">
                   {qIdx + 1}. {q.stem}
                 </p>
                 <div className="space-y-1.5">
@@ -2020,7 +2041,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     const isPicked = chosen === oIdx;
                     const isCorrect = q.correctIndex === oIdx;
                     let cls =
-                      "bg-white dark:bg-white/5 border-[#DDE3EA] dark:border-white/10 dark:text-slate-200 hover:border-cyan-500/40";
+                      "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]/50";
                     if (chosen !== undefined) {
                       if (isCorrect) {
                         cls =
@@ -2051,7 +2072,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   })}
                 </div>
                 {chosen !== undefined && (
-                  <p className="text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed pt-1">
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed pt-1">
                     {q.explanation}
                   </p>
                 )}
@@ -2066,7 +2087,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       return (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-semibold dark:text-white">
+            <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
               {out.title}
             </h3>
             <button
@@ -2076,7 +2097,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   formatStudioOutputToMarkdown(out).content
                 )
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
             >
               {copiedId === "matrix" ? (
                 <Check className="w-3 h-3 text-emerald-500" />
@@ -2085,9 +2106,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               )}
             </button>
           </div>
-          <div className="overflow-x-auto rounded-xl border border-[#DDE3EA] dark:border-white/10">
+          <div className="overflow-x-auto rounded-xl border border-[var(--border-dim)]">
             <table className="w-full text-left text-[11px] border-collapse">
-              <thead className="bg-[#F0F4F9] dark:bg-white/5 dark:text-white">
+              <thead className="bg-[var(--bg-elevated)] text-[var(--text-primary)]">
                 <tr>
                   {out.columns.map((c, i) => (
                     <th key={i} className="p-2 font-semibold">
@@ -2096,11 +2117,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="dark:text-slate-300">
+              <tbody className="text-[var(--text-muted)]">
                 {out.rows.map((r, ri) => (
                   <tr
                     key={ri}
-                    className="border-t border-[#E9EEF6] dark:border-white/10"
+                    className="border-t border-[var(--border-dim)]"
                   >
                     {r.map((cell, ci) => (
                       <td key={ci} className="p-2 align-top">
@@ -2112,7 +2133,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-[#0B57D0] dark:text-cyan-400">
+          <p className="text-xs text-[var(--color-accent)]">
             Takeaway: {out.keyTakeaway}
           </p>
         </div>
@@ -2123,7 +2144,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       return (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-display text-sm font-semibold dark:text-white">
+            <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
               {out.title}
             </h3>
             <button
@@ -2139,7 +2160,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   }))
                 )
               }
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] shrink-0 cursor-pointer"
             >
               <Layers className="w-3 h-3" />
               To Cards
@@ -2150,12 +2171,12 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             {out.items.map((it, idx) => (
               <div
                 key={idx}
-                className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1.5"
+                className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5"
               >
-                <p className="text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+                <p className="text-xs font-semibold text-[var(--color-accent)]">
                   Q{idx + 1}. {it.question}
                 </p>
-                <p className="text-xs text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {it.answer}
                 </p>
                 <p className="text-[11px] text-amber-700 dark:text-amber-300">
@@ -2173,10 +2194,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold mb-1">
+              <span className="text-[11px] font-mono text-[var(--color-accent)] font-medium block mb-0.5">
                 {out.artifactType}
               </span>
-              <h3 className="font-display text-sm font-semibold dark:text-white">
+              <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 {out.title}
               </h3>
             </div>
@@ -2191,13 +2212,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   code: out.htmlCode,
                 })
               }
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:bg-violet-700"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:brightness-110"
             >
               <Code2 className="w-3.5 h-3.5" />
               Open Split Canvas
             </button>
           </div>
-          <p className="text-xs text-[#444746] dark:text-slate-300 leading-relaxed">
+          <p className="text-xs text-[var(--text-muted)] leading-relaxed">
             {out.summary}
           </p>
         </div>
@@ -2208,10 +2229,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="font-display text-sm font-semibold dark:text-white">
+            <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
               {out.title}
             </h3>
-            <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
+            <p className="text-[11px] text-[var(--text-muted)]">
               {out.subtitle}
             </p>
           </div>
@@ -2229,7 +2250,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   }))
                 )
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#D3E3FD] dark:bg-cyan-500/20 text-[11px] font-medium text-[#041E49] dark:text-cyan-300 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] cursor-pointer"
             >
               <Layers className="w-3 h-3" />
               Recall
@@ -2241,7 +2262,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   formatStudioOutputToMarkdown(out).content
                 )
               }
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F0F4F9] dark:bg-white/10 text-[11px] font-medium dark:text-slate-200 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
             >
               {copiedId === "timeline" ? (
                 <Check className="w-3 h-3 text-emerald-500" />
@@ -2251,19 +2272,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </button>
           </div>
         </div>
-        <div className="space-y-2.5 pl-3 border-l-2 border-[#0B57D0]/30 dark:border-cyan-500/40">
+        <div className="space-y-2.5 pl-3 border-l-2 border-[var(--color-accent)]/35">
           {out.steps.map((st, idx) => (
             <div
               key={idx}
-              className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 space-y-1"
+              className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1"
             >
-              <span className="text-[11px] font-mono font-semibold text-[#0B57D0] dark:text-cyan-400 block">
+              <span className="text-[11px] font-mono font-semibold text-[var(--color-accent)] block">
                 {st.stage}
               </span>
-              <p className="text-xs font-medium text-[#1F1F1F] dark:text-slate-200 leading-relaxed">
+              <p className="text-xs font-medium text-[var(--text-primary)] leading-relaxed">
                 {st.mechanism}
               </p>
-              <p className="text-[11px] text-[#444746] dark:text-slate-400">
+              <p className="text-[11px] text-[var(--text-muted)]">
                 Clinical Correlate: {st.clinicalCorrelate}
               </p>
             </div>
@@ -2351,14 +2372,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddSource(true)}
-                  className="py-1.5 px-2.5 rounded-xl border border-[#E9EEF6] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 hover:border-[#0B57D0] dark:hover:border-cyan-500/40 text-[11px] font-medium text-[#444746] dark:text-slate-300 transition-colors cursor-pointer"
+                  className="py-1.5 px-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
                   Paste Text
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCloudPicker(true)}
-                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl border border-[#E9EEF6] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 hover:border-[#0B57D0] dark:hover:border-cyan-500/40 text-[11px] font-medium text-[#0B57D0] dark:text-cyan-400 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-[11px] font-medium text-[var(--color-accent)] transition-colors cursor-pointer"
                 >
                   <Cloud className="w-3 h-3" />
                   Cloud Drive
@@ -2367,8 +2388,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
 
             <div className="space-y-2">
-              <span className="px-1 text-xs font-medium text-[#5F6368] dark:text-slate-400 block">
-                Notes, PDFs & Saved Guides
+              <span className="px-1 text-xs font-medium text-[var(--text-muted)] block">
+                Notes, PDFs &amp; Saved Guides
               </span>
 
               {orderedSources.map((src) => {
@@ -2390,28 +2411,28 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       }}
                       className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-start gap-2 ${
                         src.selected
-                          ? "bg-[#F0F4F9] dark:bg-cyan-500/10 border-[#D2DBE8] dark:border-cyan-500/30"
-                          : "bg-white dark:bg-white/[0.03] border-[#E9EEF6] dark:border-white/5 opacity-65 hover:opacity-100"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/30"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-70 hover:opacity-100"
                       }`}
                     >
-                      <span className="mt-0.5 text-[#0B57D0] dark:text-cyan-400 shrink-0">
+                      <span className="mt-0.5 text-[var(--color-accent)] shrink-0">
                         {src.selected ? (
                           <CheckSquare className="w-4 h-4" />
                         ) : (
-                          <Square className="w-4 h-4 text-[#80868B] dark:text-slate-500" />
+                          <Square className="w-4 h-4 text-[var(--text-muted)]" />
                         )}
                       </span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-1">
-                          <p className="text-xs font-semibold text-[#1F1F1F] dark:text-slate-100 leading-snug line-clamp-2">
+                          <p className="text-xs font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
                             {src.title}
                           </p>
                           {src.pinned && (
-                            <Pin className="w-3 h-3 text-[#0B57D0] dark:text-cyan-400 shrink-0 mt-0.5" fill="currentColor" />
+                            <Pin className="w-3 h-3 text-[var(--color-accent)] shrink-0 mt-0.5" fill="currentColor" />
                           )}
                         </div>
                         <div className="flex items-center justify-between gap-1.5 mt-1">
-                          <p className="text-[10.5px] text-[#5F6368] dark:text-slate-400 truncate">
+                          <p className="text-[10.5px] text-[var(--text-muted)] truncate">
                             {src.kind === "studio_saved"
                               ? "Saved Studio"
                               : src.kind.replace("_", " ")}{" "}
@@ -2429,8 +2450,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               }}
                               className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
                                 isGuideOpen
-                                  ? "bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300"
-                                  : "text-[#0B57D0] dark:text-cyan-400 hover:bg-[#E4EBF5] dark:hover:bg-white/10"
+                                  ? "bg-[var(--color-accent)] text-white"
+                                  : "text-[var(--color-accent)] hover:bg-[var(--bg-surface)]"
                               }`}
                             >
                               {isGuideLoading ? (
@@ -2451,7 +2472,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                 );
                               }}
                               title="Convert this source directly into Active Recall flashcards"
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
                             >
                               <Layers className="w-2.5 h-2.5" />
                               Cards
@@ -2471,8 +2492,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                             title={src.pinned ? "Unpin source" : "Pin to top"}
                             className={`p-0.5 rounded cursor-pointer ${
                               src.pinned
-                                ? "text-[#0B57D0] dark:text-cyan-400"
-                                : "text-[#5F6368] hover:text-[#0B57D0] dark:hover:text-cyan-400"
+                                ? "text-[var(--color-accent)]"
+                                : "text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                             }`}
                           >
                             <Pin className="w-3 h-3" />
@@ -2484,7 +2505,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               type="button"
                               onClick={() => onMoveSource(src.id, "up")}
                               title="Move up"
-                              className="p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                              className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                             >
                               <ArrowUp className="w-3 h-3" />
                             </button>
@@ -2492,7 +2513,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               type="button"
                               onClick={() => onMoveSource(src.id, "down")}
                               title="Move down"
-                              className="p-0.5 text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                              className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                             >
                               <ArrowDown className="w-3 h-3" />
                             </button>
@@ -2502,7 +2523,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                           type="button"
                           onClick={() => onDeleteSource(src.id)}
                           aria-label="Remove source"
-                          className="p-0.5 text-[#5F6368] hover:text-red-500 cursor-pointer"
+                          className="p-0.5 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -2510,44 +2531,37 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     </div>
 
                     {isGuideOpen && (
-                      <div className="ml-3 p-3 rounded-2xl bg-[#F8FAFD] dark:bg-[#141923] border border-[#D2DBE8] dark:border-white/10 space-y-2.5">
+                      <div className="ml-3 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5">
                         {isGuideLoading ? (
-                          <div className="flex items-center gap-2 text-[11px] text-[#5F6368] dark:text-slate-400">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-500" />
+                          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-accent)]" />
                             <span>Summarizing source guide...</span>
                           </div>
                         ) : guide ? (
                           <>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400">
+                              <span className="text-[11px] font-semibold text-[var(--color-accent)]">
                                 Source Guide
                               </span>
                               <button
                                 type="button"
                                 onClick={() => setActiveGuideSourceId(null)}
-                                className="text-[#5F6368] hover:text-[#1F1F1F] dark:hover:text-white cursor-pointer"
+                                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                               >
                                 <X className="w-3 h-3" />
                               </button>
                             </div>
-                            <p className="text-[11px] text-[#444746] dark:text-slate-300 leading-relaxed">
+                            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                               {guide.summary}
                             </p>
                             {guide.keyTopics.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {guide.keyTopics.map((topic, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="px-2 py-0.5 rounded-md bg-white dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 text-[10px] font-medium text-[#444746] dark:text-slate-300"
-                                  >
-                                    {topic}
-                                  </span>
-                                ))}
-                              </div>
+                              <p className="text-[10.5px] text-[var(--text-primary)] leading-relaxed">
+                                {guide.keyTopics.join(" · ")}
+                              </p>
                             )}
                             {guide.suggestedQuestions.length > 0 && (
-                              <div className="space-y-1 pt-1 border-t border-[#E9EEF6] dark:border-white/10">
-                                <span className="text-[10px] font-medium text-[#5F6368] dark:text-slate-400 block">
+                              <div className="space-y-1 pt-1 border-t border-[var(--border-dim)]">
+                                <span className="text-[10px] font-medium text-[var(--text-muted)] block">
                                   Ask from this source:
                                 </span>
                                 {guide.suggestedQuestions.map((q, qi) => (
@@ -2558,7 +2572,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                       onSendMessage(q, undefined, "synthesis");
                                       setMobileTab("chat");
                                     }}
-                                    className="w-full text-left px-2 py-1.5 rounded-lg bg-white dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[11px] text-[#0B57D0] dark:text-cyan-400 leading-snug transition-colors cursor-pointer"
+                                    className="w-full text-left px-2 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--color-accent-soft)] text-[11px] text-[var(--color-accent)] leading-snug transition-colors cursor-pointer"
                                   >
                                     {q}
                                   </button>
@@ -2731,6 +2745,80 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     Ask questions grounded in your active notes, or gently turn a chapter into study guides, flashcards, and calming audio overviews in Studio.
                   </p>
 
+                  {/* Cozy Headspace Check-In & 1-Click Focus Timer */}
+                  <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        How&apos;s your study energy right now?
+                      </span>
+                      <div className="flex items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] gap-1">
+                        {(
+                          [
+                            { id: "steady", label: "Steady", icon: Coffee },
+                            { id: "tired", label: "Tired / Overwhelmed", icon: Clock },
+                            { id: "sprint", label: "Locked In", icon: Flame },
+                          ] as const
+                        ).map((m) => {
+                          const Icon = m.icon;
+                          const selected = studyMood === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setStudyMood(m.id);
+                                if (m.id === "tired") {
+                                  setLearningLens("feynman");
+                                } else if (m.id === "sprint") {
+                                  setLearningLens("exam_traps");
+                                } else {
+                                  setLearningLens("standard");
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                                selected
+                                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs font-semibold"
+                                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <Icon className="w-3 h-3" />
+                              <span>{m.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-[var(--border-dim)]">
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                        {studyMood === "tired"
+                          ? "Deep breath. Even 5 quiet minutes counts—Feynman Simple mode is ready to keep things gentle and bite-sized."
+                          : studyMood === "sprint"
+                          ? "High-yield mode active—Examiner Traps lens is primed for quick ward pearls and crisp differentials."
+                          : "Calm, steady pace—pick a prompt below or upload lecture slides to build grounded notes."}
+                      </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isActiveSession) {
+                              switchTimerMode(studyMood === "tired" ? "shortBreak" : "focus");
+                            }
+                            toggleTimerRunning();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-xs font-semibold hover:brightness-95 transition-all cursor-pointer whitespace-nowrap"
+                        >
+                          <Timer className="w-3.5 h-3.5" />
+                          {isActiveSession
+                            ? `${isTimerRunning ? "Pause" : "Resume"} · ${formatTimer(secondsRemaining)}`
+                            : studyMood === "tired"
+                            ? "Start 5m Gentle Reset"
+                            : "Start 25m Focus"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {STARTER_PROMPTS.map((item) => (
                       <button
@@ -2832,6 +2920,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               msg.id
                             );
                             const snippet = msg.content.slice(0, 700);
+                            const isMoreOpen = Boolean(expandedMsgActions[msg.id]);
                             return (
                               <div className="space-y-2 pt-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2853,40 +2942,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      const blob = new Blob([cleanMedicalMarkdown(msg.content)], {
-                                        type: "text/markdown;charset=utf-8",
-                                      });
-                                      const url = URL.createObjectURL(blob);
-                                      const link = document.createElement("a");
-                                      link.href = url;
-                                      link.download = `meridian-note-${new Date().toISOString().slice(0, 10)}.md`;
-                                      document.body.appendChild(link);
-                                      link.click();
-                                      link.remove();
-                                      setTimeout(() => URL.revokeObjectURL(url), 1000);
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
-                                    title="Download response as Markdown study note"
-                                  >
-                                    <Download className="w-3.5 h-3.5" />
-                                    Save .md
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isStreaming}
                                     onClick={() =>
-                                      onSendMessage(
-                                        `Rewrite your previous explanation using the Feynman technique so it's crystal-clear and intuitive:\n\n"${snippet}..."`,
-                                        undefined,
-                                        "synthesis",
-                                        LEARNING_LENSES.find((l) => l.id === "feynman")?.directive
-                                      )
+                                      void handleExtractCardsFromMessage(msg.content)
                                     }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    title="Save flashcards directly into Active Recall"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
-                                    Explain Simpler
+                                    <Layers className="w-3.5 h-3.5" />
+                                    Save Flashcards
                                   </button>
 
                                   <button
@@ -2900,99 +2963,134 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                         activeLensDirective
                                       )
                                     }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                                  >
-                                    <HelpCircle className="w-3.5 h-3.5" />
-                                    Test Me (3 Qs)
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    disabled={isStreaming}
-                                    onClick={() =>
-                                      onSendMessage(
-                                        `Condense your previous answer into a crisp 60-second Groote Schuur ward-round pitch with the essential SA STG plan.`,
-                                        undefined,
-                                        "synthesis",
-                                        LEARNING_LENSES.find((l) => l.id === "ward_pitch")?.directive
-                                      )
-                                    }
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                                   >
-                                    60s Ward Summary
+                                    <HelpCircle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                                    Test Me
                                   </button>
 
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const heading = /^#+\s+(.+)$/m.exec(msg.content)?.[1]?.replace(/[*`]/g, "").trim();
-                                      handleConvertTextToFlashcards(
-                                        heading ? `Synthesis: ${heading.slice(0, 48)}` : "Study Buddy Synthesis",
-                                        msg.content,
-                                        "Notebook Synthesis"
-                                      );
-                                    }}
-                                    title="Extract flashcards directly into Active Recall"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:border-emerald-500/60 text-emerald-700 dark:text-emerald-400 border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
-                                  >
-                                    <Layers className="w-3.5 h-3.5" />
-                                    To Flashcards
-                                  </button>
-
-                                  {embeddedArtifact ? (
+                                  {embeddedArtifact && (
                                     <button
                                       type="button"
                                       onClick={() => openInteractiveArtifact(embeddedArtifact)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-700 text-white shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--color-accent)] hover:brightness-110 text-white shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
                                     >
                                       <Code2 className="w-3.5 h-3.5" />
-                                      Open Interactive Artifact
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={studioLoading}
-                                      onClick={() => {
-                                        setStudioFocus(msg.content.slice(0, 120));
-                                        void handleGenerateStudio("interactive_artifact", [
-                                          {
-                                            id: `msg-${msg.id}`,
-                                            title: "Study Buddy Answer",
-                                            kind: "studio_saved",
-                                            systemTag: "all",
-                                            content: msg.content,
-                                            selected: true,
-                                            addedAt: Date.now(),
-                                          },
-                                        ]);
-                                      }}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-violet-500/10 hover:bg-violet-500/20 text-violet-700 dark:text-violet-300 border border-violet-500/25 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-                                    >
-                                      <Code2 className="w-3.5 h-3.5" />
-                                      Visualize as Interactive Canvas
+                                      Open Canvas
                                     </button>
                                   )}
 
                                   <button
+                                    type="button"
                                     onClick={() =>
-                                      handleGenerateMatrixFromMessage(msg.content)
+                                      setExpandedMsgActions((prev) => ({
+                                        ...prev,
+                                        [msg.id]: !prev[msg.id],
+                                      }))
                                     }
-                                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
-                                    <BookOpen className="w-3.5 h-3.5" />
-                                    Comparison Table
-                                  </button>
-
-                                  <button
-                                    onClick={() =>
-                                      handleExtractCardsFromMessage(msg.content)
-                                    }
-                                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl text-[11px] sm:text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
-                                  >
-                                    <Layers className="w-3.5 h-3.5" />
-                                    Save as Flashcards
+                                    <span>{isMoreOpen ? "Less" : "More"}</span>
+                                    <ChevronDown
+                                      className={`w-3.5 h-3.5 transition-transform ${
+                                        isMoreOpen ? "rotate-180" : ""
+                                      }`}
+                                    />
                                   </button>
                                 </div>
+
+                                {isMoreOpen && (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const blob = new Blob([cleanMedicalMarkdown(msg.content)], {
+                                          type: "text/markdown;charset=utf-8",
+                                        });
+                                        const url = URL.createObjectURL(blob);
+                                        const link = document.createElement("a");
+                                        link.href = url;
+                                        link.download = `meridian-note-${new Date().toISOString().slice(0, 10)}.md`;
+                                        document.body.appendChild(link);
+                                        link.click();
+                                        link.remove();
+                                        setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                      Save .md
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={isStreaming}
+                                      onClick={() =>
+                                        onSendMessage(
+                                          `Rewrite your previous explanation using the Feynman technique so it's crystal-clear and intuitive:\n\n"${snippet}..."`,
+                                          undefined,
+                                          "synthesis",
+                                          LEARNING_LENSES.find((l) => l.id === "feynman")?.directive
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    >
+                                      Explain Simpler
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={isStreaming}
+                                      onClick={() =>
+                                        onSendMessage(
+                                          `Condense your previous answer into a crisp 60-second Groote Schuur ward-round pitch with the essential SA STG plan.`,
+                                          undefined,
+                                          "synthesis",
+                                          LEARNING_LENSES.find((l) => l.id === "ward_pitch")?.directive
+                                        )
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    >
+                                      60s Ward Pitch
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleGenerateMatrixFromMessage(msg.content)
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      <BookOpen className="w-3.5 h-3.5" />
+                                      Comparison Table
+                                    </button>
+
+                                    {!embeddedArtifact && (
+                                      <button
+                                        type="button"
+                                        disabled={studioLoading}
+                                        onClick={() => {
+                                          setStudioFocus(msg.content.slice(0, 120));
+                                          void handleGenerateStudio("interactive_artifact", [
+                                            {
+                                              id: `msg-${msg.id}`,
+                                              title: "Study Buddy Answer",
+                                              kind: "studio_saved",
+                                              systemTag: "all",
+                                              content: msg.content,
+                                              selected: true,
+                                              addedAt: Date.now(),
+                                            },
+                                          ]);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--color-accent-soft)] hover:brightness-95 text-[var(--color-accent)] border border-[var(--color-accent)]/25 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <Code2 className="w-3.5 h-3.5" />
+                                        Interactive Canvas
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
 
                                 {Array.isArray(msg.suggestedActions) &&
                                   msg.suggestedActions.length > 0 &&
@@ -3000,7 +3098,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     <div className="pt-1.5 flex flex-col gap-1.5">
                                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-accent)]">
                                         <Compass className="w-3.5 h-3.5" />
-                                        <span>Recommended Meridian Launch</span>
+                                        <span>Recommended Launch</span>
                                       </div>
                                       <div className="flex flex-wrap gap-2">
                                         {msg.suggestedActions.map((act) => (
@@ -3035,7 +3133,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                 {isLatestCompletedAssistant && (
                                   <div className="pt-1.5 flex items-center gap-1.5 overflow-x-auto sm:flex-wrap no-scrollbar pb-0.5">
                                     <span className="text-[11px] text-[var(--text-muted)] mr-1 shrink-0">
-                                      Next step:
+                                      Next:
                                     </span>
                                     {FOLLOWUP_SUGGESTIONS.map((sugg) => (
                                       <button
@@ -3045,7 +3143,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                         onClick={() =>
                                           onSendMessage(sugg, undefined, "synthesis", activeLensDirective)
                                         }
-                                        className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-[11px] text-[var(--color-accent)] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                                        className="px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] text-[var(--color-accent)] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                                       >
                                         {sugg}
                                       </button>
@@ -3065,39 +3163,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* ===================== GEMINI FLOATING ISLAND COMPOSER ===================== */}
-          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-4 pt-1.5 sm:pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)]">
+          {/* ===================== CALM COZY COMPOSER ===================== */}
+          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-4 pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)]">
             <div className="max-w-2xl mx-auto space-y-1.5 sm:space-y-2">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {QUICK_CLINICAL_CHIPS.map((chip) => {
-                  const chipPrompt =
-                    chip === "Guide My Study Next"
-                      ? "Audit my current due flashcards, weak spots, open case objectives, upcoming exams, and active sources across Meridian Med. Lead me step-by-step to the single highest-yield task right now and include direct launch buttons."
-                      : chip === "Clinical Pearls"
-                      ? "Share high-yield clinical pearls and classic exam traps for what I'm currently studying."
-                      : "Outline the South African STG / EML first-line treatment regimen and key contraindications for this topic.";
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() =>
-                        onSendMessage(
-                          chipPrompt,
-                          undefined,
-                          chip === "Guide My Study Next" ? "planner" : "synthesis"
-                        )
-                      }
-                      className={`shrink-0 px-2.5 sm:px-3 py-1 rounded-xl border text-[10.5px] sm:text-[11px] font-medium transition cursor-pointer ${
-                        chip === "Guide My Study Next"
-                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/30 text-[var(--color-accent)] font-semibold"
-                          : "bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
 
             <form
                 onSubmit={handleSubmit}
@@ -3320,64 +3388,78 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }`}
         >
           {isStudioDragOver && (
-            <div className="absolute inset-0 z-30 bg-cyan-500/10 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
-              <div className="px-6 py-5 rounded-3xl bg-white dark:bg-[#141923] border-2 border-dashed border-cyan-500 shadow-2xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
-                <Upload className="w-8 h-8 text-cyan-500 mx-auto" />
-                <p className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white">
+            <div className="absolute inset-0 z-30 bg-[var(--color-accent-soft)] backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
+              <div className="px-6 py-5 rounded-3xl bg-[var(--bg-surface)] border-2 border-dashed border-[var(--color-accent)] shadow-2xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
+                <Upload className="w-8 h-8 text-[var(--color-accent)] mx-auto" />
+                <p className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Drop Documents Into Studio
                 </p>
-                <p className="text-xs text-[#5F6368] dark:text-slate-400">
-                  Instant Study Guide, Flashcard extraction & Audio Overview
+                <p className="text-xs text-[var(--text-muted)]">
+                  Instant Study Guide, Flashcard extraction &amp; Audio Overview
                 </p>
               </div>
             </div>
           )}
-          <div className="px-4 py-3.5 border-b border-[#E9EEF6] dark:border-white/10 flex items-center justify-between gap-2">
+          <div className="px-4 py-3.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-sm font-semibold text-[#1F1F1F] dark:text-white">
+              <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 Notebook Studio
               </h2>
-              <p className="text-[11px] text-[#5F6368] dark:text-slate-400">
-                {studioLibrary.length} saved artifacts · Audio & study tools
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {studioLibrary.length} saved · Calm study helpers
               </p>
             </div>
-            {studioOutput && !studioLoading && (
-              <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1">
+              {studioOutput && !studioLoading && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setStudioExpanded(true)}
+                    title="Expand Studio Reader"
+                    className="p-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[var(--color-accent)] transition cursor-pointer"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveStudioToSources}
+                    title="Pin this Studio note into Sources"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    To Sources
+                  </button>
+                </>
+              )}
+              {onNotebookLayoutChange && (
                 <button
                   type="button"
-                  onClick={() => setStudioExpanded(true)}
-                  title="Expand Studio Reader"
-                  className="p-1.5 rounded-xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-white/10 text-[#0B57D0] dark:text-cyan-400 transition cursor-pointer"
+                  onClick={() =>
+                    onNotebookLayoutChange(showDesktopSources ? "sources_chat" : "focus_chat")
+                  }
+                  title="Close Studio panel"
+                  className="hidden lg:inline-flex p-1.5 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  <Maximize2 className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
-                <button
-                  type="button"
-                  onClick={handleSaveStudioToSources}
-                  title="Pin this Studio note into Sources"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <BookmarkPlus className="w-3.5 h-3.5" />
-                  To Sources
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 pb-24 lg:pb-6 space-y-4">
-            {/* Featured NotebookLM Audio Overview Card */}
-            <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-500/10 via-cyan-500/10 to-transparent border border-indigo-500/20 dark:border-cyan-500/25 space-y-2.5">
+            {/* Cozy Audio Overview Card */}
+            <div className="p-3.5 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-xl bg-indigo-500/20 text-indigo-500 dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <div className="w-7 h-7 rounded-xl bg-[var(--bg-surface)] text-[var(--color-accent)] flex items-center justify-center shrink-0">
                     <Headphones className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-[#1F1F1F] dark:text-white">
+                    <p className="text-xs font-bold text-[var(--text-primary)]">
                       Audio Overview
                     </p>
-                    <p className="text-[10px] text-[#5F6368] dark:text-slate-400">
-                      Deep-dive study conversation
+                    <p className="text-[10px] text-[var(--text-muted)]">
+                      Listen &amp; unwind review
                     </p>
                   </div>
                 </div>
@@ -3388,7 +3470,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     onClick={() =>
                       handleToggleAudioPlayback(latestAudioEntry.output)
                     }
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-[11px] font-semibold shadow-sm cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--color-accent)] text-white text-[11px] font-semibold shadow-sm cursor-pointer"
                   >
                     {isSpeakingAudio ? (
                       <>
@@ -3407,7 +3489,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     type="button"
                     disabled={studioLoading}
                     onClick={() => handleGenerateStudio("audio_overview")}
-                    className="px-3 py-1 rounded-full bg-white dark:bg-white/10 border border-slate-200 dark:border-white/15 text-[11px] font-semibold text-[#0B57D0] dark:text-cyan-400 hover:border-cyan-500/40 transition cursor-pointer disabled:opacity-50"
+                    className="px-3 py-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] transition cursor-pointer disabled:opacity-50"
                   >
                     Generate
                   </button>
@@ -3415,11 +3497,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
 
               {latestAudioEntry && (
-                <div className="flex items-center justify-between pt-1 border-t border-black/5 dark:border-white/10 text-[10.5px]">
+                <div className="flex items-center justify-between pt-1 border-t border-[var(--border-dim)] text-[10.5px]">
                   <button
                     type="button"
                     onClick={() => handleSelectStudioEntry(latestAudioEntry)}
-                    className="truncate max-w-[180px] text-[#0B57D0] dark:text-cyan-400 hover:underline cursor-pointer text-left"
+                    className="truncate max-w-[180px] text-[var(--color-accent)] hover:underline cursor-pointer text-left"
                   >
                     {getStudioTitle(latestAudioEntry.output)}
                   </button>
@@ -3427,7 +3509,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     type="button"
                     disabled={studioLoading}
                     onClick={() => handleGenerateStudio("audio_overview")}
-                    className="text-[#5F6368] dark:text-slate-400 hover:text-cyan-400 transition cursor-pointer"
+                    className="text-[var(--text-muted)] hover:text-[var(--color-accent)] transition cursor-pointer"
                   >
                     Regenerate
                   </button>
@@ -3435,44 +3517,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               )}
             </div>
 
-            {/* Focus Steering Input + Preset Chips */}
-            <div className="space-y-2">
-              <input
-                type="text"
-                value={studioFocus}
-                onChange={(e) => setStudioFocus(e.target.value)}
-                placeholder="Focus steering (e.g., exam traps, SA STG doses)..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-              />
-              <div className="flex flex-wrap gap-1">
-                {STUDIO_FOCUS_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => setStudioFocus(chip)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition cursor-pointer ${
-                      studioFocus === chip
-                        ? "bg-cyan-500/15 border-cyan-500/40 text-cyan-400"
-                        : "bg-[#F0F4F9] dark:bg-white/5 border-transparent dark:border-white/10 text-[#5F6368] dark:text-slate-400 hover:text-cyan-400"
-                    }`}
-                  >
-                    {chip}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 10 Studio Generators */}
+            {/* 4 Essential Studio Generators upfront */}
             <div className="grid grid-cols-2 gap-2">
               {[
-                { id: "study_guide", label: "Study Guide", icon: BookOpen, color: "text-[#0B57D0] dark:text-cyan-400" },
-                { id: "slides", label: "Slide Deck", icon: Presentation, color: "text-sky-600 dark:text-sky-400" },
-                { id: "video_overview", label: "Video Explainer", icon: Film, color: "text-rose-600 dark:text-rose-400" },
-                { id: "briefing", label: "Briefing Doc", icon: FileCheck2, color: "text-teal-600 dark:text-teal-400" },
-                { id: "mind_map", label: "Mind Map", icon: Network, color: "text-emerald-600 dark:text-emerald-400" },
-                { id: "faq", label: "Viva FAQ", icon: HelpCircle, color: "text-indigo-600 dark:text-indigo-400" },
-                { id: "timeline", label: "Cascade Timeline", icon: Clock, color: "text-cyan-600 dark:text-cyan-400" },
-                { id: "quiz", label: "MCQ Quiz", icon: Layers, color: "text-amber-600 dark:text-amber-400" },
+                { id: "study_guide", label: "Study Guide", icon: BookOpen },
+                { id: "quiz", label: "MCQ Quiz", icon: Layers },
+                { id: "mind_map", label: "Mind Map", icon: Network },
+                { id: "slides", label: "Slide Deck", icon: Presentation },
               ].map((tool) => {
                 const Icon = tool.icon;
                 return (
@@ -3480,62 +3531,132 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     key={tool.id}
                     onClick={() => handleGenerateStudio(tool.id as any)}
                     disabled={studioLoading}
-                    className="p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-cyan-500/10 border border-transparent dark:border-white/10 hover:border-cyan-500/30 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                    className="p-2.5 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] border border-[var(--border-dim)] hover:border-[var(--color-accent)]/35 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
                   >
-                    <Icon className={`w-4 h-4 ${tool.color}`} />
-                    <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
+                    <Icon className="w-4 h-4 text-[var(--color-accent)]" />
+                    <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
                       {tool.label}
                     </p>
                   </button>
                 );
               })}
+            </div>
 
+            {/* Collapsible More Formats & Custom Focus Steering */}
+            <div className="space-y-2">
               <button
-                onClick={handleGenerateStudioMatrix}
-                disabled={studioLoading}
-                className="p-2.5 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 hover:bg-[#E4EBF5] dark:hover:bg-violet-500/10 border border-transparent dark:border-white/10 hover:border-violet-500/30 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                type="button"
+                onClick={() => setShowAllStudioTools((v) => !v)}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
-                <Table2 className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-                <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
-                  Compare Matrix
-                </p>
+                <span>More formats &amp; focus steering</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showAllStudioTools ? "rotate-180" : ""
+                  }`}
+                />
               </button>
 
-              <button
-                onClick={() => handleGenerateStudio("interactive_artifact")}
-                disabled={studioLoading}
-                className="p-2.5 rounded-2xl bg-gradient-to-br from-violet-500/10 to-cyan-500/10 hover:from-violet-500/20 hover:to-cyan-500/20 border border-violet-500/25 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
-              >
-                <Code2 className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
-                <p className="font-display text-xs font-semibold text-[#1F1F1F] dark:text-slate-200">
-                  Interactive Canvas
-                </p>
-              </button>
+              {showAllStudioTools && (
+                <div className="space-y-3 pt-1">
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      value={studioFocus}
+                      onChange={(e) => setStudioFocus(e.target.value)}
+                      placeholder="Optional focus (e.g., exam traps, SA STG doses)..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--color-accent)]"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {STUDIO_FOCUS_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setStudioFocus(chip)}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium border transition cursor-pointer ${
+                            studioFocus === chip
+                              ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+                          }`}
+                        >
+                          {chip}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: "briefing", label: "Briefing Doc", icon: FileCheck2 },
+                      { id: "faq", label: "Viva FAQ", icon: HelpCircle },
+                      { id: "timeline", label: "Cascade", icon: Clock },
+                      { id: "video_overview", label: "Video Explainer", icon: Film },
+                    ].map((tool) => {
+                      const Icon = tool.icon;
+                      return (
+                        <button
+                          key={tool.id}
+                          onClick={() => handleGenerateStudio(tool.id as any)}
+                          disabled={studioLoading}
+                          className="p-2.5 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] border border-[var(--border-dim)] text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                        >
+                          <Icon className="w-4 h-4 text-[var(--color-accent)]" />
+                          <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
+                            {tool.label}
+                          </p>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      onClick={handleGenerateStudioMatrix}
+                      disabled={studioLoading}
+                      className="p-2.5 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] border border-[var(--border-dim)] text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      <Table2 className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                      <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
+                        Compare Matrix
+                      </p>
+                    </button>
+
+                    <button
+                      onClick={() => handleGenerateStudio("interactive_artifact")}
+                      disabled={studioLoading}
+                      className="p-2.5 rounded-2xl bg-[var(--color-accent-soft)] hover:brightness-95 border border-[var(--color-accent)]/25 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      <Code2 className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                      <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
+                        Interactive Canvas
+                      </p>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {studioError && (
-              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500 dark:text-rose-300">
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300">
                 {studioError}
               </div>
             )}
 
             {/* Loading Card */}
             {studioLoading && (
-              <div className="p-4 rounded-2xl bg-[#F0F4F9] dark:bg-white/5 border border-cyan-500/30 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#0B57D0] dark:text-cyan-400">
+              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--color-accent)]/30 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Building {studioLoadingLabel}...</span>
                 </div>
-                <div className="h-2.5 w-3/4 rounded bg-slate-300 dark:bg-white/10" />
-                <div className="h-2.5 w-1/2 rounded bg-slate-300 dark:bg-white/10" />
+                <div className="h-2.5 w-3/4 rounded bg-[var(--border-dim)]" />
+                <div className="h-2.5 w-1/2 rounded bg-[var(--border-dim)]" />
               </div>
             )}
 
             {/* Persistent Studio Notes Library */}
             {studioLibrary.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[#E9EEF6] dark:border-white/10">
+              <div className="space-y-2 pt-2 border-t border-[var(--border-dim)]">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5F6368] dark:text-slate-400">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                     Generated Studio Notes ({studioLibrary.length})
                   </span>
                 </div>
@@ -3557,24 +3678,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                         }}
                         className={`group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-all cursor-pointer ${
                           isSelected
-                            ? "bg-cyan-500/10 border-cyan-500/40"
-                            : "bg-white dark:bg-white/[0.03] border-[#E9EEF6] dark:border-white/5 hover:border-cyan-500/25"
+                            ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
+                            : "bg-[var(--bg-canvas)] border-[var(--border-dim)] hover:border-[var(--color-accent)]/25"
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded ${meta.badgeCls}`}
-                            >
-                              {meta.label}
-                            </span>
+                          <div className="flex items-center gap-1.5 text-[10px] text-[var(--color-accent)] font-semibold">
+                            <span>{meta.label}</span>
                             {entry.focusLabel && (
-                              <span className="text-[10px] text-slate-400 truncate">
+                              <span className="text-[var(--text-muted)] font-normal truncate">
                                 · {entry.focusLabel}
                               </span>
                             )}
                           </div>
-                          <p className="text-xs font-medium text-[#1F1F1F] dark:text-slate-200 truncate mt-1">
+                          <p className="text-xs font-medium text-[var(--text-primary)] truncate mt-0.5">
                             {getStudioTitle(entry.output)}
                           </p>
                         </div>
@@ -3582,7 +3699,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                           type="button"
                           onClick={(e) => handleDeleteStudioEntry(entry.id, e)}
                           aria-label="Delete note"
-                          className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer shrink-0"
+                          className="opacity-0 group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-rose-500 transition cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -3595,18 +3712,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
             {/* Active Studio Output Preview */}
             {studioOutput && !studioLoading ? (
-              <div className="pt-3 border-t border-[#E9EEF6] dark:border-white/10">
+              <div className="pt-3 border-t border-[var(--border-dim)]">
                 {renderStudioOutputBody(studioOutput)}
               </div>
             ) : !studioLoading && studioLibrary.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8FAFD] dark:bg-white/5 border border-[#E9EEF6] dark:border-white/10 p-4 text-xs text-[#5F6368] dark:text-slate-400 leading-relaxed">
-                Pick any Studio tool above to turn your active sources into a Study Guide, Slide Deck, Audio Overview, Mind Map, or Practice Quiz. Everything you generate stays saved here automatically.
+              <div className="rounded-2xl bg-[var(--bg-elevated)]/70 border border-[var(--border-dim)] p-4 text-xs text-[var(--text-muted)] leading-relaxed">
+                Pick a cozy helper above to gently turn your active notes into a Study Guide, Quiz, Mind Map, or calming Audio Overview.
               </div>
             ) : null}
           </div>
         </section>
 
-        {/* ===================== CLAUDE-STYLE INTERACTIVE ARTIFACT CANVAS ===================== */}
+        {/* ===================== INTERACTIVE ARTIFACT CANVAS ===================== */}
         {artifactOpen && artifactItems.length > 0 && (
           <div className="fixed inset-0 z-40 lg:static lg:z-auto flex bg-black/40 lg:bg-transparent p-3 lg:p-0">
             <ArtifactStudioPanel
@@ -3621,20 +3738,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Expanded Fullscreen Studio Reader Modal (NotebookLM Style) */}
+      {/* Expanded Fullscreen Studio Reader Modal */}
       {studioExpanded && studioOutput && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4">
-          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-[#DDE3EA] dark:border-white/15 bg-white dark:bg-[#11151F] shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E9EEF6] dark:border-white/10 flex items-center justify-between gap-3 bg-[#F4F7FC] dark:bg-[#0E121B]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-md p-4">
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[var(--border-dim)] flex items-center justify-between gap-3 bg-[var(--bg-elevated)]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                    STUDIO_KIND_META[studioOutput.kind].badgeCls
-                  }`}
-                >
+                <span className="text-[11px] font-semibold text-[var(--color-accent)] shrink-0">
                   {STUDIO_KIND_META[studioOutput.kind].label}
                 </span>
-                <h3 className="font-display text-sm font-bold text-[#1F1F1F] dark:text-white truncate">
+                <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)] truncate">
                   {getStudioTitle(studioOutput)}
                 </h3>
               </div>
@@ -3643,7 +3757,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveStudioToSources}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300 text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-xs font-semibold cursor-pointer"
                 >
                   <BookmarkPlus className="w-3.5 h-3.5" />
                   Save to Sources
@@ -3651,7 +3765,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setStudioExpanded(false)}
-                  className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 text-slate-500 dark:text-slate-300 cursor-pointer"
+                  className="p-1.5 rounded-xl hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
                   title="Minimize"
                 >
                   <Minimize2 className="w-4 h-4" />
@@ -3668,19 +3782,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
       {/* Add Source Modal */}
       {showAddSource && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
           <form
             onSubmit={handleSaveNewSource}
-            className="w-full max-w-lg rounded-3xl border border-[#DDE3EA] dark:border-white/10 bg-white dark:bg-[#121622] p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold dark:text-white">
+              <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
                 Add Lecture PDF, Notes, or Timetable
               </h3>
               <button
                 type="button"
                 onClick={() => setShowAddSource(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-white/10 dark:text-slate-400 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3697,19 +3811,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium mb-1 dark:text-slate-300">Title</label>
+                <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">Title</label>
                 <input
                   type="text"
                   required
                   value={srcTitle}
                   onChange={(e) => setSrcTitle(e.target.value)}
                   placeholder="e.g., Neuroanatomy Week 3"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium mb-1 dark:text-slate-300">
+                <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                   Source Type
                 </label>
                 <select
@@ -3717,18 +3831,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   onChange={(e) =>
                     setSrcKind(e.target.value as NotebookSource["kind"])
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
                 >
-                  <option value="lecture_notes" className="dark:bg-[#121622]">Lecture</option>
-                  <option value="timetable" className="dark:bg-[#121622]">Timetable</option>
-                  <option value="syllabus" className="dark:bg-[#121622]">Syllabus</option>
-                  <option value="case_excerpt" className="dark:bg-[#121622]">Case</option>
+                  <option value="lecture_notes">Lecture</option>
+                  <option value="timetable">Timetable</option>
+                  <option value="syllabus">Syllabus</option>
+                  <option value="case_excerpt">Case</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium mb-1 dark:text-slate-300">
+              <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
                 Paste Notes or Syllabus Content
               </label>
               <textarea
@@ -3737,7 +3851,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 value={srcContent}
                 onChange={(e) => setSrcContent(e.target.value)}
                 placeholder="Paste your lecture slides text, learning objectives, or upload a PDF above..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-white/10 bg-[#F8FAFD] dark:bg-white/5 text-sm dark:text-white"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
               />
             </div>
 
@@ -3745,13 +3859,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAddSource(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium dark:text-slate-400 cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 text-white text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
               >
                 Add to Notebook
               </button>

@@ -171,11 +171,22 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [studioError, setStudioError] = useState<string | null>(null);
 
-  // IHS 2x2 Epidemiology Calculator State
+  // IHS Biostatistics & Journal Club Evidence Appraisal State
+  const [biostatTab, setBiostatTab] = useState<"screening" | "rct" | "fagan">("screening");
   const [tp, setTp] = useState(85);
   const [fp, setFp] = useState(15);
   const [fn, setFn] = useState(10);
   const [tn, setTn] = useState(890);
+
+  // RCT Therapy Calculator (Control vs Experimental)
+  const [ctrlEvents, setCtrlEvents] = useState(40);
+  const [ctrlTotal, setCtrlTotal] = useState(200);
+  const [expEvents, setExpEvents] = useState(24);
+  const [expTotal, setExpTotal] = useState(200);
+
+  // Fagan Nomogram Post-Test Probability
+  const [faganPreProbPct, setFaganPreProbPct] = useState(20);
+  const [faganLr, setFaganLr] = useState(5.2);
 
   // OSCE Checklist State (BaDR Clinical / Family / Core)
   const [selectedStationId, setSelectedStationId] = useState(
@@ -224,7 +235,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     });
   }, [cases, activeCourse, termFilter]);
 
-  // Epi metrics
+  // Epi & Journal Club Evidence metrics
   const epiStats = useMemo(() => {
     const sens = tp + fn > 0 ? (tp / (tp + fn)) * 100 : 0;
     const spec = tn + fp > 0 ? (tn / (tn + fp)) * 100 : 0;
@@ -233,9 +244,43 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     const total = tp + fp + fn + tn;
     const prev = total > 0 ? ((tp + fn) / total) * 100 : 0;
     const lrPos = 100 - spec > 0 ? sens / (100 - spec) : 0;
+    const lrNeg = spec > 0 ? (100 - sens) / spec : 0;
     const oddsRatio = fp * fn > 0 ? (tp * tn) / (fp * fn) : 0;
-    return { sens, spec, ppv, npv, prev, lrPos, oddsRatio };
+    return { sens, spec, ppv, npv, prev, lrPos, lrNeg, oddsRatio };
   }, [tp, fp, fn, tn]);
+
+  const rctStats = useMemo(() => {
+    const safeCtrlTotal = Math.max(1, ctrlTotal);
+    const safeExpTotal = Math.max(1, expTotal);
+    const cer = Math.min(1, Math.max(0, ctrlEvents / safeCtrlTotal));
+    const eer = Math.min(1, Math.max(0, expEvents / safeExpTotal));
+    const diff = cer - eer;
+    const rr = cer > 0 ? eer / cer : 0;
+    const rrr = cer > 0 ? (diff / cer) * 100 : 0;
+    const absDiffPct = Math.abs(diff) * 100;
+    const isBenefit = diff > 0.0001;
+    const isHarm = diff < -0.0001;
+    const nntOrNnh = absDiffPct > 0.01 ? Math.ceil(100 / absDiffPct) : null;
+    return {
+      cerPct: cer * 100,
+      eerPct: eer * 100,
+      rr,
+      rrrPct: rrr,
+      absDiffPct,
+      isBenefit,
+      isHarm,
+      nntOrNnh,
+    };
+  }, [ctrlEvents, ctrlTotal, expEvents, expTotal]);
+
+  const faganStats = useMemo(() => {
+    const p = Math.min(0.99, Math.max(0.01, faganPreProbPct / 100));
+    const preOdds = p / (1 - p);
+    const postOdds = preOdds * Math.max(0.01, faganLr);
+    const postProbPct = (postOdds / (1 + postOdds)) * 100;
+    const shiftPct = postProbPct - faganPreProbPct;
+    return { preOdds, postOdds, postProbPct, shiftPct };
+  }, [faganPreProbPct, faganLr]);
 
   const filteredPhrases = useMemo(() => {
     if (activeCourse !== "badr_isixhosa" && activeCourse !== "badr_afrikaans") {
@@ -722,7 +767,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   <h2 className="font-display text-sm font-semibold">
                     {courseMeta.shortTitle} Resource Vault
                   </h2>
-                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-[11px] text-[var(--text-muted)]">
                     {activeCourseUploads.length} of {courseUploads.length} selected
                     {termFilter !== "all"
                       ? ` · ${getTermMeta(termFilter, profile).short}`
@@ -733,7 +778,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCloudPicker(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#E8F0FE] dark:hover:bg-[#232D42] whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] whitespace-nowrap"
                   >
                     <Cloud className="w-3.5 h-3.5" />
                     Cloud Drive
@@ -743,7 +788,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       if (termFilter !== "all") setUpTerm(termFilter);
                       setShowUploadBox((v) => !v);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-xs font-medium text-white dark:text-[#041E49] whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-xs font-medium text-white hover:brightness-110 whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Upload Notes / LOs
@@ -757,8 +802,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   onClick={() => setKindFilter("all")}
                   className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
                     kindFilter === "all"
-                      ? "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#0B57D0] dark:text-[#A8C7FA]"
-                      : "text-[#5F6368] dark:text-[#9AA0A6]"
+                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   All
@@ -769,8 +814,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     onClick={() => setKindFilter(rk.id)}
                     className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
                       kindFilter === rk.id
-                        ? "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#0B57D0] dark:text-[#A8C7FA]"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {rk.short}
@@ -781,7 +826,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               {showUploadBox && (
                 <form
                   onSubmit={handleSaveUpload}
-                  className="p-3.5 rounded-2xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#DDE3EA] dark:border-[#333537] space-y-2.5"
+                  className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
                 >
                   <span className="text-xs font-semibold block">
                     Save to {courseMeta.shortTitle}
@@ -803,7 +848,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       onChange={(e) =>
                         setUpKind(e.target.value as CourseResourceKind)
                       }
-                      className="px-2 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-[11px]"
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
                     >
                       {COURSE_RESOURCE_KINDS.map((k) => (
                         <option key={k.id} value={k.id}>
@@ -817,7 +862,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       onChange={(e) =>
                         setUpTerm(e.target.value as SpecificTermPeriod)
                       }
-                      className="px-2 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-[11px]"
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
                     >
                       {getAllTerms(profile).map((t) => (
                         <option key={t.id} value={t.id}>
@@ -833,7 +878,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     value={upTitle}
                     onChange={(e) => setUpTitle(e.target.value)}
                     placeholder="Title (e.g., Week 4 LOs or OSCE Guide)"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-xs"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                   />
                   <textarea
                     rows={4}
@@ -841,7 +886,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     value={upContent}
                     onChange={(e) => setUpContent(e.target.value)}
                     placeholder={`Paste ${courseMeta.shortTitle} lecture notes, learning objectives, cases, or guidelines...`}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-xs leading-relaxed"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
                   />
                   <div className="flex justify-end gap-2">
                     <button
@@ -853,7 +898,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     </button>
                     <button
                       type="submit"
-                      className="px-3.5 py-1.5 rounded-lg bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium"
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110"
                     >
                       Save to Vault
                     </button>
@@ -863,7 +908,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
               <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
                 {courseUploads.length === 0 ? (
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] py-3">
+                  <p className="text-xs text-[var(--text-muted)] py-3">
                     No {kindFilter === "all" ? "materials" : kindLabel(kindFilter)} found for{" "}
                     {courseMeta.shortTitle}
                     {termFilter !== "all"
@@ -880,22 +925,22 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         onClick={() => handleToggleSelectUpload(u.id)}
                         className={`group p-3 rounded-xl border cursor-pointer transition-colors space-y-1.5 ${
                           isSelected
-                            ? "bg-[#F0F4F9] dark:bg-[#282A2C] border-[#CBD5E1] dark:border-[#3C4043]"
-                            : "bg-[#F8FAFD] dark:bg-[#18191B] border-[#E9EEF6] dark:border-[#282A2C] opacity-70"
+                            ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2 min-w-0">
                             {isSelected ? (
-                              <CheckCircle2 className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0 mt-0.5" />
+                              <CheckCircle2 className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                             ) : (
-                              <Circle className="w-4 h-4 text-[#80868B] shrink-0 mt-0.5" />
+                              <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                             )}
                             <div className="min-w-0">
                               <p className="text-xs font-semibold truncate">
                                 {u.title}
                               </p>
-                              <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                              <p className="text-[11px] text-[var(--text-muted)]">
                                 {kindLabel(u.kind)} · {termLabel(u.termPeriod)} ·{" "}
                                 <span className="font-mono">{u.content.length}c</span>
                               </p>
@@ -907,7 +952,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               e.stopPropagation();
                               onDeleteUpload(u.id);
                             }}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-[#5F6368] hover:text-red-600 shrink-0"
+                            className="opacity-0 group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -926,7 +971,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 text: `${u.title}\n${u.content}`,
                               })
                             }
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline"
                           >
                             <Box className="w-3 h-3" />
                             3D Atlas
@@ -939,11 +984,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               </div>
 
               {/* Action Buttons for Course Notes */}
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E9EEF6] dark:border-[#282A2C]">
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-dim)]">
                 <button
                   onClick={() => handleRunCourseStudio("quiz")}
                   disabled={studioLoading || sortingCases}
-                  className="py-2 px-2.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-2 px-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60 hover:brightness-110"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   Test Me
@@ -951,23 +996,23 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <button
                   onClick={() => handleRunCourseStudio("brief")}
                   disabled={studioLoading || sortingCases}
-                  className="py-2 px-2.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-2 px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Prep Brief
                 </button>
                 <button
                   onClick={() => void handleSendCourseToRecall()}
                   disabled={studioLoading || sortingCases}
-                  className="py-2 px-2.5 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-2 px-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
-                  <Layers className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Flashcards
                 </button>
                 <button
                   onClick={() => void handleSortCourseIntoCases()}
                   disabled={studioLoading || sortingCases}
-                  className="py-2 px-2.5 rounded-xl bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="py-2 px-2.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   {sortingCases ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -987,10 +1032,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
             {/* Generated Quiz / Prep Brief Panel */}
             {(studioLoading || studioError || studioResult) && (
-              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
                 {studioLoading ? (
-                  <div className="py-8 flex flex-col items-center gap-2 text-xs text-[#5F6368]">
-                    <Loader2 className="w-5 h-5 animate-spin text-[#0B57D0]" />
+                  <div className="py-8 flex flex-col items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--color-accent)]" />
                     <span>Building {courseMeta.shortTitle} assessment...</span>
                   </div>
                 ) : studioError ? (
@@ -1005,7 +1050,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       return (
                         <div
                           key={qIdx}
-                          className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] space-y-2"
+                          className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2"
                         >
                           <p className="text-xs font-medium leading-relaxed">
                             {qIdx + 1}. {q.stem}
@@ -1015,7 +1060,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               const picked = chosen === oIdx;
                               const correct = q.correctIndex === oIdx;
                               let cls =
-                                "bg-white dark:bg-[#131314] border-[#DDE3EA] dark:border-[#333537]";
+                                "bg-[var(--bg-surface)] border-[var(--border-dim)]";
                               if (chosen !== undefined) {
                                 if (correct)
                                   cls =
@@ -1041,7 +1086,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                             })}
                           </div>
                           {chosen !== undefined && (
-                            <p className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">
+                            <p className="text-[11px] text-[var(--text-muted)]">
                               {q.explanation}
                             </p>
                           )}
@@ -1054,11 +1099,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     <h3 className="font-display text-sm font-semibold">
                       {studioResult.title}
                     </h3>
-                    <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                       {studioResult.summary}
                     </p>
                     <div className="space-y-1">
-                      <p className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <p className="text-[11px] font-semibold text-[var(--color-accent)]">
                         Key Examiner Checkpoints
                       </p>
                       <ul className="list-disc pl-4 text-xs space-y-1">
@@ -1086,7 +1131,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           {/* RIGHT 7 cols: Course Cases for Term + Interactive Practical Lab + Roleplay */}
           <div className="lg:col-span-7 space-y-5">
             {/* Course-Relevant Cases Card */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold">
@@ -1095,17 +1140,17 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       ? ` · ${getTermMeta(termFilter, profile).short}`
                       : ""}
                   </h2>
-                  <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-[11px] text-[var(--text-muted)]">
                     Jump straight into Notebook Synthesis, Case-Tailored 3D Anatomy, or Histology Microscope
                   </p>
                 </div>
-                <span className="font-mono text-xs text-[#0B57D0] dark:text-[#A8C7FA]">
+                <span className="font-mono text-xs text-[var(--color-accent)]">
                   {courseCases.length} linked
                 </span>
               </div>
 
               {courseCases.length === 0 ? (
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] py-2">
+                <p className="text-xs text-[var(--text-muted)] py-2">
                   No cases tagged to {courseMeta.shortTitle}
                   {termFilter !== "all"
                     ? ` for ${getTermMeta(termFilter, profile).short}`
@@ -1122,30 +1167,30 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     return (
                       <div
                         key={c.id}
-                        className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] space-y-2"
+                        className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                            <p className="text-[11px] text-[var(--text-muted)]">
                               {c.blockWeek} · {termLabel(c.termPeriod)}
                             </p>
                             <h3 className="font-display text-sm font-semibold">
                               {c.title}
                             </h3>
                           </div>
-                          <span className="font-mono text-[11px] text-[#0B57D0] dark:text-[#A8C7FA]">
+                          <span className="font-mono tabular-nums text-[11px] text-[var(--color-accent)]">
                             {done}/{total} LOs
                           </span>
                         </div>
 
-                        <p className="text-xs text-[#444746] dark:text-[#C4C7C5] line-clamp-2">
+                        <p className="text-xs text-[var(--text-muted)] line-clamp-2">
                           {c.patientVignette}
                         </p>
 
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           <button
                             onClick={() => onOpenCaseInNotebook(c)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-[11px] font-medium"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110"
                           >
                             <BookOpen className="w-3 h-3" />
                             Study in Notebook
@@ -1159,7 +1204,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 text: `${c.title}\n${c.patientVignette}\nLOs:\n${c.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${c.slideSummaries.join("\n")}`,
                               })
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)]"
                           >
                             <Box className="w-3 h-3" />
                             Tailor 3D Atlas
@@ -1172,133 +1217,425 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               )}
             </div>
 
-            {/* 1. IHS: Interactive 2x2 Epidemiology & Biostats Sandbox */}
+            {/* 1. IHS: Journal Club Biostatistics & Evidence Appraisal Calculator */}
             {activeCourse === "ihs" && (
-              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
-                    <h2 className="font-display text-base font-semibold">
-                      2×2 Epidemiology & Screening Calculator
+                    <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                      Biostatistics &amp; Journal Club Toolkit
                     </h2>
-                    <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                      Test how disease prevalence shifts PPV & NPV vs. fixed Sensitivity & Specificity
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Diagnostic 2×2 accuracy, RCT treatment NNT/NNH, and Fagan post-test probability.
                     </p>
                   </div>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => {
-                        setTp(92);
-                        setFp(12);
-                        setFn(8);
-                        setTn(888);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] text-[11px] font-medium"
-                    >
-                      SA TB Clinic (10% Prev)
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTp(9);
-                        setFp(49);
-                        setFn(1);
-                        setTn(941);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] text-[11px] font-medium"
-                    >
-                      Community Screen (1% Prev)
-                    </button>
+
+                  <div className="flex items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] shrink-0 gap-1">
+                    {(
+                      [
+                        { id: "screening", label: "2×2 & LRs" },
+                        { id: "rct", label: "NNT / NNH" },
+                        { id: "fagan", label: "Fagan" },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setBiostatTab(t.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                          biostatTab === t.id
+                            ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                            : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {[
-                    { label: "True Positive (TP)", val: tp, set: setTp, max: 500 },
-                    { label: "False Positive (FP)", val: fp, set: setFp, max: 500 },
-                    { label: "False Negative (FN)", val: fn, set: setFn, max: 500 },
-                    { label: "True Negative (TN)", val: tn, set: setTn, max: 1500 },
-                  ].map((cell) => (
-                    <div
-                      key={cell.label}
-                      className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] space-y-1.5"
-                    >
-                      <span className="text-[11px] font-medium text-[#5F6368] dark:text-[#9AA0A6] block">
-                        {cell.label}
-                      </span>
-                      <span className="font-mono tabular-nums text-lg font-semibold block">
-                        {cell.val}
-                      </span>
-                      <input
-                        type="range"
-                        min={1}
-                        max={cell.max}
-                        value={cell.val}
-                        onChange={(e) => cell.set(Number(e.target.value))}
-                        className="w-full accent-[#0B57D0]"
-                      />
+                {biostatTab === "screening" && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTp(92);
+                            setFp(12);
+                            setFn(8);
+                            setTn(888);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                        >
+                          SA TB Clinic (10% Prev)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTp(9);
+                            setFp(49);
+                            setFn(1);
+                            setTn(941);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                        >
+                          Community Screen (1% Prev)
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFaganPreProbPct(Math.max(1, Math.min(99, Math.round(epiStats.prev))));
+                          setFaganLr(Number(epiStats.lrPos.toFixed(2)) || 1);
+                          setBiostatTab("fagan");
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold whitespace-nowrap"
+                      >
+                        Apply LR+ to Fagan →
+                      </button>
                     </div>
-                  ))}
-                </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
-                  {[
-                    {
-                      label: "Sensitivity (TP/[TP+FN])",
-                      val: `${epiStats.sens.toFixed(1)}%`,
-                      hint: "SnOUT: Rules OUT when negative",
-                    },
-                    {
-                      label: "Specificity (TN/[TN+FP])",
-                      val: `${epiStats.spec.toFixed(1)}%`,
-                      hint: "SpIN: Rules IN when positive",
-                    },
-                    {
-                      label: "PPV (Post-Test +)",
-                      val: `${epiStats.ppv.toFixed(1)}%`,
-                      hint: "Rises with higher prevalence",
-                    },
-                    {
-                      label: "NPV (Post-Test -)",
-                      val: `${epiStats.npv.toFixed(1)}%`,
-                      hint: "Rises with lower prevalence",
-                    },
-                    {
-                      label: "Likelihood Ratio (+)",
-                      val: epiStats.lrPos.toFixed(2),
-                      hint: "Sens / (1 - Spec)",
-                    },
-                    {
-                      label: "Odds Ratio / Prev",
-                      val: `${epiStats.oddsRatio.toFixed(1)} · ${epiStats.prev.toFixed(1)}%`,
-                      hint: "(TP×TN)/(FP×FN) & Prev%",
-                    },
-                  ].map((m) => (
-                    <div
-                      key={m.label}
-                      className="p-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314]"
-                    >
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
-                        {m.label}
-                      </p>
-                      <p className="font-mono tabular-nums text-base font-semibold text-[#0B57D0] dark:text-[#A8C7FA] mt-0.5">
-                        {m.val}
-                      </p>
-                      <p className="text-[10px] text-[#5F6368] dark:text-[#9AA0A6]">
-                        {m.hint}
-                      </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {[
+                        { label: "True Pos (TP)", val: tp, set: setTp, max: 500 },
+                        { label: "False Pos (FP)", val: fp, set: setFp, max: 500 },
+                        { label: "False Neg (FN)", val: fn, set: setFn, max: 500 },
+                        { label: "True Neg (TN)", val: tn, set: setTn, max: 1500 },
+                      ].map((cell) => (
+                        <div
+                          key={cell.label}
+                          className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5"
+                        >
+                          <span className="text-[11px] font-medium text-[var(--text-muted)] block">
+                            {cell.label}
+                          </span>
+                          <span className="font-mono tabular-nums text-lg font-semibold block">
+                            {cell.val}
+                          </span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={cell.max}
+                            value={cell.val}
+                            onChange={(e) => cell.set(Number(e.target.value))}
+                            className="w-full accent-[var(--color-accent)]"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+                      {[
+                        {
+                          label: "Sensitivity (TP/[TP+FN])",
+                          val: `${epiStats.sens.toFixed(1)}%`,
+                          hint: "SnOUT: Rules OUT when negative",
+                        },
+                        {
+                          label: "Specificity (TN/[TN+FP])",
+                          val: `${epiStats.spec.toFixed(1)}%`,
+                          hint: "SpIN: Rules IN when positive",
+                        },
+                        {
+                          label: "PPV · NPV",
+                          val: `${epiStats.ppv.toFixed(1)}% · ${epiStats.npv.toFixed(1)}%`,
+                          hint: `At ${epiStats.prev.toFixed(1)}% prevalence`,
+                        },
+                        {
+                          label: "Likelihood Ratio (+)",
+                          val: epiStats.lrPos.toFixed(2),
+                          hint: "Sens / (1 - Spec) (>10 strong rule-in)",
+                        },
+                        {
+                          label: "Likelihood Ratio (−)",
+                          val: epiStats.lrNeg.toFixed(2),
+                          hint: "(1 - Sens) / Spec (<0.1 strong rule-out)",
+                        },
+                        {
+                          label: "Diagnostic Odds Ratio",
+                          val: epiStats.oddsRatio.toFixed(1),
+                          hint: "(TP×TN)/(FP×FN)",
+                        },
+                      ].map((m) => (
+                        <div
+                          key={m.label}
+                          className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]"
+                        >
+                          <p className="text-[11px] text-[var(--text-muted)]">{m.label}</p>
+                          <p className="font-mono tabular-nums text-base font-semibold text-[var(--color-accent)] mt-0.5">
+                            {m.val}
+                          </p>
+                          <p className="text-[10px] text-[var(--text-muted)]">{m.hint}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {biostatTab === "rct" && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCtrlEvents(45);
+                          setCtrlTotal(180);
+                          setExpEvents(27);
+                          setExpTotal(180);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                      >
+                        Steroids in TB Meningitis (Benefit)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCtrlEvents(12);
+                          setCtrlTotal(400);
+                          setExpEvents(24);
+                          setExpTotal(400);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                      >
+                        NSAID GI Bleed Harm (NNH)
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">
+                          Control Arm (Standard / Placebo)
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[var(--text-muted)]">Events</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={ctrlTotal}
+                              value={ctrlEvents}
+                              onChange={(e) => setCtrlEvents(Math.max(0, Number(e.target.value)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] font-mono tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[var(--text-muted)]">Total N</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={ctrlTotal}
+                              onChange={(e) => setCtrlTotal(Math.max(1, Number(e.target.value)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] font-mono tabular-nums"
+                            />
+                          </label>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                          CER = {rctStats.cerPct.toFixed(1)}%
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">
+                          Experimental Arm (Intervention)
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[var(--text-muted)]">Events</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={expTotal}
+                              value={expEvents}
+                              onChange={(e) => setExpEvents(Math.max(0, Number(e.target.value)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] font-mono tabular-nums"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[11px] text-[var(--text-muted)]">Total N</span>
+                            <input
+                              type="number"
+                              min={1}
+                              value={expTotal}
+                              onChange={(e) => setExpTotal(Math.max(1, Number(e.target.value)))}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] font-mono tabular-nums"
+                            />
+                          </label>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                          EER = {rctStats.eerPct.toFixed(1)}%
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]">
+                        <p className="text-[11px] text-[var(--text-muted)]">Relative Risk (RR)</p>
+                        <p className="font-mono tabular-nums text-base font-semibold text-[var(--color-accent)] mt-0.5">
+                          {rctStats.rr.toFixed(2)}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)]">EER / CER</p>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]">
+                        <p className="text-[11px] text-[var(--text-muted)]">RRR / RRI</p>
+                        <p className="font-mono tabular-nums text-base font-semibold text-[var(--color-accent)] mt-0.5">
+                          {rctStats.rrrPct >= 0 ? `${rctStats.rrrPct.toFixed(1)}% ↓` : `${Math.abs(rctStats.rrrPct).toFixed(1)}% ↑`}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)]">(CER - EER) / CER</p>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]">
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {rctStats.isHarm ? "ARI (Absolute Harm)" : "ARR (Absolute Benefit)"}
+                        </p>
+                        <p className="font-mono tabular-nums text-base font-semibold text-[var(--color-accent)] mt-0.5">
+                          {rctStats.absDiffPct.toFixed(1)}%
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)]">|CER - EER|</p>
+                      </div>
+                      <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]">
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {rctStats.isHarm ? "NNH (To Harm)" : "NNT (To Treat)"}
+                        </p>
+                        <p
+                          className={`font-mono tabular-nums text-base font-semibold mt-0.5 ${
+                            rctStats.isHarm
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-emerald-600 dark:text-emerald-400"
+                          }`}
+                        >
+                          {rctStats.nntOrNnh !== null ? rctStats.nntOrNnh : "∞"}
+                        </p>
+                        <p className="text-[10px] text-[var(--text-muted)]">Rounded up (1 / ARR)</p>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {biostatTab === "fagan" && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFaganLr(Number(epiStats.lrPos.toFixed(2)) || 1)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                      >
+                        Use 2×2 LR+ ({epiStats.lrPos.toFixed(2)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaganLr(Math.max(0.02, Number(epiStats.lrNeg.toFixed(2))))}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                      >
+                        Use 2×2 LR− ({epiStats.lrNeg.toFixed(2)})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFaganPreProbPct(15);
+                          setFaganLr(10);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)]"
+                      >
+                        Strong Rule-In (LR 10)
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium text-[var(--text-muted)]">
+                            Pre-Test Probability
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-[var(--color-accent)]">
+                            {faganPreProbPct}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={1}
+                          max={99}
+                          value={faganPreProbPct}
+                          onChange={(e) => setFaganPreProbPct(Number(e.target.value))}
+                          className="w-full accent-[var(--color-accent)]"
+                        />
+                        <p className="text-[10.5px] text-[var(--text-muted)] font-mono tabular-nums">
+                          Pre-test Odds = {faganStats.preOdds.toFixed(2)}
+                        </p>
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium text-[var(--text-muted)]">
+                            Likelihood Ratio (LR)
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-[var(--color-accent)]">
+                            {faganLr.toFixed(2)}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={20}
+                          step={0.05}
+                          value={faganLr}
+                          onChange={(e) => setFaganLr(Number(e.target.value))}
+                          className="w-full accent-[var(--color-accent)]"
+                        />
+                        <p className="text-[10.5px] text-[var(--text-muted)] font-mono tabular-nums">
+                          Post-test Odds = {faganStats.postOdds.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Post-Test Probability Shift
+                        </span>
+                        <span className="font-mono tabular-nums font-bold text-base text-[var(--color-accent)]">
+                          {faganStats.postProbPct.toFixed(1)}%{" "}
+                          <span className="text-xs font-medium text-[var(--text-muted)]">
+                            ({faganStats.shiftPct >= 0 ? "+" : ""}
+                            {faganStats.shiftPct.toFixed(1)}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 text-[10.5px] text-[var(--text-muted)]">
+                        <div className="flex items-center gap-2">
+                          <span className="w-16 shrink-0">Pre-test</span>
+                          <div className="flex-1 h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[var(--text-muted)]/50 transition-all"
+                              style={{ width: `${faganPreProbPct}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="w-16 shrink-0 font-semibold text-[var(--text-primary)]">
+                            Post-test
+                          </span>
+                          <div className="flex-1 h-2.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[var(--color-accent)] transition-all"
+                              style={{ width: `${Math.min(100, faganStats.postProbPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {/* 1B. BaDR Core: Bioethics & HPCSA Law Quick Anchors */}
             {activeCourse === "badr_core" && (
-              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
                 <div>
                   <h2 className="font-display text-base font-semibold">
                     UCT BaDR Bioethics & HPCSA Decision Anchors
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Drill core South African medical law & reflection rubrics, or practice a bioethics viva below
                   </p>
                 </div>
@@ -1306,12 +1643,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   {BADR_ETHICS_CHECKLIST.map((item) => (
                     <div
                       key={item.id}
-                      className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] space-y-1"
+                      className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1"
                     >
-                      <p className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <p className="text-xs font-semibold text-[var(--color-accent)]">
                         {item.title}
                       </p>
-                      <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                         {item.rule}
                       </p>
                     </div>
@@ -1324,10 +1661,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             {(activeCourse === "badr_clinical" ||
               activeCourse === "badr_family") &&
               activeStation && (
-                <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-4">
+                <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="text-[11px] font-medium text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <span className="text-[11px] font-medium text-[var(--color-accent)]">
                         UCT OSCE Station Rubric ({activeStation.durationMinutes} min)
                       </span>
                       <h2 className="font-display text-base font-semibold">
@@ -1342,8 +1679,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           onClick={() => setSelectedStationId(st.id)}
                           className={`px-2.5 py-1.5 rounded-xl text-xs font-medium ${
                             st.id === activeStation.id
-                              ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
-                              : "bg-[#F0F4F9] dark:bg-[#282A2C]"
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
                           }`}
                         >
                           {st.title.split(" (")[0]}
@@ -1352,8 +1689,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-xs text-[#444746] dark:text-[#C4C7C5] p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C]">
-                    <strong className="font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  <p className="text-xs text-[var(--text-muted)] p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                    <strong className="font-medium text-[var(--text-primary)]">
                       Candidate Brief:{" "}
                     </strong>
                     {activeStation.scenario}
@@ -1372,13 +1709,13 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           className={`w-full text-left p-2.5 rounded-xl border flex items-start gap-2.5 text-xs transition-colors ${
                             done
                               ? "bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400"
-                              : "bg-white dark:bg-[#131314] border-[#E9EEF6] dark:border-[#282A2C]"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)]"
                           }`}
                         >
                           {done ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                           ) : (
-                            <Circle className="w-4 h-4 text-[#80868B] shrink-0 mt-0.5" />
+                            <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                           )}
                           <span className={done ? "line-through opacity-80" : ""}>
                             {step}
@@ -1388,7 +1725,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     })}
                   </div>
 
-                  <p className="text-xs font-mono text-[#0B57D0] dark:text-[#A8C7FA]">
+                  <p className="text-xs font-mono tabular-nums text-[var(--color-accent)]">
                     OSCE Progress:{" "}
                     {
                       activeStation.steps.filter(
@@ -1403,14 +1740,14 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             {/* 3. BaDR isiXhosa & Afrikaans: Searchable Clinical Phrasebank + Audio Pronunciation */}
             {(activeCourse === "badr_isixhosa" ||
               activeCourse === "badr_afrikaans") && (
-              <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-4">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
                 <div>
                   <h2 className="font-display text-base font-semibold">
                     {activeCourse === "badr_isixhosa"
                       ? "Clinical isiXhosa Consultation Phrasebank"
                       : "Clinical Afrikaans Consultation Phrasebank"}
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Tap Listen to hear pronunciation, or click Practice to roleplay
                   </p>
                 </div>
@@ -1421,7 +1758,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     value={phraseSearch}
                     onChange={(e) => setPhraseSearch(e.target.value)}
                     placeholder="Search English or phrase..."
-                    className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                    className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                   />
                   <div className="flex flex-wrap gap-1">
                     {PHRASE_CATEGORIES.map((cat) => (
@@ -1430,8 +1767,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         onClick={() => setPhraseCat(cat)}
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap ${
                           phraseCat === cat
-                            ? "bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49]"
-                            : "bg-[#F0F4F9] dark:bg-[#282A2C]"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
                         }`}
                       >
                         {cat === "all" ? "All" : cat}
@@ -1444,19 +1781,19 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   {filteredPhrases.map((ph) => (
                     <div
                       key={ph.id}
-                      className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] flex items-start justify-between gap-3"
+                      className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-start justify-between gap-3"
                     >
                       <div className="space-y-0.5">
-                        <p className="font-display text-sm font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                        <p className="font-display text-sm font-semibold text-[var(--color-accent)]">
                           {ph.phrase}
                         </p>
-                        <p className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                        <p className="text-xs font-medium text-[var(--text-primary)]">
                           {ph.english}
                         </p>
-                        <p className="text-[11px] font-mono text-[#5F6368] dark:text-[#9AA0A6]">
+                        <p className="text-[11px] font-mono text-[var(--text-muted)]">
                           Pronunciation: {ph.phoneticGuide}
                         </p>
-                        <p className="text-[11px] text-[#444746] dark:text-[#C4C7C5]">
+                        <p className="text-[11px] text-[var(--text-muted)]">
                           {ph.clinicalTip}
                         </p>
                       </div>
@@ -1470,7 +1807,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 : "xh-ZA"
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#3C4043] text-[11px] font-medium"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium"
                         >
                           <Volume2 className="w-3 h-3" />
                           Listen
@@ -1479,7 +1816,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           onClick={() =>
                             handleSendOsceMessage(undefined, ph.phrase)
                           }
-                          className="px-2.5 py-1 rounded-lg bg-[#D3E3FD] dark:bg-[#004A77] text-[#041E49] dark:text-[#C2E7FF] text-[11px] font-medium"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium"
                         >
                           Practice
                         </button>
@@ -1491,10 +1828,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             )}
 
             {/* Shared Interactive AI Consultation / Viva Simulator */}
-            <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 space-y-3.5">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                  <MessageSquare className="w-4 h-4 text-[var(--color-accent)]" />
                   <h2 className="font-display text-sm font-semibold">
                     {activeCourse === "ihs"
                       ? "IHS Viva & District Health Case Simulator"
@@ -1523,7 +1860,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           : `Good morning, I'm a UCT student here to do ${activeStation?.title}. May I confirm your name and begin?`
                       )
                     }
-                    className="px-3 py-1 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs font-medium text-[#0B57D0] dark:text-[#A8C7FA]"
+                    className="px-3 py-1 rounded-xl bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)]"
                   >
                     Start Roleplay
                   </button>
@@ -1532,7 +1869,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
               <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                 {osceHistory.length === 0 ? (
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] py-3">
+                  <p className="text-xs text-[var(--text-muted)] py-3">
                     Practice taking a history, breaking down 3-stage assessment, HPCSA ethics vivas, or consulting in isiXhosa / Afrikaans.
                   </p>
                 ) : (
@@ -1541,11 +1878,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       key={idx}
                       className={`p-3 rounded-xl text-xs space-y-1.5 ${
                         turn.role === "student"
-                          ? "bg-[#F0F4F9] dark:bg-[#282A2C] ml-8"
-                          : "bg-[#F8FAFD] dark:bg-[#18191B] border border-[#E9EEF6] dark:border-[#282A2C] mr-4"
+                          ? "bg-[var(--color-accent-soft)] ml-8"
+                          : "bg-[var(--bg-elevated)] border border-[var(--border-dim)] mr-4"
                       }`}
                     >
-                      <span className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA] block">
+                      <span className="text-[11px] font-semibold text-[var(--color-accent)] block">
                         {turn.role === "student"
                           ? profile.preferredName || "You"
                           : activeCourse === "ihs" || activeCourse === "badr_core"
@@ -1558,7 +1895,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         </ReactMarkdown>
                       </div>
                       {turn.translation && (
-                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] pt-1 border-t border-[#E9EEF6] dark:border-[#282A2C]">
+                        <p className="text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-dim)]">
                           Translation: {turn.translation}
                         </p>
                       )}
@@ -1576,7 +1913,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               turn.suggestedNextPhrase
                             )
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D3E3FD]/70 dark:bg-[#004A77]/70 text-[#041E49] dark:text-[#C2E7FF] text-[11px] font-medium mt-1"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium mt-1"
                         >
                           Try next: {turn.suggestedNextPhrase}
                         </button>
@@ -1585,8 +1922,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   ))
                 )}
                 {osceLoading && (
-                  <div className="flex items-center gap-2 text-xs text-[#5F6368] py-1">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0B57D0]" />
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] py-1">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-accent)]" />
                     Patient / examiner responding...
                   </div>
                 )}
@@ -1607,12 +1944,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       ? "Type your Afrikaans question (e.g., Hoe lank het u die pyn?)..."
                       : "Ask the patient or answer the examiner..."
                   }
-                  className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs"
+                  className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
                 />
                 <button
                   type="submit"
                   disabled={osceLoading || !osceInput.trim()}
-                  className="px-3.5 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] disabled:opacity-60"
+                  className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white disabled:opacity-60 hover:brightness-110"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>

@@ -157,31 +157,31 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
     <aside
       className={
         expanded
-          ? "fixed inset-4 z-50 flex flex-col rounded-3xl bg-white dark:bg-[#0E121B] border border-[#DDE3EA] dark:border-white/15 shadow-2xl overflow-hidden"
-          : "w-full lg:w-[460px] xl:w-[520px] shrink-0 h-full flex flex-col bg-white dark:bg-[#0E121B] lg:rounded-3xl border border-[#E3E9F2] dark:border-white/10 shadow-xl overflow-hidden"
+          ? "fixed inset-4 z-50 flex flex-col rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden"
+          : "w-full lg:w-[460px] xl:w-[520px] shrink-0 h-full flex flex-col bg-[var(--bg-surface)] lg:rounded-3xl border border-[var(--border-dim)] shadow-xl overflow-hidden"
       }
     >
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#E9EEF6] dark:border-white/10 bg-[#F4F7FC] dark:bg-[#11151F] flex items-center justify-between gap-2">
+      <div className="px-4 py-3 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-700 dark:text-violet-300 font-semibold shrink-0">
+          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[var(--color-accent)] font-semibold shrink-0">
             <Sparkles className="w-3 h-3" />
-            {activeArtifact.artifactType || "Artifact"}
+            {activeArtifact.artifactType || "Artifact"} ·
           </span>
-          <h3 className="font-display text-xs sm:text-sm font-semibold text-[#1F1F1F] dark:text-white truncate">
+          <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
             {activeArtifact.title}
           </h3>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <div className="flex items-center p-0.5 rounded-lg bg-[#E4EBF5] dark:bg-white/10 mr-1">
+          <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] mr-1">
             <button
               type="button"
               onClick={() => setViewMode("preview")}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                 viewMode === "preview"
-                  ? "bg-white dark:bg-[#1E293B] text-[#0B57D0] dark:text-cyan-300 shadow-2xs"
-                  : "text-[#5F6368] dark:text-slate-300"
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-2xs"
+                  : "text-[var(--text-muted)]"
               }`}
             >
               <Eye className="w-3 h-3" />
@@ -192,8 +192,8 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
               onClick={() => setViewMode("code")}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                 viewMode === "code"
-                  ? "bg-white dark:bg-[#1E293B] text-[#0B57D0] dark:text-cyan-300 shadow-2xs"
-                  : "text-[#5F6368] dark:text-slate-300"
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-2xs"
+                  : "text-[var(--text-muted)]"
               }`}
             >
               <Code2 className="w-3 h-3" />
@@ -205,7 +205,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             type="button"
             onClick={() => setReloadNonce((n) => n + 1)}
             title="Reset Interactive State"
-            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-300 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -213,7 +213,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             type="button"
             onClick={handleCopy}
             title="Copy Code"
-            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-300 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
           >
             {copied ? (
               <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -225,7 +225,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             type="button"
             onClick={handleDownload}
             title="Download Interactive HTML"
-            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-300 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
           </button>
@@ -233,7 +233,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             type="button"
             onClick={() => setExpanded((e) => !e)}
             title={expanded ? "Restore Split Pane" : "Fullscreen Canvas"}
-            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-300 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
           >
             {expanded ? (
               <Minimize2 className="w-3.5 h-3.5" />
@@ -245,7 +245,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             type="button"
             onClick={onClose}
             title="Close Artifact Canvas"
-            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[#5F6368] dark:text-slate-300 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -254,7 +254,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
 
       {/* Artifact Version / History Switcher */}
       {artifacts.length > 1 && (
-        <div className="px-3 py-1.5 border-b border-[#E9EEF6] dark:border-white/10 bg-[#FAFBFD] dark:bg-[#11151F]/60 flex items-center gap-1.5 overflow-x-auto">
+        <div className="px-3 py-1.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center gap-1.5 overflow-x-auto">
           {artifacts.map((art, idx) => (
             <button
               key={art.id}
@@ -262,8 +262,8 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
               onClick={() => onSelectArtifact(art.id)}
               className={`shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
                 art.id === activeArtifact.id
-                  ? "bg-[#D3E3FD] dark:bg-cyan-500/20 text-[#041E49] dark:text-cyan-300"
-                  : "bg-[#F0F4F9] dark:bg-white/5 text-[#5F6368] dark:text-slate-400 hover:text-[#1F1F1F] dark:hover:text-white"
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                  : "bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               v{artifacts.length - idx}: {art.title.slice(0, 22)}
@@ -273,13 +273,13 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
       )}
 
       {activeArtifact.summary && (
-        <div className="px-4 py-2 border-b border-[#E9EEF6] dark:border-white/10 text-[11.5px] text-[#5F6368] dark:text-slate-400 bg-[#FAFBFD] dark:bg-[#0E121B]">
+        <div className="px-4 py-2 border-b border-[var(--border-dim)] text-[11.5px] text-[var(--text-muted)] bg-[var(--bg-elevated)]">
           {activeArtifact.summary}
         </div>
       )}
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-hidden bg-[#F8FAFD] dark:bg-[#0E121B]">
+      <div className="flex-1 min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
         {viewMode === "preview" ? (
           <iframe
             key={`${activeArtifact.id}-${reloadNonce}-${darkMode ? "dark" : "light"}`}
@@ -289,7 +289,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
             className="w-full h-full border-0"
           />
         ) : (
-          <pre className="w-full h-full overflow-auto p-4 text-[11.5px] font-mono text-[#1F242D] dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+          <pre className="w-full h-full overflow-auto p-4 text-[11.5px] font-mono text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">
             {activeArtifact.code}
           </pre>
         )}

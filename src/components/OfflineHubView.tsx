@@ -345,10 +345,10 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F8FAFD] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-y-auto p-4 sm:p-6 pb-24 sm:pb-10">
+    <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-y-auto p-4 sm:p-6 pb-24 sm:pb-10">
       <div className="max-w-5xl mx-auto w-full space-y-6">
         {/* Top Header */}
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div
@@ -373,12 +373,12 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     · {isOnline ? (syncStatus === "synced" ? "Online & Cloud Synced" : "Online Ready") : "Offline Mode Active"}
                   </span>
                   {lastSyncedAt && (
-                    <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                    <span className="text-xs text-[var(--text-muted)] tabular-nums">
                       · Last sync {new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   {isOnline
                     ? "Notes, flashcards, quizzes, teach-back evaluations, mnemonics, and focus stats sync across signed-in devices."
                     : "Zero-signal mode active. Run saved quizzes, inspect cached 3D anatomy, capture notes, or open SA emergency cards offline."}
@@ -396,9 +396,9 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 }}
                 disabled={!isOnline || checkingUpdate}
                 title="Clear cached app shell and pull the newest deployed version"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA] ${checkingUpdate ? "animate-spin" : ""}`} />
+                <RefreshCw className={`w-3.5 h-3.5 text-[var(--color-accent)] ${checkingUpdate ? "animate-spin" : ""}`} />
                 {checkingUpdate ? "Updating..." : "Refresh App Update"}
               </button>
               <button
@@ -408,7 +408,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap shrink-0 ${
                   isPersisted
                     ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 cursor-default"
-                    : "border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] cursor-pointer"
+                    : "border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                 }`}
               >
                 <ShieldCheck className={`w-4 h-4 ${isPersisted ? "text-emerald-600 dark:text-emerald-400" : ""}`} />
@@ -418,14 +418,14 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
           </div>
 
           {storageEstimate && (
-            <div className="pt-3 border-t border-[#E9EEF6] dark:border-[#2C2E33] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+            <div className="pt-3 border-t border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
               <span>
-                Local Device Storage Used: <strong className="text-[#1F1F1F] dark:text-[#E3E3E3] tabular-nums">{storageEstimate.usageMb.toFixed(1)} MB</strong> of{" "}
+                Local Device Storage Used: <strong className="text-[var(--text-primary)] tabular-nums">{storageEstimate.usageMb.toFixed(1)} MB</strong> of{" "}
                 <span className="tabular-nums">{storageEstimate.quotaMb >= 1024 ? `${(storageEstimate.quotaMb / 1024).toFixed(1)} GB` : `${storageEstimate.quotaMb.toFixed(0)} MB`}</span> available
               </span>
-              <div className="w-full sm:w-52 h-2 rounded-full bg-[#EEF2F7] dark:bg-[#282A2C] overflow-hidden">
+              <div className="w-full sm:w-52 h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[#0B57D0] dark:bg-[#A8C7FA] transition-all"
+                  className="h-full rounded-full bg-[var(--color-accent)] transition-all"
                   style={{
                     width: `${Math.min(100, Math.max(2, (storageEstimate.usageMb / storageEstimate.quotaMb) * 100))}%`,
                   }}
@@ -437,12 +437,12 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
 
         {/* 2-Column: Offline Checklist & 3D Atlas Download */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
             <h2 className="text-sm font-bold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               Offline Readiness Checklist
             </h2>
-            <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            <p className="text-xs text-[var(--text-muted)]">
               Synced study tools stored on this device for reliable offline ward and library revision.
             </p>
 
@@ -498,13 +498,13 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 return (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex items-center justify-between gap-3 text-xs"
+                    className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA] shrink-0" />
+                      <Icon className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                       <div className="min-w-0">
                         <span className="font-semibold block truncate">{item.label}</span>
-                        <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] block truncate">
+                        <span className="text-[11px] text-[var(--text-muted)] block truncate">
                           {item.desc}
                         </span>
                       </div>
@@ -525,28 +525,28 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
           </div>
 
           {/* 3D Anatomy Atlas Offline Download Card */}
-          <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4 flex flex-col justify-between">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="flex items-center gap-2">
-                <Box className="w-5 h-5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <Box className="w-5 h-5 text-[var(--color-accent)]" />
                 <h2 className="text-sm font-bold">Download Anatomy for Offline</h2>
               </div>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] leading-relaxed">
-                Save all Z-Anatomy 3D GLB system packs, Draco WebAssembly decoders, and dimorphic male/female skin & pelvic models directly to IndexedDB and CacheStorage so 3D dissection works with zero mobile data.
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Save all Z-Anatomy 3D GLB system packs, Draco WebAssembly decoders, and dimorphic female pelvic models directly to IndexedDB and CacheStorage so 3D dissection works with zero mobile data.
               </p>
 
-              <div className="p-3.5 rounded-xl bg-[#E8F0FE]/70 dark:bg-[#004A77]/20 border border-[#A8C7FA]/40 text-xs space-y-1.5">
-                <div className="font-semibold text-[#041E49] dark:text-[#C2E7FF] flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
-                  Full Z-Anatomy GLB + Male/Female Atlas (~12 MB)
+              <div className="p-3.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 text-xs space-y-1.5">
+                <div className="font-semibold text-[var(--color-accent)] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[var(--color-accent)]" />
+                  Full Z-Anatomy GLB + Pelvic Atlas (~12 MB)
                 </div>
-                <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                   {atlasCacheInfo.totalPacks > 0
                     ? `Currently cached on this device: ${atlasCacheInfo.cachedPacks} of ${atlasCacheInfo.totalPacks} packs (${(
                         atlasCacheInfo.cachedBytes /
                         (1024 * 1024)
                       ).toFixed(1)} MB).`
-                    : "Includes skeletal, muscular, cardiovascular, nervous, respiratory, digestive, renal, integumentary, and reproductive models."}
+                    : "Includes skeletal, muscular, cardiovascular, nervous, respiratory, digestive, renal, and reproductive models."}
                 </p>
               </div>
             </div>
@@ -556,7 +556,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 type="button"
                 onClick={handleDownloadAnatomyOffline}
                 disabled={isDownloadingAnatomy}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50 cursor-pointer"
               >
                 {isDownloadingAnatomy ? (
                   <>
@@ -581,14 +581,14 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         </div>
 
         {/* Interactive Offline Quiz Player */}
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-4">
             <div>
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Play className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <Play className="w-4 h-4 text-[var(--color-accent)]" />
                 Offline Quiz Runner (Zero-Network Practice)
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Practice any saved Study Lab quiz completely offline with instant rationale, distractor breakdowns, and score tracking.
               </p>
             </div>
@@ -596,7 +596,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveQuizId(null)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] cursor-pointer self-start"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] cursor-pointer self-start"
               >
                 All Saved Quizzes ({quizzes.length})
               </button>
@@ -605,7 +605,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
 
           {!activeQuiz ? (
             quizzes.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6] border border-dashed border-[#DDE3EA] dark:border-[#333537] rounded-xl">
+              <div className="p-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-dim)] rounded-xl">
                 No saved quizzes cached yet. Generate quizzes in Study Lab while online (or queue one below) and they will appear here for offline practice.
               </div>
             ) : (
@@ -613,24 +613,24 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 {quizzes.map((q) => (
                   <div
                     key={q.id}
-                    className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex flex-col justify-between gap-3"
+                    className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex flex-col justify-between gap-3"
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                         <span className="font-semibold uppercase tracking-wide">{q.difficulty.replace("_", " ")}</span>
                         <span>{q.questions.length} Qs</span>
                       </div>
                       <h3 className="text-xs font-bold mt-1 line-clamp-2">{q.title}</h3>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 truncate">{q.topic}</p>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">{q.topic}</p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5E9F0] dark:border-[#2C2E33]">
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-dim)]">
                       <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
                         {q.bestScore ? `Best: ${q.bestScore.earned}/${q.bestScore.total}` : "Not attempted"}
                       </span>
                       <button
                         type="button"
                         onClick={() => startOfflineQuiz(q)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B57D0] hover:bg-[#0842a0] text-white text-[11px] font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] hover:brightness-110 text-white text-[11px] font-semibold cursor-pointer"
                       >
                         <Play className="w-3 h-3" />
                         Practice
@@ -641,12 +641,12 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               </div>
             )
           ) : quizCompleted ? (
-            <div className="p-6 rounded-xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#DDE3EA] dark:border-[#333537] text-center space-y-3">
+            <div className="p-6 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center space-y-3">
               <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
               <h3 className="text-base font-bold">{activeQuiz.title} — Offline Block Complete</h3>
-              <p className="text-sm text-[#5F6368] dark:text-[#9AA0A6]">
+              <p className="text-sm text-[var(--text-muted)]">
                 Score:{" "}
-                <strong className="text-[#1F1F1F] dark:text-white">
+                <strong className="text-[var(--text-primary)]">
                   {activeQuiz.questions.reduce((s, q) => s + (quizAnswers[q.id] === q.correctIndex ? 1 : 0), 0)} / {activeQuiz.questions.length}
                 </strong>{" "}
                 saved locally to your device.
@@ -655,7 +655,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 <button
                   type="button"
                   onClick={() => startOfflineQuiz(activeQuiz)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Retry Offline
@@ -663,7 +663,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveQuizId(null)}
-                  className="px-4 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium cursor-pointer"
                 >
                   Back to Quiz List
                 </button>
@@ -671,14 +671,14 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
             </div>
           ) : activeQuestion ? (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span className="font-semibold text-[var(--color-accent)]">
                   Question {quizQuestionIdx + 1} of {activeQuiz.questions.length} · {activeQuestion.topicTag}
                 </span>
                 <span>Offline Mode</span>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#F8FAFD] dark:bg-[#14161B] border border-[#DDE3EA] dark:border-[#333537] text-xs sm:text-sm leading-relaxed">
+              <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs sm:text-sm leading-relaxed">
                 {activeQuestion.stem}
               </div>
 
@@ -688,7 +688,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   const answered = chosen !== undefined;
                   const isCorrect = idx === activeQuestion.correctIndex;
                   const isSelected = chosen === idx;
-                  let cls = "border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#14161B] hover:border-[#0B57D0]";
+                  let cls = "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]";
                   if (answered) {
                     if (isCorrect) cls = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200";
                     else if (isSelected) cls = "border-rose-500 bg-rose-50 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200";
@@ -709,8 +709,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               </div>
 
               {quizAnswers[activeQuestion.id] !== undefined && (
-                <div className="p-4 rounded-xl border border-[#C7DAFA] dark:border-cyan-500/30 bg-[#EEF4FF]/60 dark:bg-cyan-500/10 space-y-2 text-xs">
-                  <p className="font-bold text-[#0B57D0] dark:text-cyan-300">Rationale</p>
+                <div className="p-4 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] space-y-2 text-xs">
+                  <p className="font-bold text-[var(--color-accent)]">Rationale</p>
                   <p className="leading-relaxed">{activeQuestion.explanation}</p>
                   {activeQuestion.clinicalPearl && (
                     <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300 pt-1">
@@ -725,7 +725,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   type="button"
                   disabled={quizQuestionIdx === 0}
                   onClick={() => setQuizQuestionIdx((i) => Math.max(0, i - 1))}
-                  className="px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium disabled:opacity-40 cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium disabled:opacity-40 cursor-pointer"
                 >
                   Previous
                 </button>
@@ -733,7 +733,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setQuizQuestionIdx((i) => i + 1)}
-                    className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold cursor-pointer"
                   >
                     Next Question
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -753,14 +753,14 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         </div>
 
         {/* Zero-Signal Clinical Reference Cards (SA STG + NHLS Cutoffs + GCS) */}
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Stethoscope className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
                 Zero-Signal Ward Pocket Reference
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Instant offline access to SA STG acute protocols, NHLS SI reference ranges, and GCS/shock scoring.
               </p>
             </div>
@@ -778,8 +778,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     onClick={() => setRefTab(t.id)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                       refTab === t.id
-                        ? "bg-[#0B57D0] text-white"
-                        : "bg-[#F0F4F9] dark:bg-[#282A2C] text-[#444746] dark:text-[#C4C7C5]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -795,15 +795,15 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               {OFFLINE_EMERGENCY_PROTOCOLS.map((prot) => (
                 <div
                   key={prot.title}
-                  className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2"
+                  className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-[#0B57D0] dark:text-[#A8C7FA]">{prot.title}</h3>
+                    <h3 className="text-xs font-bold text-[var(--color-accent)]">{prot.title}</h3>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
                       {prot.badge}
                     </span>
                   </div>
-                  <ul className="space-y-1 text-[11px] text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                  <ul className="space-y-1 text-[11px] text-[var(--text-muted)] leading-relaxed">
                     {prot.steps.map((s, i) => (
                       <li key={i}>{s}</li>
                     ))}
@@ -818,17 +818,17 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               {OFFLINE_NHLS_CUTOFFS.map((grp) => (
                 <div
                   key={grp.group}
-                  className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2.5"
+                  className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5"
                 >
-                  <h3 className="text-xs font-bold text-[#0B57D0] dark:text-[#A8C7FA]">{grp.group}</h3>
+                  <h3 className="text-xs font-bold text-[var(--color-accent)]">{grp.group}</h3>
                   <div className="space-y-2">
                     {grp.rows.map(([name, range, note]) => (
-                      <div key={name} className="text-[11px] border-b border-[#E5E9F0] dark:border-[#2C2E33] pb-1.5 last:border-b-0 last:pb-0">
+                      <div key={name} className="text-[11px] border-b border-[var(--border-dim)] pb-1.5 last:border-b-0 last:pb-0">
                         <div className="flex items-center justify-between gap-2 font-semibold">
                           <span>{name}</span>
                           <span className="font-mono text-emerald-700 dark:text-emerald-300">{range}</span>
                         </div>
-                        <p className="text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">{note}</p>
+                        <p className="text-[10.5px] text-[var(--text-muted)] mt-0.5">{note}</p>
                       </div>
                     ))}
                   </div>
@@ -839,8 +839,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
 
           {refTab === "gcs" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2">
-                <h3 className="font-bold text-[#0B57D0] dark:text-[#A8C7FA]">Glasgow Coma Scale (E4 + V5 + M6 = 15)</h3>
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h3 className="font-bold text-[var(--color-accent)]">Glasgow Coma Scale (E4 + V5 + M6 = 15)</h3>
                 <p className="text-[11px] leading-relaxed">
                   <strong>Eyes (4):</strong> 4 Spontaneous · 3 To speech · 2 To pain · 1 None
                 </p>
@@ -851,11 +851,11 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   <strong>Motor (6):</strong> 6 Obeys · 5 Localizes · 4 Normal flexion · 3 Abnormal flexion · 2 Extension · 1 None
                 </p>
                 <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                  GCS ≤ 8: Intubate to protect airway ("8, intubate").
+                  GCS ≤ 8: Intubate to protect airway (&quot;8, intubate&quot;).
                 </p>
               </div>
-              <div className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-2">
-                <h3 className="font-bold text-[#0B57D0] dark:text-[#A8C7FA]">ATLS Hemorrhagic Shock Classes</h3>
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h3 className="font-bold text-[var(--color-accent)]">ATLS Hemorrhagic Shock Classes</h3>
                 <ul className="space-y-1 text-[11px] leading-relaxed">
                   <li><strong>Class I (&lt;15% · &lt;750 mL):</strong> HR &lt;100, BP normal, RR 14–20</li>
                   <li><strong>Class II (15–30% · 750–1500 mL):</strong> HR 100–120, narrow pulse pressure, anxious</li>
@@ -868,17 +868,17 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         </div>
 
         {/* Ask-Later Queue + Offline Quick Note Capture */}
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <Clock className="w-4 h-4 text-[var(--color-accent)]" />
                 <h2 className="text-sm font-bold">Offline Capture & Ask-Later AI Queue</h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F0F4F9] dark:bg-[#282A2C] text-[#5F6368] dark:text-[#9AA0A6]">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)]">
                   {askLaterQueue.length} Queued
                 </span>
               </div>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Queue AI quizzes/mnemonics to auto-run when internet returns, or capture ward & lecture notes locally right now.
               </p>
             </div>
@@ -889,7 +889,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   <button
                     type="button"
                     onClick={onClearQueue}
-                    className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 transition-colors cursor-pointer"
                   >
                     Clear Queue
                   </button>
@@ -897,7 +897,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     type="button"
                     onClick={handleRunQueue}
                     disabled={!isOnline || isProcessingQueue}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold hover:bg-[#0842a0] disabled:opacity-40 transition-all cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-40 transition-all cursor-pointer"
                   >
                     {isProcessingQueue ? (
                       <>
@@ -917,7 +917,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
           </div>
 
           {(onQueueAskLater || onAddOfflineSource) && (
-            <div className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] space-y-3">
+            <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-3">
               <div className="flex items-center gap-2">
                 {onQueueAskLater && (
                   <button
@@ -925,8 +925,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     onClick={() => setComposerTab("queue")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       composerTab === "queue"
-                        ? "bg-[#0B57D0] text-white"
-                        : "bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#C4C7C5] border border-[#DDE3EA] dark:border-[#333537]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-dim)]"
                     }`}
                   >
                     Queue AI Request
@@ -938,8 +938,8 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     onClick={() => setComposerTab("note")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       composerTab === "note"
-                        ? "bg-[#0B57D0] text-white"
-                        : "bg-white dark:bg-[#1E1F20] text-[#5F6368] dark:text-[#C4C7C5] border border-[#DDE3EA] dark:border-[#333537]"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "bg-[var(--bg-surface)] text-[var(--text-muted)] border border-[var(--border-dim)]"
                     }`}
                   >
                     Save Offline Note to Sources
@@ -952,7 +952,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   <select
                     value={queueType}
                     onChange={(e) => setQueueType(e.target.value as "quiz" | "mnemonic" | "teach_back")}
-                    className="sm:col-span-3 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs font-medium"
+                    className="sm:col-span-3 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium"
                   >
                     <option value="quiz">MCQ Quiz</option>
                     <option value="mnemonic">Mnemonic Set</option>
@@ -963,19 +963,19 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     value={queueTopic}
                     onChange={(e) => setQueueTopic(e.target.value)}
                     placeholder="Topic (e.g., Brachial plexus injuries or SA TB regimen)"
-                    className="sm:col-span-5 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs"
+                    className="sm:col-span-5 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                   />
                   <input
                     type="text"
                     value={queueExtra}
                     onChange={(e) => setQueueExtra(e.target.value)}
                     placeholder={queueType === "teach_back" ? "Your explanation to grade..." : "Optional focus"}
-                    className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs"
+                    className="sm:col-span-2 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                   />
                   <button
                     type="submit"
                     disabled={!queueTopic.trim()}
-                    className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                    className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Queue
@@ -989,7 +989,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                       value={noteTitle}
                       onChange={(e) => setNoteTitle(e.target.value)}
                       placeholder="Note title (e.g., Groote Schuur Ward Round Pearls)"
-                      className="flex-1 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs"
+                      className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                     />
                     <button
                       type="submit"
@@ -1005,7 +1005,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                     value={noteBody}
                     onChange={(e) => setNoteBody(e.target.value)}
                     placeholder="Capture clinical signs, drug doses, or anatomy questions while offline..."
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] text-xs resize-none"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs resize-none"
                   />
                 </form>
               ) : null}
@@ -1019,7 +1019,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
           )}
 
           {askLaterQueue.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#5F6368] dark:text-[#9AA0A6] border border-dashed border-[#DDE3EA] dark:border-[#333537] rounded-xl">
+            <div className="p-6 text-center text-xs text-[var(--text-muted)] border border-dashed border-[var(--border-dim)] rounded-xl">
               No pending offline AI requests. Queue topics above or from Study Lab whenever signal drops.
             </div>
           ) : (
@@ -1027,17 +1027,17 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               {askLaterQueue.map((item) => (
                 <div
                   key={item.id}
-                  className="p-3.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex items-center justify-between gap-3 text-xs"
+                  className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-[#E8F0FE] dark:bg-[#004A77]/40 text-[#0B57D0] dark:text-[#A8C7FA] flex items-center justify-center font-bold">
+                    <div className="w-8 h-8 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center font-bold">
                       {item.type === "quiz" ? "Q" : item.type === "teach_back" ? "TB" : "M"}
                     </div>
                     <div>
                       <span className="font-semibold block capitalize">
                         {item.type.replace("_", " ")}: {item.payload?.topic || "Clinical Medicine"}
                       </span>
-                      <span className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <span className="text-[11px] text-[var(--text-muted)]">
                         Queued at {new Date(item.queuedAt).toLocaleTimeString()} · Status: {item.status}
                       </span>
                     </div>
@@ -1046,7 +1046,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onRemoveQueueItem(item.id)}
-                    className="p-1.5 rounded-lg text-[#5F6368] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1057,14 +1057,14 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
         </div>
 
         {/* One-Click Backup & Restore Drop Box Card */}
-        <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
               <h2 className="text-sm font-bold flex items-center gap-2">
-                <Database className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                <Database className="w-4 h-4 text-[var(--color-accent)]" />
                 One-Click Complete Workspace Backup & Restore
               </h2>
-              <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Export all study notes, clinical cases, flashcards, Study Lab quizzes, and stats into a portable JSON archive.
               </p>
             </div>
@@ -1072,7 +1072,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
             <button
               type="button"
               onClick={onExportWorkspace}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold shadow-sm transition-all shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold shadow-sm transition-all shrink-0 cursor-pointer"
             >
               <Download className="w-4 h-4" />
               Download Full Backup (.json)
@@ -1080,7 +1080,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
           </div>
 
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+            <span className="text-xs font-semibold text-[var(--text-muted)]">
               Restore Workspace from Backup File
             </span>
             <FileDropzone

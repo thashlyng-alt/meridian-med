@@ -16,6 +16,11 @@ type ExamQuestion = CustomUWorldQuestion;
 interface UWorldExamBuilderViewProps {
   customBanks?: CustomUWorldBank[];
   onSaveCustomBanks?: (banks: CustomUWorldBank[]) => void;
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
+  ) => void;
 }
 
 const EXAM_BANK: ExamQuestion[] = [
@@ -82,6 +87,7 @@ const EXAM_BANK: ExamQuestion[] = [
 export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
   customBanks: syncedCustomBanks,
   onSaveCustomBanks,
+  onSaveCardsToRecall,
 }) => {
   const [examStarted, setExamStarted] = useState(false);
   const [examMode, setExamMode] = useState<"tutor" | "timed">("tutor");
@@ -235,16 +241,35 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
 
   const handleSaveToRecall = () => {
     if (!currentQ) return;
+    const correctOpt = currentQ.options.find((o) => o.isCorrect);
+    const front = `UWorld Qbank (${currentQ.system}): ${currentQ.question}`;
+    const back = `Correct Answer: ${correctOpt?.text}\n\nExplanation: ${currentQ.explanation}`;
+    const pearl = currentQ.educationalObjective;
+
+    if (onSaveCardsToRecall) {
+      onSaveCardsToRecall(
+        "UWorld Qbank High-Yield Exam Review",
+        "Board Exam Prep",
+        [
+          {
+            front,
+            back,
+            clinicalPearl: pearl,
+            highYieldTag: "UWorld High-Yield",
+          },
+        ]
+      );
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3500);
+      return;
+    }
+
     try {
       const raw = localStorage.getItem("meridian_med_decks_v2");
       const decks = raw ? JSON.parse(raw) : [];
       const targetDeck = decks.find(
         (d: any) => d.title === "UWorld Qbank High-Yield Exam Review"
       );
-      const correctOpt = currentQ.options.find((o) => o.isCorrect);
-      const front = `UWorld Qbank (${currentQ.system}): ${currentQ.question}`;
-      const back = `Correct Answer: ${correctOpt?.text}\n\nExplanation: ${currentQ.explanation}`;
-      const pearl = currentQ.educationalObjective;
 
       const newCard = {
         id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

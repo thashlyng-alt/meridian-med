@@ -5,7 +5,9 @@ import {
   Bookmark,
   BookOpen,
   Calculator,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Droplets,
   ExternalLink,
@@ -17,21 +19,30 @@ import {
   Layers,
   ListChecks,
   Loader2,
+  MessageSquare,
   Mic,
   MicOff,
   Moon,
   Pill,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   Send,
   Sparkles,
   Stethoscope,
   Trash2,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from "lucide-react";
 import type { BodySystemId, NotebookSource, UserProfile } from "../types";
+import {
+  SA_CLINICAL_LEXICON,
+  SA_LEXICON_CATEGORIES,
+  type SaLexiconCategory,
+} from "../data/saLexiconData";
 
 export interface ProcedureItem {
   id: string;
@@ -92,6 +103,19 @@ interface WardLogProps {
     specialty: string,
     cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
   ) => void;
+  bedsideBoard?: BedsidePatientCard[];
+  onSaveBedsideBoard?: (next: BedsidePatientCard[]) => void;
+  onAddTaskToPlanner?: (task: {
+    title: string;
+    dueDate: string;
+    category: "lecture_review" | "recall" | "qbank" | "anatomy_lab" | "rest";
+    estimatedMinutes: number;
+  }) => void;
+  jumpToFormulary?: {
+    subTab: "drugs" | "nhls" | "lexicon";
+    search: string;
+    timestamp: number;
+  } | null;
 }
 
 interface BedsideJobItem {
@@ -100,7 +124,7 @@ interface BedsideJobItem {
   done: boolean;
 }
 
-interface BedsidePatientCard {
+export interface BedsidePatientCard {
   id: string;
   bedCode: string;
   workingDx: string;
@@ -112,7 +136,7 @@ interface BedsidePatientCard {
 
 const BEDSIDE_STORAGE_KEY = "meridian_ward_bedside_board_v1";
 
-const DEFAULT_BEDSIDE_BOARD: BedsidePatientCard[] = [
+export const DEFAULT_BEDSIDE_BOARD: BedsidePatientCard[] = [
   {
     id: "bed-1",
     bedCode: "Med Ward C3 · Bed 04",
@@ -468,7 +492,7 @@ const NHLS_SI_RANGES: NhlsRefItem[] = [
   { analyte: "SAAG (Ascitic Fluid Gradient)", panel: "csf_fluids", normalRange: "Serum Albumin − Ascitic Albumin ≥ 11 g/L = Portal HTN", clinicalNote: "SAAG ≥ 11 g/L: cirrhosis, heart failure, Budd-Chiari. SAAG < 11 g/L: TB peritonitis, peritoneal carcinomatosis." },
 ];
 
-type WardTab = "procedures" | "bedside" | "encounters" | "fatigue" | "calculators" | "formulary" | "research";
+type WardTab = "procedures" | "bedside" | "sbar" | "encounters" | "fatigue" | "calculators" | "formulary" | "research";
 type CalcTool = "paeds" | "renal" | "wells" | "curb65";
 
 export const WardLogView: React.FC<WardLogProps> = ({
@@ -483,11 +507,15 @@ export const WardLogView: React.FC<WardLogProps> = ({
   onSaveArticles,
   onAddSourceToNotebook,
   onSaveCardsToRecall,
+  bedsideBoard: syncedBedsideBoard,
+  onSaveBedsideBoard,
+  onAddTaskToPlanner,
+  jumpToFormulary,
 }) => {
   const [activeTab, setActiveTab] = useState<WardTab>("procedures");
 
   // Bedside Round Job Board State
-  const [bedsideBoard, setBedsideBoard] = useState<BedsidePatientCard[]>(() => {
+  const [localBedsideBoard, setLocalBedsideBoard] = useState<BedsidePatientCard[]>(() => {
     try {
       const raw = localStorage.getItem(BEDSIDE_STORAGE_KEY);
       if (!raw) return DEFAULT_BEDSIDE_BOARD;
@@ -497,6 +525,17 @@ export const WardLogView: React.FC<WardLogProps> = ({
       return DEFAULT_BEDSIDE_BOARD;
     }
   });
+  const bedsideBoard = syncedBedsideBoard ?? localBedsideBoard;
+  const updateBedsideBoard = (
+    updater: (prev: BedsidePatientCard[]) => BedsidePatientCard[]
+  ) => {
+    const next = updater(bedsideBoard);
+    if (onSaveBedsideBoard) {
+      onSaveBedsideBoard(next);
+    } else {
+      setLocalBedsideBoard(next);
+    }
+  };
   const [newBedCode, setNewBedCode] = useState("");
   const [newBedDx, setNewBedDx] = useState("");
   const [newBedAcuity, setNewBedAcuity] = useState<"Stable" | "Watch" | "Urgent">("Watch");
@@ -504,12 +543,13 @@ export const WardLogView: React.FC<WardLogProps> = ({
   const [jobDrafts, setJobDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    if (onSaveBedsideBoard) return;
     try {
       localStorage.setItem(BEDSIDE_STORAGE_KEY, JSON.stringify(bedsideBoard));
     } catch {
       // ignore storage errors
     }
-  }, [bedsideBoard]);
+  }, [bedsideBoard, onSaveBedsideBoard]);
 
   // Procedure Logbook Filters & Modal
   const [procSearch, setProcSearch] = useState("");
@@ -559,11 +599,20 @@ const [isDictating, setIsDictating] = useState(false);
   const [searchResults, setSearchResults] = useState<SavedResearchItem[]>([]);
   const [researchSubTab, setResearchSubTab] = useState<"search" | "offline">("search");
 
-  // Offline SA STG Drug Formulary & NHLS SI Reference State
-  const [formularySubTab, setFormularySubTab] = useState<"drugs" | "nhls">("drugs");
+  // Offline SA STG Drug Formulary, NHLS SI & SA Clinical Lexicon Reference State
+  const [formularySubTab, setFormularySubTab] = useState<"drugs" | "nhls" | "lexicon">("drugs");
   const [formularySearch, setFormularySearch] = useState("");
   const [drugCatFilter, setDrugCatFilter] = useState<"all" | SaDrugEntry["category"]>("all");
   const [nhlsPanelFilter, setNhlsPanelFilter] = useState<"all" | NhlsRefItem["panel"]>("all");
+  const [lexiconCatFilter, setLexiconCatFilter] = useState<"all" | SaLexiconCategory>("all");
+
+  useEffect(() => {
+    if (!jumpToFormulary) return;
+    setActiveTab("formulary");
+    setFormularySubTab(jumpToFormulary.subTab);
+    setFormularySearch(jumpToFormulary.search);
+    setLexiconCatFilter("all");
+  }, [jumpToFormulary]);
 
   // Printable Consultant Sign-Off Portfolio State
   const [showPortfolioPrint, setShowPortfolioPrint] = useState(false);
@@ -614,6 +663,195 @@ const [isDictating, setIsDictating] = useState(false);
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(null), 3200);
+  };
+
+  // SBAR Clinical Handover Generator State
+  const SBAR_TEMPLATES = [
+    {
+      title: "Acute Hypoxic Deterioration (CAP)",
+      urgency: "Urgent / Deteriorating" as const,
+      resus: "Full Code" as const,
+      situation:
+        "Calling from Med Ward C3 regarding acute desaturation and respiratory distress in Bed 04, down from 94% to 84% on room air over the last 30 minutes.",
+      background:
+        "Admitted 36 hours ago with Severe CAP (CURB-65 = 3) and Stage 1 AKI. Comorbidities: T2DM and RVD on TLD. Currently receiving IV Ceftriaxone 1g daily and IV crystalloids.",
+      vitals: { bp: "102/64", hr: "118", rr: "32", spo2: "88% on 4L NP", temp: "38.7°C", gcs: "14/15 (mildly confused)" },
+      assessment:
+        "Right lower zone bronchial breathing with coarse crackles. ABG shows pH 7.30, PaO2 54 mmHg, PaCO2 46, Lactate 2.4. Suspect worsening consolidation and respiratory exhaustion.",
+      recommendation:
+        "Immediate registrar bedside review. Placed on 40% Venturi mask. Request urgent portable CXR and discuss HFNC / ICU high-care transfer.",
+    },
+    {
+      title: "Post-Op Surgical Sepsis / Peritonitis",
+      urgency: "Critical Escalation" as const,
+      resus: "Full Code" as const,
+      situation:
+        "Post-op Day 2 open appendicectomy in Bed 11 with new severe tachycardia, localized rebound tenderness, and fever of 39.2°C.",
+      background:
+        "Perforated appendicitis with local peritonitis. Currently receiving IV Cefotaxime + Metronidazole.",
+      vitals: { bp: "88/50", hr: "134", rr: "26", spo2: "95% room air", temp: "39.2°C", gcs: "15/15" },
+      assessment:
+        "Tender distended abdomen with involuntary guarding. Oliguria (15 mL/h last 2 hours). Sepsis induced shock with suspected pelvic collection or anastomotic leak.",
+      recommendation:
+        "Urgent surgical registrar bedside review. Initiated Sepsis-6: 1L Ringer's Lactate bolus, blood cultures drawn, repeat lactate, and urgent abdominal CT with IV contrast.",
+    },
+    {
+      title: "Night Call Routine Cross-Cover Handover",
+      urgency: "Routine Ward Round" as const,
+      resus: "Full Code" as const,
+      situation:
+        "Routine night call cross-cover briefing for Med Ward G16 (28 beds). 3 patients require active monitoring overnight.",
+      background:
+        "Bed 07 (DKA on sliding scale), Bed 14 (GI bleed post-endoscopy), Bed 22 (New NSTEMI awaiting morning transfer).",
+      vitals: { bp: "128/76", hr: "78", rr: "16", spo2: "98% room air", temp: "36.8°C", gcs: "15/15" },
+      assessment:
+        "All 3 patients currently hemodynamically stable. Bed 07 blood ketones down to 1.1 mmol/L; Bed 14 Hb stable at 8.9 g/dL.",
+      recommendation:
+        "Chase midnight POC glucose and blood gas for Bed 07; check morning fasting FBC for Bed 14; call day team at 07:30 handoff.",
+    },
+    {
+      title: "Severe Hyperkalemia (K+ > 6.8 mmol/L)",
+      urgency: "Critical Escalation" as const,
+      resus: "Full Code" as const,
+      situation:
+        "Emergency callback from NHLS lab: Bed 09 has critical serum potassium of 7.1 mmol/L and serum creatinine of 420 µmol/L.",
+      background:
+        "Known end-stage renal disease on maintenance hemodialysis, missed last dialysis session 2 days ago.",
+      vitals: { bp: "146/92", hr: "52", rr: "20", spo2: "97% room air", temp: "36.5°C", gcs: "15/15" },
+      assessment:
+        "ECG shows peaked tall T waves, PR prolongation, and loss of P wave amplitude. Imminent risk of ventricular fibrillation.",
+      recommendation:
+        "Initiating emergency C-BIG-K-DROP protocol: 10% Calcium Gluconate 10 mL IV over 5 min stat, followed by Actrapid 10U in 50 mL 50% Dextrose and urgent Nephrology contact for emergency hemodialysis.",
+    },
+  ];
+
+  const [sbarPatientRef, setSbarPatientRef] = useState<string>("Med Ward C3 · Bed 04 - 58yo M");
+  const [sbarResusStatus, setSbarResusStatus] = useState<"Full Code" | "DNAR" | "Palliative">("Full Code");
+  const [sbarUrgency, setSbarUrgency] = useState<"Routine Ward Round" | "Urgent / Deteriorating" | "Critical Escalation">(
+    "Urgent / Deteriorating"
+  );
+  const [sbarSituation, setSbarSituation] = useState<string>(
+    "Calling from Med Ward C3 regarding acute desaturation and respiratory distress in Bed 04, down from 94% to 84% on room air over the last 30 minutes."
+  );
+  const [sbarBackground, setSbarBackground] = useState<string>(
+    "Admitted 36 hours ago with Severe CAP (CURB-65 = 3) and Stage 1 AKI. Comorbidities: T2DM and RVD on TLD. Currently receiving IV Ceftriaxone 1g daily and IV crystalloids."
+  );
+  const [sbarVitalsBp, setSbarVitalsBp] = useState<string>("102/64");
+  const [sbarVitalsHr, setSbarVitalsHr] = useState<string>("118");
+  const [sbarVitalsRr, setSbarVitalsRr] = useState<string>("32");
+  const [sbarVitalsSpo2, setSbarVitalsSpo2] = useState<string>("88% on 4L NP");
+  const [sbarVitalsTemp, setSbarVitalsTemp] = useState<string>("38.7°C");
+  const [sbarVitalsGcs, setSbarVitalsGcs] = useState<string>("14/15");
+  const [sbarAssessment, setSbarAssessment] = useState<string>(
+    "Right lower zone bronchial breathing with coarse crackles. ABG shows pH 7.30, PaO2 54 mmHg, PaCO2 46, Lactate 2.4. Suspect worsening consolidation and respiratory exhaustion."
+  );
+  const [sbarRecommendation, setSbarRecommendation] = useState<string>(
+    "Immediate registrar bedside review. Placed on 40% Venturi mask. Request urgent portable CXR and discuss HFNC / ICU high-care transfer."
+  );
+  const [sbarCopied, setSbarCopied] = useState<boolean>(false);
+  const [sbarSpeaking, setSbarSpeaking] = useState<boolean>(false);
+
+  const generatedSbarScript = useMemo(() => {
+    return (
+      `=== SBAR CLINICAL HANDOVER REPORT ===\n` +
+      `PATIENT: ${sbarPatientRef} | STATUS: ${sbarResusStatus} | PRIORITY: ${sbarUrgency}\n\n` +
+      `[S - SITUATION]\n${sbarSituation}\n\n` +
+      `[B - BACKGROUND]\n${sbarBackground}\n\n` +
+      `[A - ASSESSMENT]\n` +
+      `Vitals: BP ${sbarVitalsBp} mmHg · HR ${sbarVitalsHr} bpm · RR ${sbarVitalsRr} bpm · SpO2 ${sbarVitalsSpo2} · Temp ${sbarVitalsTemp} · GCS ${sbarVitalsGcs}\n` +
+      `Impression: ${sbarAssessment}\n\n` +
+      `[R - RECOMMENDATION & ACTIONS REQUESTED]\n${sbarRecommendation}`
+    );
+  }, [
+    sbarPatientRef,
+    sbarResusStatus,
+    sbarUrgency,
+    sbarSituation,
+    sbarBackground,
+    sbarVitalsBp,
+    sbarVitalsHr,
+    sbarVitalsRr,
+    sbarVitalsSpo2,
+    sbarVitalsTemp,
+    sbarVitalsGcs,
+    sbarAssessment,
+    sbarRecommendation,
+  ]);
+
+  const handleCopySbarScript = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedSbarScript);
+      setSbarCopied(true);
+      showToast("Copied SBAR Handover script to clipboard!");
+      window.setTimeout(() => setSbarCopied(false), 2000);
+    } catch {}
+  };
+
+  const handleToggleSbarSpeech = (script: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      showToast("Speech synthesis not supported in this browser.");
+      return;
+    }
+    if (sbarSpeaking) {
+      window.speechSynthesis.cancel();
+      setSbarSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(script);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    utterance.onend = () => setSbarSpeaking(false);
+    utterance.onerror = () => setSbarSpeaking(false);
+    setSbarSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleImportFromBedside = (card: BedsidePatientCard) => {
+    setSbarPatientRef(`${card.bedCode} — ${card.workingDx}`);
+    setSbarSituation(
+      `Calling regarding patient in ${card.bedCode} with working diagnosis of ${card.workingDx}. Priority: ${card.acuity}.`
+    );
+    setSbarBackground(
+      `Current ward notes: ${card.notes || "Admitted under internal medicine / surgery"}. Active round jobs: ${card.jobs.map((j) => j.text).join("; ")}.`
+    );
+    setSbarRecommendation(
+      `Requesting team review for ${card.bedCode}. Outstanding actions: ${
+        card.jobs.filter((j) => !j.done).map((j) => j.text).join(", ") || "continue routine management"
+      }.`
+    );
+    showToast(`Loaded "${card.bedCode}" into SBAR Handover`);
+  };
+
+  const handleLoadSbarTemplate = (tmpl: (typeof SBAR_TEMPLATES)[0]) => {
+    setSbarUrgency(tmpl.urgency);
+    setSbarResusStatus(tmpl.resus);
+    setSbarSituation(tmpl.situation);
+    setSbarBackground(tmpl.background);
+    setSbarVitalsBp(tmpl.vitals.bp);
+    setSbarVitalsHr(tmpl.vitals.hr);
+    setSbarVitalsRr(tmpl.vitals.rr);
+    setSbarVitalsSpo2(tmpl.vitals.spo2);
+    setSbarVitalsTemp(tmpl.vitals.temp);
+    setSbarVitalsGcs(tmpl.vitals.gcs);
+    setSbarAssessment(tmpl.assessment);
+    setSbarRecommendation(tmpl.recommendation);
+    showToast(`Loaded template: "${tmpl.title}"`);
+  };
+
+  const handlePromoteSbarToEncounter = () => {
+    const newEnc: PatientEncounter = {
+      id: "enc-" + Date.now(),
+      chiefComplaint: sbarSituation.slice(0, 120),
+      diagnosis: sbarPatientRef,
+      wardOrDept: "Ward Handover / SBAR",
+      stgManagement: sbarRecommendation,
+      date: new Date().toISOString().split("T")[0],
+      pearl: `SBAR Handover Pearl: ${sbarAssessment.slice(0, 160)}`,
+      systemTag: "respiratory",
+    };
+    onSaveEncounters([newEnc, ...encounters]);
+    showToast("Promoted SBAR Handover into Clinical Encounters log!");
   };
 
   // =========================================================================
@@ -827,7 +1065,7 @@ const handleVoiceDictatePearl = () => {
         : [],
       updatedAt: new Date().toISOString().split("T")[0],
     };
-    setBedsideBoard((prev) => [item, ...prev]);
+    updateBedsideBoard((prev) => [item, ...prev]);
     setNewBedCode("");
     setNewBedDx("");
     setNewBedJob("");
@@ -835,7 +1073,7 @@ const handleVoiceDictatePearl = () => {
   };
 
   const handleToggleBedsideJob = (cardId: string, jobId: string) => {
-    setBedsideBoard((prev) =>
+    updateBedsideBoard((prev) =>
       prev.map((c) =>
         c.id === cardId
           ? {
@@ -850,7 +1088,7 @@ const handleVoiceDictatePearl = () => {
   const handleAddBedsideJob = (cardId: string) => {
     const draft = (jobDrafts[cardId] || "").trim();
     if (!draft) return;
-    setBedsideBoard((prev) =>
+    updateBedsideBoard((prev) =>
       prev.map((c) =>
         c.id === cardId
           ? {
@@ -1158,220 +1396,28 @@ const handleVoiceDictatePearl = () => {
     });
   }, [formularySearch, nhlsPanelFilter]);
 
+  const filteredLexiconEntries = useMemo(() => {
+    const q = formularySearch.trim().toLowerCase();
+    return SA_CLINICAL_LEXICON.filter((item) => {
+      if (lexiconCatFilter !== "all" && item.category !== lexiconCatFilter) return false;
+      if (!q) return true;
+      return (
+        item.term.toLowerCase().includes(q) ||
+        item.expansion.toLowerCase().includes(q) ||
+        item.context.toLowerCase().includes(q) ||
+        item.wardTip.toLowerCase().includes(q)
+      );
+    });
+  }, [formularySearch, lexiconCatFilter]);
+
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden relative print:h-auto print:overflow-visible print:block print:bg-white print:text-black">
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2 print:hidden">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2 print:hidden animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
-          {/* ================================================================= */}
-        {/* TAB: BEDSIDE ROUND JOB LIST                                       */}
-        {/* ================================================================= */}
-        {activeTab === "bedside" && (
-          <div className="max-w-5xl mx-auto space-y-6">
-            <form
-              onSubmit={handleAddBedsidePatient}
-              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-base font-bold">Ward-Round Bedside Job List</h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Anonymized ward codes only (e.g. Med C3 · Bed 04). Never enter patient names, IDs, or folder numbers.
-                  </p>
-                </div>
-                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
-                  {bedsideBoard.length} active slots ·{" "}
-                  {bedsideBoard.reduce((acc, c) => acc + c.jobs.filter((j) => !j.done).length, 0)} pending jobs
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                <input
-                  type="text"
-                  required
-                  value={newBedCode}
-                  onChange={(e) => setNewBedCode(e.target.value)}
-                  placeholder="Anonymized Bed (e.g. Med C3 · Bed 7)"
-                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newBedDx}
-                  onChange={(e) => setNewBedDx(e.target.value)}
-                  placeholder="Working Diagnosis (e.g. DKA / Pyelonephritis)"
-                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
-                />
-                <select
-                  value={newBedAcuity}
-                  onChange={(e) => setNewBedAcuity(e.target.value as any)}
-                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
-                >
-                  <option value="Stable">Priority: Stable</option>
-                  <option value="Watch">Priority: Watch</option>
-                  <option value="Urgent">Priority: Urgent</option>
-                </select>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newBedJob}
-                    onChange={(e) => setNewBedJob(e.target.value)}
-                    placeholder="First round job (e.g. Chase U&E)"
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    + Add
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            {bedsideBoard.length === 0 ? (
-              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-8 text-center text-xs text-[var(--text-muted)]">
-                Bedside board is empty. Add an anonymized bed slot above before morning ward rounds.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {bedsideBoard.map((card) => {
-                  const doneCount = card.jobs.filter((j) => j.done).length;
-                  return (
-                    <div
-                      key={card.id}
-                      className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-3 flex flex-col justify-between"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
-                              <span className="font-mono">{card.bedCode}</span>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className={`font-semibold ${
-                                  card.acuity === "Urgent"
-                                    ? "text-rose-600 dark:text-rose-400"
-                                    : card.acuity === "Watch"
-                                    ? "text-amber-600 dark:text-amber-400"
-                                    : "text-emerald-600 dark:text-emerald-400"
-                                }`}
-                              >
-                                {card.acuity}
-                              </span>
-                            </div>
-                            <h3 className="font-bold text-sm mt-0.5">{card.workingDx}</h3>
-                          </div>
-                          <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0">
-                            {doneCount}/{card.jobs.length} done
-                          </span>
-                        </div>
-
-                        {card.notes && (
-                          <p className="text-xs text-[var(--text-muted)]">{card.notes}</p>
-                        )}
-
-                        <div className="space-y-1.5">
-                          {card.jobs.map((job) => (
-                            <button
-                              key={job.id}
-                              type="button"
-                              onClick={() => handleToggleBedsideJob(card.id, job.id)}
-                              className={`w-full text-left px-3 py-2 rounded-xl border text-xs flex items-center gap-2 transition-colors cursor-pointer ${
-                                job.done
-                                  ? "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] line-through"
-                                  : "bg-[var(--bg-canvas)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-                              }`}
-                            >
-                              <CheckCircle2
-                                className={`w-4 h-4 shrink-0 ${
-                                  job.done ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--text-muted)]"
-                                }`}
-                              />
-                              <span className="flex-1">{job.text}</span>
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={jobDrafts[card.id] || ""}
-                            onChange={(e) =>
-                              setJobDrafts((prev) => ({ ...prev, [card.id]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handleAddBedsideJob(card.id);
-                              }
-                            }}
-                            placeholder="Add round task (e.g. Check INR, consent)..."
-                            className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs outline-none focus:border-[var(--color-accent)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleAddBedsideJob(card.id)}
-                            className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            + Task
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => handlePromoteBedsideToEncounter(card)}
-                            className="font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            Log to Encounters
-                          </button>
-                          {onSaveCardsToRecall && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onSaveCardsToRecall("Ward Pearls & Encounters", "Ward Rounds", [
-                                  {
-                                    front: `${card.workingDx} (${card.bedCode}) — Key bedside jobs & clinical plan?`,
-                                    back:
-                                      card.jobs.map((j) => `• ${j.text}`).join("\n") +
-                                      (card.notes ? `\n\nNotes: ${card.notes}` : ""),
-                                    clinicalPearl: card.notes || card.workingDx,
-                                    highYieldTag: "Ward Round",
-                                  },
-                                ]);
-                                showToast("Bedside summary converted to Active Recall card");
-                              }}
-                              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Layers className="w-3.5 h-3.5" />
-                              To Recall Card
-                            </button>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setBedsideBoard((prev) => prev.filter((item) => item.id !== card.id))
-                          }
-                          className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Discharge / Clear
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+        </div>
       )}
 
       {/* Header */}
@@ -1414,6 +1460,18 @@ const handleVoiceDictatePearl = () => {
           >
             <ListChecks className="w-3.5 h-3.5" />
             <span>Bedside Board</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab("sbar")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+              activeTab === "sbar"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>SBAR Handover</span>
           </button>
 
           <button
@@ -1461,7 +1519,7 @@ const handleVoiceDictatePearl = () => {
             }`}
           >
             <Pill className="w-3.5 h-3.5" />
-            <span>SA Drugs &amp; NHLS Labs</span>
+            <span>Drugs, Labs &amp; Lexicon</span>
           </button>
 
           <button
@@ -1669,6 +1727,608 @@ const handleVoiceDictatePearl = () => {
         )}
 
         {/* ================================================================= */}
+        {/* TAB 2: BEDSIDE ROUND JOB LIST                                     */}
+        {/* ================================================================= */}
+        {activeTab === "bedside" && (
+          <div className="max-w-5xl mx-auto space-y-6">
+            <form
+              onSubmit={handleAddBedsidePatient}
+              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">Ward-Round Bedside Job List</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Anonymized ward codes only (e.g. Med C3 · Bed 04). Never enter patient names, IDs, or folder numbers.
+                  </p>
+                </div>
+                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
+                  {bedsideBoard.length} active slots ·{" "}
+                  {bedsideBoard.reduce((acc, c) => acc + c.jobs.filter((j) => !j.done).length, 0)} pending jobs
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+                <input
+                  type="text"
+                  required
+                  value={newBedCode}
+                  onChange={(e) => setNewBedCode(e.target.value)}
+                  placeholder="Anonymized Bed (e.g. Med C3 · Bed 7)"
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                />
+                <input
+                  type="text"
+                  required
+                  value={newBedDx}
+                  onChange={(e) => setNewBedDx(e.target.value)}
+                  placeholder="Working Diagnosis (e.g. DKA / Pyelonephritis)"
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                />
+                <select
+                  value={newBedAcuity}
+                  onChange={(e) => setNewBedAcuity(e.target.value as any)}
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                >
+                  <option value="Stable">Priority: Stable</option>
+                  <option value="Watch">Priority: Watch</option>
+                  <option value="Urgent">Priority: Urgent</option>
+                </select>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newBedJob}
+                    onChange={(e) => setNewBedJob(e.target.value)}
+                    placeholder="First round job (e.g. Chase U&E)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] outline-none focus:border-[var(--color-accent)]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {bedsideBoard.length === 0 ? (
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-8 text-center text-xs text-[var(--text-muted)]">
+                Bedside board is empty. Add an anonymized bed slot above before morning ward rounds.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {bedsideBoard.map((card) => {
+                  const doneCount = card.jobs.filter((j) => j.done).length;
+                  return (
+                    <div
+                      key={card.id}
+                      className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-3 flex flex-col justify-between"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+                              <span className="font-mono">{card.bedCode}</span>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={`font-semibold ${
+                                  card.acuity === "Urgent"
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : card.acuity === "Watch"
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                }`}
+                              >
+                                {card.acuity}
+                              </span>
+                            </div>
+                            <h3 className="font-bold text-sm mt-0.5">{card.workingDx}</h3>
+                          </div>
+                          <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                            {doneCount}/{card.jobs.length} done
+                          </span>
+                        </div>
+
+                        {card.notes && (
+                          <p className="text-xs text-[var(--text-muted)]">{card.notes}</p>
+                        )}
+
+                        <div className="space-y-1.5">
+                          {card.jobs.map((job) => (
+                            <button
+                              key={job.id}
+                              type="button"
+                              onClick={() => handleToggleBedsideJob(card.id, job.id)}
+                              className={`w-full text-left px-3 py-2 rounded-xl border text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+                                job.done
+                                  ? "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] line-through"
+                                  : "bg-[var(--bg-canvas)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                              }`}
+                            >
+                              <CheckCircle2
+                                className={`w-4 h-4 shrink-0 ${
+                                  job.done ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--text-muted)]"
+                                }`}
+                              />
+                              <span className="flex-1">{job.text}</span>
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={jobDrafts[card.id] || ""}
+                            onChange={(e) =>
+                              setJobDrafts((prev) => ({ ...prev, [card.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddBedsideJob(card.id);
+                              }
+                            }}
+                            placeholder="Add round task (e.g. Check INR, consent)..."
+                            className="flex-1 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs outline-none focus:border-[var(--color-accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleAddBedsideJob(card.id)}
+                            className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            + Task
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handlePromoteBedsideToEncounter(card)}
+                            className="font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Log to Encounters
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleImportFromBedside(card);
+                              setActiveTab("sbar");
+                            }}
+                            className="font-semibold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            To SBAR
+                          </button>
+                          {onSaveCardsToRecall && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveCardsToRecall("Ward Pearls & Encounters", "Ward Rounds", [
+                                  {
+                                    front: `${card.workingDx} (${card.bedCode}) — Key bedside jobs & clinical plan?`,
+                                    back:
+                                      card.jobs.map((j) => `• ${j.text}`).join("\n") +
+                                      (card.notes ? `\n\nNotes: ${card.notes}` : ""),
+                                    clinicalPearl: card.notes || card.workingDx,
+                                    highYieldTag: "Ward Round",
+                                  },
+                                ]);
+                                showToast("Bedside summary converted to Active Recall card");
+                              }}
+                              className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              To Recall Card
+                            </button>
+                          )}
+                          {onAddTaskToPlanner && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const openJobs = card.jobs
+                                  .filter((j) => !j.done)
+                                  .map((j) => j.text)
+                                  .slice(0, 2)
+                                  .join("; ");
+                                onAddTaskToPlanner({
+                                  title: `Ward follow-up: ${card.workingDx}${openJobs ? ` (${openJobs})` : ""}`,
+                                  dueDate: new Date().toISOString().split("T")[0],
+                                  category: "lecture_review",
+                                  estimatedMinutes: 20,
+                                });
+                                showToast("Follow-up task added to Study Planner");
+                              }}
+                              className="font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ListChecks className="w-3.5 h-3.5" />
+                              + Planner
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBedsideBoard((prev) => prev.filter((item) => item.id !== card.id))
+                          }
+                          className="text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Discharge / Clear
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 3: SBAR CLINICAL HANDOVER & PRESENTATION BUILDER              */}
+        {/* ================================================================= */}
+        {activeTab === "sbar" && (
+          <div className="max-w-5xl mx-auto space-y-6">
+            {/* Header Card with Quick Import & Rehearsal */}
+            <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5 text-[var(--color-accent)]" />
+                    <h2 className="text-base font-bold">SBAR Ward Handover &amp; Presentation Builder</h2>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                    Standardized Situation-Background-Assessment-Recommendation tool for on-call consultant calls, shift sign-outs, and ICU transfers.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSbarSpeech(generatedSbarScript)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                      sbarSpeaking
+                        ? "bg-rose-500/15 border-rose-500/40 text-rose-600"
+                        : "border-[var(--border-dim)] hover:bg-[var(--bg-elevated)]"
+                    }`}
+                  >
+                    {sbarSpeaking ? (
+                      <>
+                        <VolumeX className="w-3.5 h-3.5" />
+                        <span>Stop Voice</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                        <span>Rehearse Verbal</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopySbarScript}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-xs hover:opacity-95 transition-opacity"
+                  >
+                    {sbarCopied ? <Check className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
+                    <span>{sbarCopied ? "Copied Script" : "Copy Handover"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handlePromoteSbarToEncounter}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                  >
+                    <span>+ Log Encounter</span>
+                  </button>
+
+                  {onSaveCardsToRecall && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveCardsToRecall("Ward Pearls & Encounters", "SBAR Handovers", [
+                          {
+                            front: `SBAR Case (${sbarPatientRef || "Ward Patient"}): ${sbarSituation.slice(0, 140)}`,
+                            back: `Assessment: ${sbarAssessment}\n\nRecommendation: ${sbarRecommendation}`,
+                            clinicalPearl: sbarRecommendation.slice(0, 180) || sbarAssessment.slice(0, 180),
+                            highYieldTag: "SBAR Pearl",
+                          },
+                        ]);
+                        showToast("SBAR handover saved to Active Recall!");
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      <span>To Recall</span>
+                    </button>
+                  )}
+
+                  {onAddTaskToPlanner && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAddTaskToPlanner({
+                          title: `Read up SBAR case: ${sbarPatientRef || sbarSituation.slice(0, 50)}`,
+                          dueDate: new Date().toISOString().split("T")[0],
+                          category: "lecture_review",
+                          estimatedMinutes: 25,
+                        });
+                        showToast("SBAR review task added to Study Planner");
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+                    >
+                      <ListChecks className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      <span>+ Planner</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Bedside Board 1-Click Import & Templates */}
+              <div className="pt-3 border-t border-[var(--border-dim)] flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+                {/* 1-Click Bedside Board Import */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-semibold text-[var(--text-muted)] font-mono uppercase text-[10px]">
+                    Import Bedside Slot:
+                  </span>
+                  {bedsideBoard.length === 0 ? (
+                    <span className="text-[11px] text-[var(--text-muted)] italic">No beds on board</span>
+                  ) : (
+                    bedsideBoard.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => handleImportFromBedside(b)}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium transition-colors"
+                      >
+                        {b.bedCode}
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {/* Scenarios Preset Bar */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-semibold text-[var(--text-muted)] font-mono uppercase text-[10px]">
+                    Templates:
+                  </span>
+                  {SBAR_TEMPLATES.map((tmpl, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleLoadSbarTemplate(tmpl)}
+                      className="px-2 py-0.5 rounded-md border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[10px] font-medium transition-colors"
+                    >
+                      {tmpl.title.split(" ")[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* SBAR Interactive Form Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Left Column: S & B */}
+              <div className="space-y-5">
+                {/* Situation (S) */}
+                <div className="p-5 rounded-3xl border border-sky-200 dark:border-sky-900/40 bg-sky-50/30 dark:bg-sky-950/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-sky-600 text-white font-bold font-mono text-xs flex items-center justify-center">
+                        S
+                      </span>
+                      <h3 className="font-bold text-xs uppercase tracking-wider text-sky-900 dark:text-sky-200 font-mono">
+                        Situation (Who &amp; What)
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={sbarUrgency}
+                        onChange={(e) => setSbarUrgency(e.target.value as any)}
+                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold"
+                      >
+                        <option value="Routine Ward Round">Routine Ward Round</option>
+                        <option value="Urgent / Deteriorating">Urgent / Deteriorating</option>
+                        <option value="Critical Escalation">Critical Escalation</option>
+                      </select>
+                      <select
+                        value={sbarResusStatus}
+                        onChange={(e) => setSbarResusStatus(e.target.value as any)}
+                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold"
+                      >
+                        <option value="Full Code">Full Code</option>
+                        <option value="DNAR">DNAR</option>
+                        <option value="Palliative">Palliative</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                      Patient Reference &amp; Location
+                    </label>
+                    <input
+                      type="text"
+                      value={sbarPatientRef}
+                      onChange={(e) => setSbarPatientRef(e.target.value)}
+                      placeholder="e.g. Ward C3 · Bed 04 - 58yo M"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                      Core Immediate Concern / Reason for Call
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={sbarSituation}
+                      onChange={(e) => setSbarSituation(e.target.value)}
+                      placeholder="State what is happening right now..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Background (B) */}
+                <div className="p-5 rounded-3xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/10 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-amber-600 text-white font-bold font-mono text-xs flex items-center justify-center">
+                      B
+                    </span>
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-amber-900 dark:text-amber-200 font-mono">
+                      Background (Admission, History &amp; Current Rx)
+                    </h3>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                      Admission Reason, Comorbidities &amp; Hospital Course
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={sbarBackground}
+                      onChange={(e) => setSbarBackground(e.target.value)}
+                      placeholder="Admission diagnosis, relevant PMHx (e.g. RVD, DM, HTN), current medications, recent surgeries..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: A & R */}
+              <div className="space-y-5">
+                {/* Assessment (A) */}
+                <div className="p-5 rounded-3xl border border-purple-200 dark:border-purple-900/40 bg-purple-50/30 dark:bg-purple-950/10 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-purple-600 text-white font-bold font-mono text-xs flex items-center justify-center">
+                      A
+                    </span>
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-purple-900 dark:text-purple-200 font-mono">
+                      Assessment (Bedside Vitals &amp; Impression)
+                    </h3>
+                  </div>
+
+                  {/* Vitals Grid */}
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">BP (mmHg)</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsBp}
+                        onChange={(e) => setSbarVitalsBp(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">HR (bpm)</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsHr}
+                        onChange={(e) => setSbarVitalsHr(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">RR (/min)</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsRr}
+                        onChange={(e) => setSbarVitalsRr(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">SpO2</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsSpo2}
+                        onChange={(e) => setSbarVitalsSpo2(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">Temp (°C)</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsTemp}
+                        onChange={(e) => setSbarVitalsTemp(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-[var(--text-muted)] font-mono">GCS</label>
+                      <input
+                        type="text"
+                        value={sbarVitalsGcs}
+                        onChange={(e) => setSbarVitalsGcs(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                      Clinical Impression &amp; Critical NHLS/ABG Findings
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={sbarAssessment}
+                      onChange={(e) => setSbarAssessment(e.target.value)}
+                      placeholder="What you think the problem is, key lab/imaging abnormalities..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Recommendation (R) */}
+                <div className="p-5 rounded-3xl border border-emerald-200 dark:border-emerald-900/40 bg-emerald-50/30 dark:bg-emerald-950/10 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-600 text-white font-bold font-mono text-xs flex items-center justify-center">
+                      R
+                    </span>
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-emerald-900 dark:text-emerald-200 font-mono">
+                      Recommendation &amp; Specific Action
+                    </h3>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                      Clear Ask &amp; Escalation Plan
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={sbarRecommendation}
+                      onChange={(e) => setSbarRecommendation(e.target.value)}
+                      placeholder="State what you want done, how fast you need review, investigations to order, contingency triggers..."
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Handover Script Preview Card */}
+            <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--color-accent)] font-bold">
+                  Generated Verbal Presentation Script (Ready to Deliver)
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                  Read aloud to registrar / senior consultant
+                </span>
+              </div>
+              <pre className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] font-mono text-xs whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]">
+                {generatedSbarScript}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
         {/* TAB 2: PATIENT ENCOUNTERS & VOICE PEARL CAPTURE                   */}
         {/* ================================================================= */}
         {activeTab === "encounters" && (
@@ -1754,10 +2414,10 @@ const handleVoiceDictatePearl = () => {
               {filteredEncounters.map((enc) => (
                 <div
                   key={enc.id}
-                  className="p-5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-3"
+                  className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1.5">
+                    <div className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
                       <span>{enc.wardOrDept}</span>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums">{enc.date}</span>
@@ -1792,19 +2452,19 @@ const handleVoiceDictatePearl = () => {
                   </div>
 
                   <div>
-                    <h3 className="font-bold text-sm">{enc.diagnosis}</h3>
-                    <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+                    <h3 className="font-bold text-sm text-[var(--text-primary)]">{enc.diagnosis}</h3>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
                       Presentation: {enc.chiefComplaint}
                     </p>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] text-xs leading-relaxed">
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs leading-relaxed text-[var(--text-primary)]">
                     <strong>SA STG Management:</strong> {enc.stgManagement}
                   </div>
 
                   {enc.pearl && (
-                    <p className="text-xs text-[#444746] dark:text-[#C4C7C5]">
-                      <strong>Clinical Pearl:</strong> {enc.pearl}
+                    <p className="text-xs text-[var(--text-muted)]">
+                      <strong className="text-[var(--text-primary)]">Clinical Pearl:</strong> {enc.pearl}
                     </p>
                   )}
                 </div>
@@ -1818,34 +2478,34 @@ const handleVoiceDictatePearl = () => {
         {/* ================================================================= */}
         {activeTab === "fatigue" && (
           <div className="max-w-4xl mx-auto space-y-6">
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-6 space-y-5">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold">Clerkship Duty &amp; Sleep Fatigue Calculator</h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">Clerkship Duty &amp; Sleep Fatigue Calculator</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
                     Log shift hours and evaluate cognitive fatigue risk before ward rounds or driving home post-call.
                   </p>
                 </div>
-                <span className="text-xs font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                   Last 7 Shifts: {totalHoursLast7} hrs
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                     Ward / Call Unit
                   </label>
                   <input
                     type="text"
                     value={shiftWard}
                     onChange={(e) => setShiftWard(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                     Shift Length (Hours)
                   </label>
                   <input
@@ -1854,12 +2514,12 @@ const handleVoiceDictatePearl = () => {
                     max={48}
                     value={shiftHours}
                     onChange={(e) => setShiftHours(Number(e.target.value) || 8)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                     Consecutive Work Days
                   </label>
                   <input
@@ -1868,12 +2528,12 @@ const handleVoiceDictatePearl = () => {
                     max={14}
                     value={consecutiveShifts}
                     onChange={(e) => setConsecutiveShifts(Number(e.target.value) || 1)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                     Sleep in Last 24h (Hours)
                   </label>
                   <input
@@ -1882,7 +2542,7 @@ const handleVoiceDictatePearl = () => {
                     max={16}
                     value={sleepHoursGotten}
                     onChange={(e) => setSleepHoursGotten(Number(e.target.value) || 0)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
               </div>
@@ -1907,7 +2567,7 @@ const handleVoiceDictatePearl = () => {
                   </div>
                   <button
                     onClick={handleLogShift}
-                    className="px-4 py-2 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold whitespace-nowrap"
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                   >
                     + Log Shift to History
                   </button>
@@ -1923,16 +2583,16 @@ const handleVoiceDictatePearl = () => {
             </div>
 
             {/* Shift Log Table */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] overflow-hidden">
-              <div className="px-5 py-3 border-b border-[#E0E2E5] dark:border-[#333537] flex items-center justify-between">
-                <h3 className="text-xs font-bold">Logged Shift Roster</h3>
-                <span className="text-xs font-mono tabular-nums text-[#5F6368] dark:text-[#9AA0A6]">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] overflow-hidden">
+              <div className="px-5 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
+                <h3 className="text-xs font-bold text-[var(--text-primary)]">Logged Shift Roster</h3>
+                <span className="text-xs font-mono tabular-nums text-[var(--text-muted)]">
                   {shifts.length} shifts recorded
                 </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-[#F8F9FA] dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6] border-b border-[#E0E2E5] dark:border-[#333537]">
+                  <thead className="bg-[var(--bg-elevated)] text-[var(--text-muted)] border-b border-[var(--border-dim)]">
                     <tr>
                       <th className="py-2.5 px-4 font-semibold">Date</th>
                       <th className="py-2.5 px-4 font-semibold">Ward / Call</th>
@@ -1942,20 +2602,20 @@ const handleVoiceDictatePearl = () => {
                       <th className="py-2.5 px-4 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#F0F4F9] dark:divide-[#282A2C]">
+                  <tbody className="divide-y divide-[var(--border-dim)]">
                     {shifts.map((s) => (
-                      <tr key={s.id} className="hover:bg-[#F8F9FA] dark:hover:bg-[#18191B]">
-                        <td className="py-2.5 px-4 font-mono tabular-nums">{s.date}</td>
-                        <td className="py-2.5 px-4 font-medium">{s.ward}</td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">{s.shiftHours}h</td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums">{s.sleepHours}h</td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold">
+                      <tr key={s.id} className="hover:bg-[var(--bg-elevated)]/60">
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--text-primary)]">{s.date}</td>
+                        <td className="py-2.5 px-4 font-medium text-[var(--text-primary)]">{s.ward}</td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[var(--text-primary)]">{s.shiftHours}h</td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[var(--text-primary)]">{s.sleepHours}h</td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums font-semibold text-[var(--text-primary)]">
                           {s.fatigueIndex}/100
                         </td>
                         <td className="py-2.5 px-4 text-right">
                           <button
                             onClick={() => onSaveShifts(shifts.filter((item) => item.id !== s.id))}
-                            className="text-red-600 dark:text-red-400 hover:underline"
+                            className="text-red-600 dark:text-red-400 hover:underline cursor-pointer"
                           >
                             Remove
                           </button>
@@ -1975,32 +2635,32 @@ const handleVoiceDictatePearl = () => {
         {activeTab === "research" && (
           <div className="max-w-5xl mx-auto space-y-5">
             {/* Search Bar & Mode Switcher */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold">Medical Evidence Search &amp; Offline Library</h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">Medical Evidence Search &amp; Offline Library</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
                     Search PubMed / Europe PMC abstracts live or access saved articles &amp; SA STG packs offline.
                   </p>
                 </div>
 
-                <div className="flex items-center p-1 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] shrink-0">
+                <div className="flex items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] shrink-0">
                   <button
                     onClick={() => setResearchSubTab("search")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                       researchSubTab === "search"
-                        ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     Live Search
                   </button>
                   <button
                     onClick={() => setResearchSubTab("offline")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                       researchSubTab === "offline"
-                        ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <WifiOff className="w-3 h-3" />
@@ -2015,7 +2675,7 @@ const handleVoiceDictatePearl = () => {
                     <select
                       value={searchEngine}
                       onChange={(e) => setSearchEngine(e.target.value as "europepmc" | "wikipedia")}
-                      className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                      className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs font-semibold focus:outline-none focus:border-[var(--color-accent)]"
                     >
                       <option value="europepmc">PubMed / Europe PMC</option>
                       <option value="wikipedia">Medical Encyclopedia</option>
@@ -2025,12 +2685,12 @@ const handleVoiceDictatePearl = () => {
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search clinical trials, guidelines, pathology (e.g. DKA management, cryptococcal meningitis)..."
-                      className="flex-1 px-3.5 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                      className="flex-1 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                     />
                     <button
                       type="submit"
                       disabled={searchLoading || !searchQuery.trim()}
-                      className="px-4 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                      className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap cursor-pointer"
                     >
                       {searchLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                       Search
@@ -2040,7 +2700,7 @@ const handleVoiceDictatePearl = () => {
                   {/* Quick Topic Chips + External Launch Links */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[#5F6368] dark:text-[#9AA0A6]">Quick search:</span>
+                      <span className="text-[var(--text-muted)]">Quick search:</span>
                       {["Diabetic Ketoacidosis", "Tuberculous Meningitis", "Preeclampsia Magnesium", "Community Acquired Pneumonia"].map(
                         (topic) => (
                           <button
@@ -2050,19 +2710,19 @@ const handleVoiceDictatePearl = () => {
                               setSearchQuery(topic);
                               void executeMedicalSearch(topic);
                             }}
-                            className="text-[#0B57D0] dark:text-[#A8C7FA] hover:underline font-medium"
+                            className="text-[var(--color-accent)] hover:underline font-medium cursor-pointer"
                           >
                             {topic}
                           </button>
                         )
                       )}
                     </div>
-                    <div className="flex items-center gap-3 text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="flex items-center gap-3 text-[var(--text-muted)]">
                       <a
                         href={`https://scholar.google.com/scholar?q=${encodeURIComponent(searchQuery || "South Africa STG clinical guideline")}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-[#0B57D0] dark:hover:text-[#A8C7FA]"
+                        className="inline-flex items-center gap-1 hover:text-[var(--color-accent)]"
                       >
                         Google Scholar <ExternalLink className="w-3 h-3" />
                       </a>
@@ -2070,7 +2730,7 @@ const handleVoiceDictatePearl = () => {
                         href={`https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(searchQuery || "South Africa clinical guideline")}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-[#0B57D0] dark:hover:text-[#A8C7FA]"
+                        className="inline-flex items-center gap-1 hover:text-[var(--color-accent)]"
                       >
                         PubMed Web <ExternalLink className="w-3 h-3" />
                       </a>
@@ -2078,7 +2738,7 @@ const handleVoiceDictatePearl = () => {
                         href="https://radiopaedia.org/"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-[#0B57D0] dark:hover:text-[#A8C7FA]"
+                        className="inline-flex items-center gap-1 hover:text-[var(--color-accent)]"
                       >
                         Radiopaedia <ExternalLink className="w-3 h-3" />
                       </a>
@@ -2097,10 +2757,10 @@ const handleVoiceDictatePearl = () => {
             {/* Results / Offline Library List */}
             {researchSubTab === "search" ? (
               searchResults.length === 0 && !searchLoading ? (
-                <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-8 text-center space-y-2">
-                  <BookOpen className="w-6 h-6 text-[#0B57D0] dark:text-[#A8C7FA] mx-auto" />
-                  <h3 className="text-sm font-bold">Search Medical Literature Without Broken Frames</h3>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] max-w-lg mx-auto">
+                <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-8 text-center space-y-2">
+                  <BookOpen className="w-6 h-6 text-[var(--color-accent)] mx-auto" />
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">Search Medical Literature Without Broken Frames</h3>
+                  <p className="text-xs text-[var(--text-muted)] max-w-lg mx-auto">
                     Query peer-reviewed PubMed / Europe PMC abstracts directly inside Meridian Med, save key papers for offline plane/rural study, or jump to your built-in SA STG Emergency Packs.
                   </p>
                 </div>
@@ -2111,24 +2771,24 @@ const handleVoiceDictatePearl = () => {
                     return (
                       <div
                         key={item.id}
-                        className="p-5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-2.5"
+                        className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-2.5"
                       >
-                        <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">{item.source}</span>
+                        <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[var(--color-accent)]">{item.source}</span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono tabular-nums">{item.year}</span>
                           <span aria-hidden="true">·</span>
                           <span className="line-clamp-1">{item.authors}</span>
                         </div>
-                        <h3 className="font-bold text-sm leading-snug">{item.title}</h3>
-                        <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                        <h3 className="font-bold text-sm leading-snug text-[var(--text-primary)]">{item.title}</h3>
+                        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                           {item.abstract}
                         </p>
-                        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#F0F4F9] dark:border-[#282A2C]">
+                        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-dim)]">
                           <button
                             onClick={() => handleToggleSaveOffline(item)}
-                            className={`text-xs font-semibold inline-flex items-center gap-1.5 ${
-                              saved ? "text-emerald-600 dark:text-emerald-400" : "text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                            className={`text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                              saved ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--color-accent)] hover:underline"
                             }`}
                           >
                             <Bookmark className="w-3.5 h-3.5" />
@@ -2137,9 +2797,9 @@ const handleVoiceDictatePearl = () => {
                           {onAddSourceToNotebook && (
                             <button
                               onClick={() => handleSendArticleToNotebook(item)}
-                              className="text-xs font-semibold text-[#1F1F1F] dark:text-[#E3E3E3] hover:underline inline-flex items-center gap-1"
+                              className="text-xs font-semibold text-[var(--text-primary)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                             >
-                              <Sparkles className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                              <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                               Add to Study Notebook
                             </button>
                           )}
@@ -2148,7 +2808,7 @@ const handleVoiceDictatePearl = () => {
                               href={item.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-xs text-[#5F6368] dark:text-[#9AA0A6] hover:underline inline-flex items-center gap-1 ml-auto"
+                              className="text-xs text-[var(--text-muted)] hover:underline inline-flex items-center gap-1 ml-auto"
                             >
                               Open Full Record <ExternalLink className="w-3 h-3" />
                             </a>
@@ -2166,22 +2826,22 @@ const handleVoiceDictatePearl = () => {
                   return (
                     <div
                       key={item.id}
-                      className="p-5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-2.5"
+                      className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-2.5"
                     >
-                      <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">{item.source}</span>
+                      <div className="text-xs text-[var(--text-muted)] flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-[var(--color-accent)]">{item.source}</span>
                         <span aria-hidden="true">·</span>
                         <span>{item.savedAt}</span>
                       </div>
-                      <h3 className="font-bold text-sm leading-snug">{item.title}</h3>
-                      <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                      <h3 className="font-bold text-sm leading-snug text-[var(--text-primary)]">{item.title}</h3>
+                      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                         {item.abstract}
                       </p>
-                      <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#F0F4F9] dark:border-[#282A2C]">
+                      <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[var(--border-dim)]">
                         {onAddSourceToNotebook && (
                           <button
                             onClick={() => handleSendArticleToNotebook(item)}
-                            className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline inline-flex items-center gap-1"
+                            className="text-xs font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             Send to Study Notebook
@@ -2190,7 +2850,7 @@ const handleVoiceDictatePearl = () => {
                         {!isBuiltIn && (
                           <button
                             onClick={() => handleToggleSaveOffline(item)}
-                            className="text-xs text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1 ml-auto"
+                            className="text-xs text-red-600 dark:text-red-400 hover:underline inline-flex items-center gap-1 ml-auto cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" /> Remove Offline Copy
                           </button>
@@ -2210,16 +2870,16 @@ const handleVoiceDictatePearl = () => {
         {activeTab === "calculators" && (
           <div className="max-w-5xl mx-auto space-y-5">
             {/* Sub-header & Tool Switcher */}
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-semibold mb-0.5">
                   <WifiOff className="w-3.5 h-3.5" />
                   <span>100% Offline Ready · NHLS SI Units &amp; SA STG Aligned</span>
                 </div>
-                <h2 className="text-base font-bold">Bedside Clinical Calculators &amp; Paeds Dosing</h2>
+                <h2 className="text-base font-bold text-[var(--text-primary)]">Bedside Clinical Calculators &amp; Paeds Dosing</h2>
               </div>
 
-              <div className="flex flex-wrap items-center p-1 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] gap-1">
+              <div className="flex flex-wrap items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] gap-1">
                 {(
                   [
                     { id: "paeds", label: "Paeds Weight Dosing", icon: Baby },
@@ -2233,10 +2893,10 @@ const handleVoiceDictatePearl = () => {
                     <button
                       key={t.id}
                       onClick={() => setActiveCalc(t.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                         activeCalc === t.id
-                          ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                          : "text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]"
+                          ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -2250,10 +2910,10 @@ const handleVoiceDictatePearl = () => {
             {/* 1. PAEDS WEIGHT-BASED DOSING & MAINTENANCE FLUIDS */}
             {activeCalc === "paeds" && (
               <div className="space-y-4">
-                <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+                <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end text-xs">
                     <div>
-                      <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                      <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                         Child Weight (kg)
                       </label>
                       <input
@@ -2263,11 +2923,11 @@ const handleVoiceDictatePearl = () => {
                         step="0.5"
                         value={paedsWeightKg}
                         onChange={(e) => setPaedsWeightKg(Number(e.target.value) || 1)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums text-base font-bold"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums text-base font-bold outline-none focus:border-[var(--color-accent)]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                      <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                         Age (Years · for ETT / APLS Est.)
                       </label>
                       <input
@@ -2277,96 +2937,96 @@ const handleVoiceDictatePearl = () => {
                         step="1"
                         value={paedsAgeYears}
                         onChange={(e) => setPaedsAgeYears(Number(e.target.value) || 0)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums text-base font-bold"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums text-base font-bold outline-none focus:border-[var(--color-accent)]"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={() => setPaedsWeightKg((paedsAgeYears + 4) * 2)}
-                      className="px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] font-semibold text-xs text-left sm:text-center"
+                      className="px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--color-accent)]/40 font-semibold text-xs text-left sm:text-center cursor-pointer"
                     >
                       Use APLS Est: ({paedsAgeYears} + 4) × 2 ={" "}
-                      <span className="font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <span className="font-mono tabular-nums text-[var(--color-accent)]">
                         {(paedsAgeYears + 4) * 2} kg
                       </span>
                     </button>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Maintenance Fluids (Holliday-Segar)
                       </span>
-                      <div className="text-xl font-bold font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                      <div className="text-xl font-bold font-mono tabular-nums text-[var(--color-accent)]">
                         {paedsCalc.hrMaint} mL/hr
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                      <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                         {paedsCalc.dayMaint} mL / 24h (4-2-1 rule)
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Shock Bolus (0.9% NaCl / RL)
                       </span>
-                      <div className="text-xl font-bold font-mono tabular-nums">
+                      <div className="text-xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                         {paedsCalc.bolus20} mL (20 mL/kg)
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                      <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                         Use {paedsCalc.bolus10} mL (10 mL/kg) in SAM / cardiac
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Hypoglycaemia (10% Dextrose IV)
                       </span>
-                      <div className="text-xl font-bold font-mono tabular-nums">
+                      <div className="text-xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                         {paedsCalc.dextrose10Ml} mL
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         2 mL/kg slow IV push + recheck HGT in 15 min
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Adrenaline Arrest (1:10,000 IV/IO)
                       </span>
                       <div className="text-xl font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
                         {paedsCalc.adrenalineArrestMl} mL ({paedsCalc.adrenalineArrestMg} mg)
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         Anaphylaxis 1:1,000 IM: {paedsCalc.adrenalineAnaphyMl} mL ({paedsCalc.adrenalineAnaphyMg} mg)
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Defibrillation &amp; Amiodarone
                       </span>
-                      <div className="text-xl font-bold font-mono tabular-nums">
+                      <div className="text-xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                         {paedsCalc.defib4J} J · {paedsCalc.amiodaroneMg} mg
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         4 J/kg shock · Amiodarone 5 mg/kg IV/IO
                       </p>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                      <span className="text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                    <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Seizure / Sepsis &amp; Airway
                       </span>
-                      <div className="text-base font-bold font-mono tabular-nums">
+                      <div className="text-base font-bold font-mono tabular-nums text-[var(--text-primary)]">
                         Lorazepam {paedsCalc.lorazepamMg} mg · Ceftriaxone {paedsCalc.ceftriaxoneMg} mg
                       </div>
-                      <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                      <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                         ETT size: {paedsCalc.ettCuffed} cuffed / {paedsCalc.ettUncuffed} uncuffed
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E2E5] dark:border-[#333537] text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-dim)] text-[11px] text-[var(--text-muted)]">
                     <span>Always double-check dilutions &amp; maximum adult caps before administering.</span>
                     {onAddSourceToNotebook && (
                       <button
@@ -2377,7 +3037,7 @@ const handleVoiceDictatePearl = () => {
                             `Paediatric Weight-Based Dosing Sheet (${paedsCalc.weight} kg, ~${paedsAgeYears}y)\n• Maintenance Fluids: ${paedsCalc.hrMaint} mL/hr (${paedsCalc.dayMaint} mL/24h)\n• Shock Bolus (20 mL/kg): ${paedsCalc.bolus20} mL\n• 10% Dextrose Bolus (2 mL/kg): ${paedsCalc.dextrose10Ml} mL\n• Adrenaline Arrest 1:10,000 IV: ${paedsCalc.adrenalineArrestMl} mL (${paedsCalc.adrenalineArrestMg} mg)\n• Adrenaline Anaphylaxis 1:1,000 IM: ${paedsCalc.adrenalineAnaphyMl} mL\n• Defib 4 J/kg: ${paedsCalc.defib4J} J | Lorazepam 0.1 mg/kg: ${paedsCalc.lorazepamMg} mg`
                           )
                         }
-                        className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline inline-flex items-center gap-1"
+                        className="text-xs font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5" /> Save to Study Notebook
                       </button>
@@ -2389,10 +3049,10 @@ const handleVoiceDictatePearl = () => {
 
             {/* 2. RENAL FUNCTION (COCKCROFT-GAULT CrCl & CKD-EPI 2021 eGFR) */}
             {activeCalc === "renal" && (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-5">
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                   <div>
-                    <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                    <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                       Age (Years)
                     </label>
                     <input
@@ -2401,24 +3061,24 @@ const handleVoiceDictatePearl = () => {
                       max={110}
                       value={renalAge}
                       onChange={(e) => setRenalAge(Number(e.target.value) || 18)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                     />
                   </div>
                   <div>
-                    <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                    <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                       Sex
                     </label>
                     <select
                       value={renalSex}
                       onChange={(e) => setRenalSex(e.target.value as "male" | "female")}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-semibold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold outline-none focus:border-[var(--color-accent)]"
                     >
                       <option value="female">Female</option>
                       <option value="male">Male</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                    <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                       Weight (kg · for CrCl)
                     </label>
                     <input
@@ -2427,12 +3087,12 @@ const handleVoiceDictatePearl = () => {
                       max={250}
                       value={renalWeight}
                       onChange={(e) => setRenalWeight(Number(e.target.value) || 70)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                     />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[#5F6368] dark:text-[#9AA0A6] font-semibold">
+                      <label className="text-[var(--text-muted)] font-semibold">
                         Serum Creatinine
                       </label>
                       <button
@@ -2446,7 +3106,7 @@ const handleVoiceDictatePearl = () => {
                             setRenalCreatVal(Math.round(renalCreatVal * 88.4));
                           }
                         }}
-                        className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:underline"
+                        className="text-[11px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
                       >
                         Switch to {renalUnit === "umol" ? "mg/dL" : "µmol/L (NHLS)"}
                       </button>
@@ -2457,9 +3117,9 @@ const handleVoiceDictatePearl = () => {
                         step={renalUnit === "umol" ? "1" : "0.1"}
                         value={renalCreatVal}
                         onChange={(e) => setRenalCreatVal(Number(e.target.value) || 1)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] font-mono tabular-nums font-bold"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-mono tabular-nums font-bold outline-none focus:border-[var(--color-accent)]"
                       />
-                      <span className="text-xs font-mono text-[#5F6368] shrink-0">
+                      <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
                         {renalUnit === "umol" ? "µmol/L" : "mg/dL"}
                       </span>
                     </div>
@@ -2467,24 +3127,24 @@ const handleVoiceDictatePearl = () => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                    <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                    <span className="text-xs font-semibold text-[var(--text-muted)]">
                       CKD-EPI 2021 eGFR (Race-Free)
                     </span>
-                    <div className="text-2xl font-bold font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                    <div className="text-2xl font-bold font-mono tabular-nums text-[var(--color-accent)]">
                       {renalCalc.egfr} mL/min/1.73m²
                     </div>
-                    <p className="text-xs font-medium">{renalCalc.stage}</p>
+                    <p className="text-xs font-medium text-[var(--text-primary)]">{renalCalc.stage}</p>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1">
-                    <span className="text-xs font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                  <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                    <span className="text-xs font-semibold text-[var(--text-muted)]">
                       Cockcroft-Gault CrCl (Drug Dosing)
                     </span>
-                    <div className="text-2xl font-bold font-mono tabular-nums">
+                    <div className="text-2xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                       {renalCalc.cg} mL/min
                     </div>
-                    <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+                    <p className="text-xs text-[var(--text-muted)] tabular-nums">
                       Equiv. Cr: {renalCalc.crUmol} µmol/L ({renalCalc.crMgDl} mg/dL)
                     </p>
                   </div>
@@ -2503,7 +3163,7 @@ const handleVoiceDictatePearl = () => {
 
             {/* 3. WELLS SCORE FOR PULMONARY EMBOLISM */}
             {activeCalc === "wells" && (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                   {(
                     [
@@ -2524,14 +3184,14 @@ const handleVoiceDictatePearl = () => {
                         onClick={() =>
                           setWellsFlags((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
                         }
-                        className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
+                        className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           checked
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                            : "border-[#E0E2E5] dark:border-[#333537]"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40"
                         }`}
                       >
-                        <span className="font-medium">{item.label}</span>
-                        <span className="font-mono tabular-nums font-bold text-[#0B57D0] dark:text-[#A8C7FA] shrink-0">
+                        <span className="font-medium text-[var(--text-primary)]">{item.label}</span>
+                        <span className="font-mono tabular-nums font-bold text-[var(--color-accent)] shrink-0">
                           {item.pts}
                         </span>
                       </button>
@@ -2539,16 +3199,16 @@ const handleVoiceDictatePearl = () => {
                   })}
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] font-semibold">
+                    <div className="text-xs text-[var(--text-muted)] font-semibold">
                       Wells Score Result
                     </div>
-                    <div className="text-2xl font-bold font-mono tabular-nums">
+                    <div className="text-2xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                       {wellsScore.toFixed(1)} pts ·{" "}
                       {wellsScore > 4 ? "PE Likely (> 4)" : "PE Unlikely (≤ 4)"}
                     </div>
-                    <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-1">
+                    <p className="text-xs text-[var(--text-muted)] mt-1">
                       {wellsScore > 4
                         ? "Proceed directly to CTPA (or V/Q scan if renal failure/pregnancy) and evaluate for empiric anticoagulation."
                         : "Check quantitative D-dimer: if negative, PE is safely excluded; if positive, proceed to CTPA."}
@@ -2563,7 +3223,7 @@ const handleVoiceDictatePearl = () => {
                           `Wells PE Score: ${wellsScore.toFixed(1)} (${wellsScore > 4 ? "PE Likely >4" : "PE Unlikely ≤4"})\nNext step: ${wellsScore > 4 ? "CTPA diagnostic imaging." : "Quantitative D-dimer first."}`
                         )
                       }
-                      className="px-3.5 py-2 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold whitespace-nowrap shrink-0"
+                      className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Save to Notebook
                     </button>
@@ -2574,7 +3234,7 @@ const handleVoiceDictatePearl = () => {
 
             {/* 4. CURB-65 PNEUMONIA SEVERITY */}
             {activeCalc === "curb65" && (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                   {(
                     [
@@ -2593,28 +3253,28 @@ const handleVoiceDictatePearl = () => {
                         onClick={() =>
                           setCurbFlags((prev) => ({ ...prev, [item.key]: !prev[item.key] }))
                         }
-                        className={`p-3 rounded-xl border text-left space-y-1 transition-colors ${
+                        className={`p-3 rounded-xl border text-left space-y-1 transition-colors cursor-pointer ${
                           active
-                            ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#F0F4F9] dark:bg-[#282A2C]"
-                            : "border-[#E0E2E5] dark:border-[#333537]"
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40"
                         }`}
                       >
-                        <div className="font-bold">{item.title}</div>
-                        <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">{item.sub}</div>
+                        <div className="font-bold text-[var(--text-primary)]">{item.title}</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">{item.sub}</div>
                       </button>
                     );
                   })}
                 </div>
 
-                <div className="p-4 rounded-2xl bg-[#F8F9FA] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] space-y-1.5">
-                  <div className="text-xs text-[#5F6368] dark:text-[#9AA0A6] font-semibold">
+                <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5">
+                  <div className="text-xs text-[var(--text-muted)] font-semibold">
                     CURB-65 Severity &amp; SA STG Disposition
                   </div>
-                  <div className="text-2xl font-bold font-mono tabular-nums">
+                  <div className="text-2xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                     Score {curbScore} / 5 ·{" "}
                     {curbScore <= 1 ? "Low Risk (Outpatient)" : curbScore === 2 ? "Moderate Risk (Admit)" : "Severe CAP (High Care / ICU)"}
                   </div>
-                  <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     {curbScore <= 1
                       ? "30-day mortality ~1.5%. Consider outpatient management: SA STG Amoxicillin 1 g PO 8-hourly for 5 days (check HIV/TB differential if chronic cough or atypical course)."
                       : curbScore === 2
@@ -2628,49 +3288,67 @@ const handleVoiceDictatePearl = () => {
         )}
 
         {/* ================================================================= */}
-        {/* TAB 6: OFFLINE SA DRUG FORMULARY & NHLS SI LAB REFERENCE           */}
+        {/* TAB 6: OFFLINE SA DRUG FORMULARY, NHLS SI & CLINICAL LEXICON         */}
         {/* ================================================================= */}
         {activeTab === "formulary" && (
           <div className="max-w-5xl mx-auto space-y-5">
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-semibold mb-0.5">
                     <WifiOff className="w-3.5 h-3.5" />
-                    <span>100% Offline Ready · Hospital Ward &amp; Rural Clerkship Pocket Guide</span>
+                    <span>Offline Ward Pocket Guide · SA STG, NHLS &amp; Clinical Lexicon</span>
                   </div>
-                  <h2 className="text-base font-bold">
-                    SA STG/EML Drug Formulary &amp; NHLS SI Reference Ranges
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    {formularySubTab === "drugs"
+                      ? "SA STG/EML Drug Formulary"
+                      : formularySubTab === "nhls"
+                      ? "NHLS SI Laboratory Reference"
+                      : "South African Clinical Lexicon & Abbreviations"}
                   </h2>
-                  <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
-                    Instant bedside adult/paeds dosing, renal adjustments, and South African NHLS laboratory SI ranges without Wi-Fi.
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {formularySubTab === "lexicon"
+                      ? "Instant offline directory of hospital shorthand, maternity/IMCI cards, ART acronyms, and ward clinic terms."
+                      : "Instant bedside adult/paeds dosing, renal adjustments, and South African NHLS laboratory SI ranges without Wi-Fi."}
                   </p>
                 </div>
 
-                <div className="flex items-center p-1 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] shrink-0">
+                <div className="flex flex-wrap items-center p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] shrink-0 gap-1">
                   <button
                     type="button"
                     onClick={() => setFormularySubTab("drugs")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       formularySubTab === "drugs"
-                        ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     <Pill className="w-3.5 h-3.5" />
-                    SA Drug Formulary ({SA_STG_FORMULARY.length})
+                    Formulary ({SA_STG_FORMULARY.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setFormularySubTab("nhls")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       formularySubTab === "nhls"
-                        ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                        : "text-[#5F6368] dark:text-[#9AA0A6]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)]"
                     }`}
                   >
                     <FlaskConical className="w-3.5 h-3.5" />
-                    NHLS SI Labs ({NHLS_SI_RANGES.length})
+                    NHLS Labs ({NHLS_SI_RANGES.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormularySubTab("lexicon")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      formularySubTab === "lexicon"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    SA Lexicon ({SA_CLINICAL_LEXICON.length})
                   </button>
                 </div>
               </div>
@@ -2678,24 +3356,26 @@ const handleVoiceDictatePearl = () => {
               {/* Search & Category Filter */}
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+                  <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
                   <input
                     type="text"
                     value={formularySearch}
                     onChange={(e) => setFormularySearch(e.target.value)}
                     placeholder={
                       formularySubTab === "drugs"
-                        ? "Search SA STG drugs (e.g. Ceftriaxone, RHZE, Enoxaparin, MgSO4, renal)..."
-                        : "Search NHLS labs (e.g. Creatinine, K+, ABG, CSF, Light's criteria, SAAG)..."
+                        ? "Search SA STG drugs (e.g. Ceftriaxone, RHZE, Enoxaparin, MgSO4)..."
+                        : formularySubTab === "nhls"
+                        ? "Search NHLS labs (e.g. Creatinine, K+, ABG, CSF, SAAG)..."
+                        : "Search SA abbreviations & ward terms (e.g. TTO, WBOT, RtHB, NVD, RHT, SATS)..."
                     }
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
                 {formularySubTab === "drugs" ? (
                   <select
                     value={drugCatFilter}
                     onChange={(e) => setDrugCatFilter(e.target.value as any)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs font-semibold"
                   >
                     <option value="all">All Drug Classes</option>
                     <option value="anti_infective">Antibiotics, TB &amp; HIV</option>
@@ -2703,11 +3383,11 @@ const handleVoiceDictatePearl = () => {
                     <option value="cardio_anticoag">Cardiovascular &amp; Anticoagulants</option>
                     <option value="obs_neuro_analgesia">Obstetrics, Neuro &amp; Analgesia</option>
                   </select>
-                ) : (
+                ) : formularySubTab === "nhls" ? (
                   <select
                     value={nhlsPanelFilter}
                     onChange={(e) => setNhlsPanelFilter(e.target.value as any)}
-                    className="px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314] text-xs font-semibold"
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs font-semibold"
                   >
                     <option value="all">All NHLS Panels</option>
                     <option value="fbc_coag">FBC &amp; Coagulation</option>
@@ -2715,6 +3395,19 @@ const handleVoiceDictatePearl = () => {
                     <option value="lft">Liver Function Tests (LFTs)</option>
                     <option value="abg_met">ABG (kPa) &amp; Metabolic</option>
                     <option value="csf_fluids">CSF, Light&apos;s Criteria &amp; SAAG</option>
+                  </select>
+                ) : (
+                  <select
+                    value={lexiconCatFilter}
+                    onChange={(e) => setLexiconCatFilter(e.target.value as any)}
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs font-semibold"
+                  >
+                    <option value="all">All Lexicon Categories</option>
+                    {SA_LEXICON_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>
@@ -2725,34 +3418,48 @@ const handleVoiceDictatePearl = () => {
                 {filteredFormularyDrugs.map((drug) => (
                   <div
                     key={drug.name}
-                    className="p-5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] space-y-2.5 flex flex-col justify-between"
+                    className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-2.5 flex flex-col justify-between"
                   >
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                          <div className="text-[11px] font-semibold text-[var(--color-accent)]">
                             {drug.drugClass}
                           </div>
                           <h3 className="text-sm font-bold">{drug.name}</h3>
                         </div>
-                        {onAddSourceToNotebook && (
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => {
-                              onAddSourceToNotebook({
-                                title: `SA STG Drug Card: ${drug.name}`,
-                                kind: "lecture_notes",
-                                systemTag: "all",
-                                selected: true,
-                                content: `${drug.name} (${drug.drugClass})\nAdult: ${drug.adultDose}\nPaeds: ${drug.paedsDose}\nRenal/Hepatic: ${drug.renalNote}\nSA STG Pearl: ${drug.saPearl}`,
-                              });
-                              showToast(`Sent ${drug.name} card to Study Notebook`);
+                              const txt = `${drug.name} (${drug.drugClass})\nAdult: ${drug.adultDose}\nPaeds: ${drug.paedsDose}\nRenal/Precautions: ${drug.renalNote}\nSA STG Pearl: ${drug.saPearl}`;
+                              navigator.clipboard?.writeText(txt).catch(() => {});
+                              showToast(`Copied ${drug.name} dosing`);
                             }}
-                            className="px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-[11px] font-semibold shrink-0"
+                            title="Copy dosing summary"
+                            className="p-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                           >
-                            + Notebook
+                            <Copy className="w-3.5 h-3.5" />
                           </button>
-                        )}
+                          {onAddSourceToNotebook && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onAddSourceToNotebook({
+                                  title: `SA STG Drug Card: ${drug.name}`,
+                                  kind: "lecture_notes",
+                                  systemTag: "all",
+                                  selected: true,
+                                  content: `${drug.name} (${drug.drugClass})\nAdult: ${drug.adultDose}\nPaeds: ${drug.paedsDose}\nRenal/Hepatic: ${drug.renalNote}\nSA STG Pearl: ${drug.saPearl}`,
+                                });
+                                showToast(`Sent ${drug.name} card to Study Notebook`);
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-[11px] font-semibold shrink-0 cursor-pointer"
+                            >
+                              + Notebook
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="text-xs space-y-1.5 leading-relaxed">
@@ -2768,17 +3475,17 @@ const handleVoiceDictatePearl = () => {
                       </div>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#131314] border border-[#E0E2E5] dark:border-[#333537] text-[11px] leading-relaxed">
+                    <div className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] leading-relaxed">
                       <strong>SA STG Ward Pearl:</strong> {drug.saPearl}
                     </div>
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] overflow-hidden">
+            ) : formularySubTab === "nhls" ? (
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
-                    <thead className="bg-[#F8F9FA] dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6] border-b border-[#E0E2E5] dark:border-[#333537]">
+                    <thead className="bg-[var(--bg-elevated)] text-[var(--text-muted)] border-b border-[var(--border-dim)]">
                       <tr>
                         <th className="py-3 px-4 font-semibold">Analyte / Criterion</th>
                         <th className="py-3 px-4 font-semibold">NHLS SI Reference Range</th>
@@ -2786,17 +3493,17 @@ const handleVoiceDictatePearl = () => {
                         <th className="py-3 px-4 font-semibold">Clinical Interpretation Pearl</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#F0F4F9] dark:divide-[#282A2C]">
+                    <tbody className="divide-y divide-[var(--border-dim)]">
                       {filteredNhlsRanges.map((row) => (
-                        <tr key={row.analyte} className="hover:bg-[#F8FAFD] dark:hover:bg-[#18191B]">
+                        <tr key={row.analyte} className="hover:bg-[var(--bg-elevated)]/60">
                           <td className="py-3 px-4 font-bold whitespace-nowrap">{row.analyte}</td>
-                          <td className="py-3 px-4 font-mono tabular-nums text-[#0B57D0] dark:text-[#A8C7FA]">
+                          <td className="py-3 px-4 font-mono tabular-nums text-[var(--color-accent)]">
                             {row.normalRange}
                           </td>
                           <td className="py-3 px-4 font-mono tabular-nums text-red-600 dark:text-red-400 font-semibold">
                             {row.criticalFlag || "—"}
                           </td>
-                          <td className="py-3 px-4 text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                          <td className="py-3 px-4 text-[var(--text-secondary)] leading-relaxed">
                             {row.clinicalNote}
                           </td>
                         </tr>
@@ -2804,6 +3511,80 @@ const handleVoiceDictatePearl = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredLexiconEntries.length === 0 ? (
+                  <div className="md:col-span-2 p-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-center text-xs text-[var(--text-muted)]">
+                    No matching South African clinical abbreviation found. Try searching &ldquo;TTO&rdquo;, &ldquo;WBOT&rdquo;, or &ldquo;NVD&rdquo;.
+                  </div>
+                ) : (
+                  filteredLexiconEntries.map((entry) => {
+                    const catLabel =
+                      SA_LEXICON_CATEGORIES.find((c) => c.id === entry.category)?.label ||
+                      entry.category;
+                    return (
+                      <div
+                        key={entry.term}
+                        className="p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="text-[10.5px] font-semibold text-[var(--color-accent)]">
+                                {catLabel}
+                              </span>
+                              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                                {entry.term} ·{" "}
+                                <span className="font-medium text-[var(--text-secondary)]">
+                                  {entry.expansion}
+                                </span>
+                              </h3>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const txt = `${entry.term} (${entry.expansion})\n${entry.context}\nWard Pearl: ${entry.wardTip}`;
+                                  navigator.clipboard?.writeText(txt).catch(() => {});
+                                  showToast(`Copied ${entry.term} note`);
+                                }}
+                                title="Copy abbreviation note"
+                                className="p-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                              {onAddSourceToNotebook && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onAddSourceToNotebook({
+                                      title: `SA Lexicon: ${entry.term}`,
+                                      kind: "lecture_notes",
+                                      systemTag: "all",
+                                      selected: true,
+                                      content: `${entry.term} — ${entry.expansion}\nContext: ${entry.context}\nWard Pearl: ${entry.wardTip}`,
+                                    });
+                                    showToast(`Saved ${entry.term} to Study Notebook`);
+                                  }}
+                                  className="px-2 py-1 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-[10.5px] font-semibold shrink-0 cursor-pointer"
+                                >
+                                  + Notebook
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                            {entry.context}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] leading-relaxed text-[var(--text-primary)]">
+                          <strong>Ward Pearl:</strong> {entry.wardTip}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
           </div>
@@ -2813,20 +3594,20 @@ const handleVoiceDictatePearl = () => {
       {/* Log Procedure Modal */}
       {showProcModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-2xl border border-[#DDE3EA] dark:border-[#333537]">
+          <div className="w-full max-w-md rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4 shadow-2xl border border-[var(--border-dim)]">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base">Log Clinical Procedure</h3>
-              <button onClick={() => setShowProcModal(false)} className="p-1 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]">
+              <button onClick={() => setShowProcModal(false)} className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddProcedure} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Procedure</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Procedure</label>
                 <select
                   value={procName}
                   onChange={(e) => setProcName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 >
                   {PROCEDURE_TARGETS.map((p) => (
                     <option key={p.name} value={p.name}>
@@ -2836,7 +3617,7 @@ const handleVoiceDictatePearl = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">
                   Patient Folder / Hospital ID (Anonymized)
                 </label>
                 <input
@@ -2845,49 +3626,49 @@ const handleVoiceDictatePearl = () => {
                   value={procHospNo}
                   onChange={(e) => setProcHospNo(e.target.value)}
                   placeholder="e.g. H-129481"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Hospital / Facility</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Hospital / Facility</label>
                 <input
                   type="text"
                   value={procHospital}
                   onChange={(e) => setProcHospital(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Supervising Doctor</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Supervising Doctor</label>
                 <input
                   type="text"
                   value={procSupervisor}
                   onChange={(e) => setProcSupervisor(e.target.value)}
                   placeholder="e.g. Dr. Mthethwa"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Notes &amp; Reflections</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Notes &amp; Reflections</label>
                 <textarea
                   value={procNotes}
                   onChange={(e) => setProcNotes(e.target.value)}
                   rows={2}
                   placeholder="e.g. Radial ABG successful on first attempt..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowProcModal(false)}
-                  className="flex-1 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] font-semibold"
+                  className="flex-1 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold cursor-pointer hover:border-[var(--color-accent)]/40"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2 rounded-xl bg-[#0B57D0] text-white font-semibold"
+                  className="flex-1 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white font-semibold cursor-pointer"
                 >
                   Save Entry
                 </button>
@@ -2900,52 +3681,52 @@ const handleVoiceDictatePearl = () => {
       {/* Log Patient Encounter Modal */}
       {showEncModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#1E1F20] p-6 space-y-4 shadow-2xl border border-[#DDE3EA] dark:border-[#333537]">
+          <div className="w-full max-w-md rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4 shadow-2xl border border-[var(--border-dim)]">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base">Log Patient Encounter</h3>
-              <button onClick={() => setShowEncModal(false)} className="p-1 rounded-lg hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]">
+              <button onClick={() => setShowEncModal(false)} className="p-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleAddEncounter} className="space-y-3 text-xs">
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Chief Complaint</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Chief Complaint</label>
                 <input
                   type="text"
                   required
                   value={encChief}
                   onChange={(e) => setEncChief(e.target.value)}
                   placeholder="e.g. Acute pleuritic chest pain"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Working Diagnosis</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Working Diagnosis</label>
                 <input
                   type="text"
                   required
                   value={encDx}
                   onChange={(e) => setEncDx(e.target.value)}
                   placeholder="e.g. Pulmonary Embolism"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Ward / Dept</label>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Ward / Dept</label>
                   <input
                     type="text"
                     value={encWard}
                     onChange={(e) => setEncWard(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Body System</label>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Body System</label>
                   <select
                     value={encSystem}
                     onChange={(e) => setEncSystem(e.target.value as BodySystemId)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                   >
                     <option value="all">General</option>
                     <option value="cardiovascular">Cardiovascular</option>
@@ -2957,37 +3738,37 @@ const handleVoiceDictatePearl = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">SA STG Management Plan</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">SA STG Management Plan</label>
                 <textarea
                   required
                   value={encStg}
                   onChange={(e) => setEncStg(e.target.value)}
                   rows={2}
                   placeholder="e.g. Enoxaparin 1 mg/kg SC 12-hourly..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] dark:text-[#9AA0A6] mb-1 font-semibold">Clinical Pearl</label>
+                <label className="block text-[var(--text-muted)] mb-1 font-semibold">Clinical Pearl</label>
                 <input
                   type="text"
                   value={encPearl}
                   onChange={(e) => setEncPearl(e.target.value)}
                   placeholder="e.g. Always calculate Wells score first"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8F9FA] dark:bg-[#131314]"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowEncModal(false)}
-                  className="flex-1 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] font-semibold"
+                  className="flex-1 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold cursor-pointer hover:border-[var(--color-accent)]/40"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2 rounded-xl bg-[#0B57D0] text-white font-semibold"
+                  className="flex-1 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white font-semibold cursor-pointer"
                 >
                   Save Encounter
                 </button>
@@ -3000,12 +3781,12 @@ const handleVoiceDictatePearl = () => {
       {/* Printable Consultant Sign-Off Portfolio Modal */}
       {showPortfolioPrint && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:static print:bg-white print:p-0 print:block">
-          <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-white dark:bg-[#1E1F20] shadow-2xl border border-[#DDE3EA] dark:border-[#333537] overflow-hidden print:max-w-none print:max-h-none print:rounded-none print:shadow-none print:border-none print:overflow-visible print:bg-white print:text-black">
+          <div className="w-full max-w-4xl max-h-[92vh] flex flex-col rounded-3xl bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl border border-[var(--border-dim)] overflow-hidden print:max-w-none print:max-h-none print:rounded-none print:shadow-none print:border-none print:overflow-visible print:bg-white print:text-black">
             {/* Modal Controls (hidden when printing) */}
-            <div className="px-6 py-4 border-b border-[#E0E2E5] dark:border-[#333537] flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFD] dark:bg-[#18191B] print:hidden">
+            <div className="px-6 py-4 border-b border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-elevated)] print:hidden">
               <div>
                 <h3 className="font-bold text-base">Consultant Sign-Off Portfolio (Print / Save PDF)</h3>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   Filter by hospital or rotation, then click Print / Save as PDF.
                 </p>
               </div>
@@ -3013,7 +3794,7 @@ const handleVoiceDictatePearl = () => {
                 <select
                   value={portfolioHospitalFilter}
                   onChange={(e) => setPortfolioHospitalFilter(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#131314] text-xs font-medium"
+                  className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] text-xs font-medium outline-none focus:border-[var(--color-accent)]"
                 >
                   <option value="all">All Hospitals ({procedures.length})</option>
                   {uniqueHospitals.map((h) => (
@@ -3022,7 +3803,7 @@ const handleVoiceDictatePearl = () => {
                     </option>
                   ))}
                 </select>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium cursor-pointer">
                   <input
                     type="checkbox"
                     checked={portfolioIncludeEncounters}
@@ -3033,7 +3814,7 @@ const handleVoiceDictatePearl = () => {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-4 py-1.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  className="px-4 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print / Save PDF
@@ -3041,7 +3822,7 @@ const handleVoiceDictatePearl = () => {
                 <button
                   type="button"
                   onClick={() => setShowPortfolioPrint(false)}
-                  className="p-1.5 rounded-lg hover:bg-[#E4EBF5] dark:hover:bg-[#282A2C]"
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>

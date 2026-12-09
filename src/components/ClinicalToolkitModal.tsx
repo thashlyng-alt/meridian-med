@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Calculator,
@@ -21,11 +21,20 @@ import {
 } from "lucide-react";
 import type { FlashcardDeck, UserProfile } from "../types";
 
+export interface CustomGuidelineItem {
+  title: string;
+  setting: string;
+  firstLine: string;
+  alert: string;
+}
+
 interface ClinicalToolkitModalProps {
   isOpen: boolean;
   onClose: () => void;
   decks: FlashcardDeck[];
   profile?: UserProfile;
+  customGuidelines?: CustomGuidelineItem[];
+  onSaveCustomGuidelines?: (next: CustomGuidelineItem[]) => void;
 }
 
 interface OSCEHistoryItem {
@@ -42,10 +51,24 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
   onClose,
   decks,
   profile,
+  customGuidelines: syncedCustomGuidelines,
+  onSaveCustomGuidelines,
 }) => {
   const [activeTab, setActiveTab] = useState<"calc" | "voice" | "stg" | "anki">("calc");
   const [calcMode, setCalcMode] = useState<CalcMode>("renal");
   const [copiedCalc, setCopiedCalc] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        window.speechSynthesis?.cancel();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
 
   // ==========================================
   // 1A. RENAL (Cockcroft-Gault + IBW / AdjBW)
@@ -354,9 +377,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
   const [manualSetting, setManualSetting] = useState("Departmental Protocol");
   const [manualFirstLine, setManualFirstLine] = useState("");
   const [manualAlert, setManualAlert] = useState("⚠️ Verify locally");
-  const [customGuidelines, setCustomGuidelines] = useState<
-    Array<{ title: string; setting: string; firstLine: string; alert: string }>
-  >(() => {
+  const [localCustomGuidelines, setLocalCustomGuidelines] = useState<CustomGuidelineItem[]>(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem("meridian_custom_guidelines") || "[]");
       return Array.isArray(parsed) ? parsed : [];
@@ -364,6 +385,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
       return [];
     }
   });
+  const customGuidelines = syncedCustomGuidelines ?? localCustomGuidelines;
   const stgGuidelines = [
     {
       title: "Community-Acquired Pneumonia (Adult)",
@@ -428,8 +450,17 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
     "w-full px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] tabular-nums focus:outline-none focus:border-[var(--color-accent)]";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 shadow-2xl border border-[var(--border-dim)]">
+    <div
+      onClick={() => {
+        window.speechSynthesis?.cancel();
+        onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 shadow-2xl border border-[var(--border-dim)]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border-dim)]">
           <div className="flex items-center gap-3">
@@ -1109,11 +1140,15 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
                       alert: manualAlert.trim() || "⚠️ Verify locally",
                     },
                   ];
-                  setCustomGuidelines(next);
-                  try {
-                    localStorage.setItem("meridian_custom_guidelines", JSON.stringify(next));
-                  } catch {
-                    // ignore storage quota errors
+                  if (onSaveCustomGuidelines) {
+                    onSaveCustomGuidelines(next);
+                  } else {
+                    setLocalCustomGuidelines(next);
+                    try {
+                      localStorage.setItem("meridian_custom_guidelines", JSON.stringify(next));
+                    } catch {
+                      // ignore storage quota errors
+                    }
                   }
                   setManualTitle("");
                   setManualFirstLine("");

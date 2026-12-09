@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -17,17 +17,21 @@ import {
   Heart,
   HelpCircle,
   Info,
+  AlertOctagon,
   Pause,
   Pill,
   Play,
+  Plus,
   RotateCcw,
   Search,
   ShieldAlert,
   Sparkles,
   Stethoscope,
+  Trash2,
   Volume2,
   VolumeX,
   Wind,
+  X,
   Zap,
 } from "lucide-react";
 import type { UserProfile } from "../types";
@@ -391,6 +395,240 @@ const ABG_PRESETS: AbgPreset[] = [
   },
 ];
 
+export interface DrugInteractionItem {
+  id: string;
+  drugs: [string, string];
+  severity: "critical" | "major" | "moderate";
+  title: string;
+  mechanism: string;
+  clinicalRisk: string;
+  management: string;
+}
+
+export const DRUG_INTERACTIONS_DB: DrugInteractionItem[] = [
+  {
+    id: "war_flucon",
+    drugs: ["Warfarin", "Fluconazole"],
+    severity: "critical",
+    title: "Warfarin + Fluconazole (Profound Anticoagulation / Hemorrhage)",
+    mechanism: "Fluconazole is a potent inhibitor of CYP2C9, the principal enzyme responsible for clearing the more potent S-enantiomer of warfarin.",
+    clinicalRisk: "Marked increase in serum warfarin concentrations with rapid, unpredictable elevation of INR (often > 10.0), causing high risk of life-threatening gastrointestinal or intracranial bleeding.",
+    management: "Avoid combination where possible. If antifungal therapy is mandatory, empirically reduce warfarin dose by 50% upon starting fluconazole and monitor INR every 24–48 hours until stable.",
+  },
+  {
+    id: "clarith_simva",
+    drugs: ["Clarithromycin", "Simvastatin"],
+    severity: "critical",
+    title: "Clarithromycin + Simvastatin (CYP3A4 Inhibition / Severe Rhabdomyolysis)",
+    mechanism: "Clarithromycin is a powerful mechanism-based inhibitor of hepatic and intestinal CYP3A4, causing up to a 10-fold increase in simvastatin plasma AUC.",
+    clinicalRisk: "Severe statin-induced skeletal muscle necrosis (rhabdomyolysis), acute renal failure from myoglobin cast nephropathy, and marked CK elevation.",
+    management: "Simvastatin is CONTRAINDICATED with clarithromycin or erythromycin. Temporarily suspend Simvastatin during macrolide course, or switch antibiotic to Azithromycin (does not inhibit CYP3A4).",
+  },
+  {
+    id: "ace_spiro",
+    drugs: ["Enalapril (ACEi)", "Spironolactone"],
+    severity: "major",
+    title: "Enalapril (ACEi) + Spironolactone (Severe Synergistic Hyperkalemia)",
+    mechanism: "Dual suppression of the renin-angiotensin-aldosterone axis reduces urinary potassium excretion in the cortical collecting duct.",
+    clinicalRisk: "Severe, life-threatening hyperkalemia (K+ > 6.0 mmol/L), cardiac conduction abnormalities, bradyarrhythmias, and asystolic arrest.",
+    management: "Use with caution in heart failure (target low-dose Spironolactone 12.5–25 mg daily). Check baseline U&E. Recheck serum K+ and creatinine at 1, 4, and 12 weeks. Withhold if baseline K+ > 5.0 or eGFR < 30 mL/min.",
+  },
+  {
+    id: "amio_cital",
+    drugs: ["Amiodarone", "Citalopram"],
+    severity: "critical",
+    title: "Amiodarone + Citalopram (Additive QTc Prolongation / Torsades de Pointes)",
+    mechanism: "Both agents inhibit the rapid delayed rectifier potassium current (IKr / hERG channel) during phase 3 cardiac repolarization.",
+    clinicalRisk: "Severe additive QTc interval prolongation (> 500 ms) predisposing to polymorphic ventricular tachycardia (Torsades de Pointes) and sudden cardiac death.",
+    management: "Avoid combination. If antidepressant required in patients on amiodarone, prefer Sertraline at low doses with baseline and weekly 12-lead ECG monitoring. Keep K+ > 4.0 and Mg2+ > 0.8 mmol/L.",
+  },
+  {
+    id: "sild_nitrate",
+    drugs: ["Sildenafil", "Isosorbide Mononitrate / GTN"],
+    severity: "critical",
+    title: "Sildenafil + Nitrates (Profound Systemic Hypotension & Shock)",
+    mechanism: "Nitrates generate nitric oxide, stimulating guanylate cyclase to produce cGMP. Sildenafil inhibits PDE5 degradation of cGMP, causing massive intracellular cGMP accumulation.",
+    clinicalRisk: "Profound systemic arterial vasodilation, precipitous blood pressure collapse (SBP < 60 mmHg), myocardial hypoperfusion, and fatal cardiac arrest.",
+    management: "ABSOLUTELY CONTRAINDICATED. Nitrates must not be administered within 24 hours of Sildenafil (or within 48 hours of Tadalafil). If chest pain occurs, treat with beta-blockers or morphine, NOT nitrates.",
+  },
+  {
+    id: "gent_vanc",
+    drugs: ["Gentamicin", "Vancomycin"],
+    severity: "major",
+    title: "Gentamicin + Vancomycin (Synergistic Nephrotoxicity & Ototoxicity)",
+    mechanism: "Dual accumulation in renal proximal tubular cells causes mitochondrial oxidative stress; accumulation in inner ear endolymph damages auditory and vestibular hair cells.",
+    clinicalRisk: "Rapid decline in glomerular filtration rate (AKI Stage 2/3) and irreversible high-frequency sensorineural hearing loss.",
+    management: "Limit concurrent use to <= 3–5 days (e.g. initial empiric severe sepsis or enterococcal endocarditis). Perform daily therapeutic drug monitoring (TDM) of trough levels for both drugs. Discontinue aminoglycoside once culture results allow de-escalation.",
+  },
+  {
+    id: "lith_nsaid",
+    drugs: ["Lithium", "Ibuprofen (NSAID)"],
+    severity: "major",
+    title: "Lithium + Ibuprofen (NSAID) (Impaired Renal Clearance / Lithium Toxicity)",
+    mechanism: "NSAIDs inhibit renal prostaglandin synthesis, reducing renal blood flow and glomerular filtration rate while promoting proximal tubular reabsorption of lithium.",
+    clinicalRisk: "40–60% elevation in serum lithium levels within 3–7 days, precipitating acute lithium toxicity: coarse tremor, ataxia, hyperreflexia, slurred speech, confusion, seizures, and AKI.",
+    management: "Avoid NSAIDs in patients taking lithium. Recommend Paracetamol or topical analgesics. If NSAID therapy is unavoidable, reduce lithium dose by 25–50% and monitor lithium level every 3 days.",
+  },
+  {
+    id: "mtx_bactrim",
+    drugs: ["Methotrexate", "Bactrim (TMP-SMX)"],
+    severity: "critical",
+    title: "Methotrexate + Bactrim (TMP-SMX) (Bone Marrow Aplasia & Pancytopenia)",
+    mechanism: "Trimethoprim is an antifolate that synergizes with methotrexate inhibition of dihydrofolate reductase; sulfamethoxazole displaces methotrexate from plasma albumin and reduces renal tubular clearance.",
+    clinicalRisk: "Life-threatening bone marrow suppression with severe pancytopenia, neutropenic sepsis, stomatitis, and acute liver failure.",
+    management: "Avoid combination. Never prescribe TMP-SMX for urinary tract or respiratory infections in patients taking methotrexate for rheumatoid arthritis or psoriasis. Use alternative antibiotics.",
+  },
+  {
+    id: "cipro_iron",
+    drugs: ["Ciprofloxacin", "Ferrous Sulfate / Antacids"],
+    severity: "moderate",
+    title: "Ciprofloxacin + Ferrous Sulfate / Antacids (Chelation / Treatment Failure)",
+    mechanism: "Ciprofloxacin forms an insoluble chelate complex with multivalent metallic cations (Fe2+, Al3+, Mg2+, Ca2+) in the gastrointestinal tract.",
+    clinicalRisk: "Up to 80–90% reduction in oral ciprofloxacin absorption, causing subtherapeutic antibiotic levels and clinical treatment failure.",
+    management: "Separate administration times: Administer oral Ciprofloxacin at least 2 hours BEFORE or 4 hours AFTER oral iron, antacids, or sucralfate.",
+  },
+  {
+    id: "rifam_dolu",
+    drugs: ["Rifampicin", "Dolutegravir"],
+    severity: "major",
+    title: "Rifampicin + Dolutegravir (CYP3A4 / UGT1A1 Induction / HIV Virological Failure)",
+    mechanism: "Rifampicin is a potent transcriptional inducer of hepatic CYP3A4 and UGT1A1, dramatically accelerating dolutegravir metabolism and halving plasma trough levels.",
+    clinicalRisk: "Subtherapeutic antiretroviral exposure, loss of viral suppression, and emergence of integrase inhibitor resistance.",
+    management: "Per South African National ART Guidelines: Increase Dolutegravir dose to 50 mg 12-hourly (twice daily instead of once daily) for the entire duration of TB treatment and continue for 2 weeks after Rifampicin is completed.",
+  },
+  {
+    id: "ace_nsaid_aki",
+    drugs: ["Enalapril (ACEi)", "Ibuprofen (NSAID)"],
+    severity: "major",
+    title: "Enalapril + Ibuprofen (NSAID) (AKI 'Triple Whammy' Afferent/Efferent Collapse)",
+    mechanism: "NSAIDs constrict the afferent glomerular arteriole (blocking prostaglandins) while ACE inhibitors dilate the efferent arteriole, sharply dropping intraglomerular filtration pressure (especially when combined with Furosemide).",
+    clinicalRisk: "Acute kidney injury (rapid rise in creatinine), hyperkalemia, and loss of antihypertensive / heart failure control.",
+    management: "Avoid systemic NSAIDs in patients on ACEi/ARBs or diuretics. Switch analgesia to Paracetamol and check U&E within 48 hours if already exposed.",
+  },
+  {
+    id: "tdf_nsaid",
+    drugs: ["Tenofovir (TDF)", "Ibuprofen (NSAID)"],
+    severity: "major",
+    title: "Tenofovir (TDF) + NSAID / Aminoglycoside (Proximal Tubular Nephrotoxicity)",
+    mechanism: "NSAIDs reduce renal perfusion and inhibit organic anion transporters (OAT1/OAT3), raising intracellular Tenofovir (TDF) concentration in proximal convoluted tubule mitochondria.",
+    clinicalRisk: "Fanconi syndrome, acute tubular necrosis, hypophosphatemia, and irreversible CKD progression in HIV patients on TLD.",
+    management: "Avoid NSAIDs and aminoglycosides on TDF. Use Paracetamol for pain; switch TDF to Abacavir (ABC) or Tenofovir Alafenamide (TAF) if eGFR drops < 50 mL/min.",
+  },
+  {
+    id: "tdf_gent",
+    drugs: ["Tenofovir (TDF)", "Gentamicin"],
+    severity: "critical",
+    title: "Tenofovir (TDF) + Gentamicin (Synergistic Proximal Tubule Injury)",
+    mechanism: "Both agents concentrate in proximal renal tubular epithelium causing additive mitochondrial toxicity and acute tubular necrosis.",
+    clinicalRisk: "Severe non-oliguric or oliguric AKI, electrolyte wasting, and rapid drop in eGFR.",
+    management: "Avoid aminoglycosides in patients on TDF; prefer Ceftriaxone where appropriate. If unavoidable, monitor serum creatinine daily and assess for ART switch.",
+  },
+  {
+    id: "furo_gent",
+    drugs: ["Furosemide", "Gentamicin"],
+    severity: "major",
+    title: "Furosemide + Gentamicin (Additive Ototoxicity & Volume-Depleted Nephrotoxicity)",
+    mechanism: "Loop diuretics alter endolymphatic ion gradients and induce prerenal volume depletion, markedly increasing aminoglycoside uptake into cochlear hair cells and renal tubules.",
+    clinicalRisk: "Permanent sensorineural hearing loss / vestibular toxicity and worsening acute kidney injury.",
+    management: "Maintain euvolemia, avoid rapid IV Furosemide boluses alongside Gentamicin, and prefer non-aminoglycoside cover in fluid-overloaded patients.",
+  },
+];
+
+export const AVAILABLE_INTERACTION_DRUGS = [
+  "Warfarin",
+  "Fluconazole",
+  "Clarithromycin",
+  "Simvastatin",
+  "Enalapril (ACEi)",
+  "Spironolactone",
+  "Furosemide",
+  "Amiodarone",
+  "Citalopram",
+  "Sildenafil",
+  "Isosorbide Mononitrate / GTN",
+  "Gentamicin",
+  "Vancomycin",
+  "Lithium",
+  "Ibuprofen (NSAID)",
+  "Methotrexate",
+  "Bactrim (TMP-SMX)",
+  "Ciprofloxacin",
+  "Ferrous Sulfate / Antacids",
+  "Rifampicin",
+  "Dolutegravir",
+  "Tenofovir (TDF)",
+  "Metformin",
+  "Enoxaparin",
+];
+
+const RENAL_SAFETY_RULES: Array<{
+  drug: string;
+  minCrCl: number;
+  cautionCrCl: number;
+  guidance: string;
+}> = [
+  {
+    drug: "Metformin",
+    minCrCl: 30,
+    cautionCrCl: 45,
+    guidance: "Contraindicated if CrCl < 30 mL/min (lactic acidosis risk). Max 1000 mg/day if CrCl 30–45 mL/min.",
+  },
+  {
+    drug: "Tenofovir (TDF)",
+    minCrCl: 50,
+    cautionCrCl: 60,
+    guidance: "SA ART STG: Avoid TDF if eGFR/CrCl < 50 mL/min — substitute with Abacavir (ABC) or TAF.",
+  },
+  {
+    drug: "Spironolactone",
+    minCrCl: 30,
+    cautionCrCl: 50,
+    guidance: "Withhold if CrCl < 30 mL/min or K+ > 5.0 mmol/L (severe hyperkalemia risk).",
+  },
+  {
+    drug: "Enoxaparin",
+    minCrCl: 15,
+    cautionCrCl: 30,
+    guidance: "CrCl < 30 mL/min: Halve therapeutic dose to 1 mg/kg ONCE daily (or switch to Unfractionated Heparin).",
+  },
+  {
+    drug: "Gentamicin",
+    minCrCl: 20,
+    cautionCrCl: 50,
+    guidance: "CrCl < 50 mL/min: Extend dosing interval / check pre-dose trough levels or switch to Ceftriaxone.",
+  },
+  {
+    drug: "Vancomycin",
+    minCrCl: 15,
+    cautionCrCl: 50,
+    guidance: "Renally cleared: Load 25 mg/kg once, then dose strictly by AUC/trough levels when CrCl < 50 mL/min.",
+  },
+  {
+    drug: "Methotrexate",
+    minCrCl: 30,
+    cautionCrCl: 60,
+    guidance: "Contraindicated if CrCl < 30 mL/min; reduce dose and monitor FBC closely if CrCl 30–60 mL/min.",
+  },
+  {
+    drug: "Lithium",
+    minCrCl: 30,
+    cautionCrCl: 60,
+    guidance: "100% renally excreted: CrCl < 60 mL/min causes rapid toxicity — halve dose and monitor serum levels.",
+  },
+  {
+    drug: "Ibuprofen (NSAID)",
+    minCrCl: 30,
+    cautionCrCl: 60,
+    guidance: "Avoid systemic NSAIDs whenever CrCl < 60 mL/min or in acute volume depletion.",
+  },
+  {
+    drug: "Enalapril (ACEi)",
+    minCrCl: 15,
+    cautionCrCl: 30,
+    guidance: "Start low (2.5 mg) and check U&E in 5–7 days if CrCl < 30 mL/min; stop if Cr rises > 30%.",
+  },
+];
+
 // ============================================================================
 // 5. CHEST X-RAY (CXR) IMAGING & ABCDE REVIEWER DATA
 // ============================================================================
@@ -624,6 +862,88 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
   const [patientGender, setPatientGender] = useState<"male" | "female">("male");
   const [hasPenicillinAllergy, setHasPenicillinAllergy] = useState<boolean>(false);
 
+  // Multi-Drug Interaction State
+  const [rxSubTab, setRxSubTab] = useState<"stg" | "interactions">("stg");
+  const [selectedInteractionDrugs, setSelectedInteractionDrugs] = useState<string[]>([
+    "Warfarin",
+    "Fluconazole",
+  ]);
+  const [customDrugSearch, setCustomDrugSearch] = useState<string>("");
+
+  const detectedInteractions = useMemo(() => {
+    const list: DrugInteractionItem[] = [];
+    const lowerSelected = selectedInteractionDrugs.map((d) => d.toLowerCase());
+
+    for (const item of DRUG_INTERACTIONS_DB) {
+      const drugA = item.drugs[0].toLowerCase();
+      const drugB = item.drugs[1].toLowerCase();
+
+      const hasA = lowerSelected.some((d) => drugA.includes(d) || d.includes(drugA));
+      const hasB = lowerSelected.some((d) => drugB.includes(d) || d.includes(drugB));
+
+      if (hasA && hasB) {
+        list.push(item);
+      }
+    }
+    return list;
+  }, [selectedInteractionDrugs]);
+
+  // Cockcroft-Gault CrCl calculation (shared by STG advisor & Drug Safety Checker)
+  const calculatedCrCl = Math.round(
+    (((140 - patientAge) * patientWeightKg) / (0.814 * (patientSerumCr || 80))) *
+      (patientGender === "female" ? 0.85 : 1.0)
+  );
+
+  const detectedRenalAlerts = useMemo(() => {
+    const lowerSelected = selectedInteractionDrugs.map((d) => d.toLowerCase());
+    return RENAL_SAFETY_RULES.filter((rule) => {
+      const matched = lowerSelected.some(
+        (d) => d === rule.drug.toLowerCase() || d.includes(rule.drug.toLowerCase())
+      );
+      return matched && calculatedCrCl < rule.cautionCrCl;
+    }).map((rule) => ({
+      ...rule,
+      level: calculatedCrCl < rule.minCrCl ? ("critical" as const) : ("caution" as const),
+    }));
+  }, [selectedInteractionDrugs, calculatedCrCl]);
+
+  const [copiedInteractionNote, setCopiedInteractionNote] = useState<boolean>(false);
+
+  const handleCopyInteractionReport = async () => {
+    const header = `=== CLINICAL PHARMACOVIGILANCE & DRUG-DRUG INTERACTION REPORT ===\nDate: ${new Date().toLocaleDateString()}\nPatient Renal Context (Cockcroft-Gault CrCl): ${calculatedCrCl} mL/min (Serum Cr ${patientSerumCr} µmol/L, ${patientWeightKg} kg)\nScreened Regimen (${selectedInteractionDrugs.length} drugs): ${selectedInteractionDrugs.join(", ")}\n\n`;
+    const renalBlock =
+      detectedRenalAlerts.length === 0
+        ? ""
+        : `RENAL THRESHOLD ALERTS (CrCl ${calculatedCrCl} mL/min):\n` +
+          detectedRenalAlerts
+            .map((r) => `- [${r.level.toUpperCase()}] ${r.drug}: ${r.guidance}`)
+            .join("\n") +
+          "\n\n";
+    const details =
+      detectedInteractions.length === 0
+        ? "No major CYP3A4/CYP2C9 or pharmacodynamic interactions detected among current selected agents.\n"
+        : detectedInteractions
+            .map(
+              (item, idx) =>
+                `[${idx + 1}] ${item.title} (Severity: ${item.severity.toUpperCase()})\n` +
+                `- Mechanism: ${item.mechanism}\n` +
+                `- Clinical Risk: ${item.clinicalRisk}\n` +
+                `- Management / STG Rule: ${item.management}\n`
+            )
+            .join("\n");
+    try {
+      await navigator.clipboard.writeText(header + renalBlock + details);
+      setCopiedInteractionNote(true);
+      window.setTimeout(() => setCopiedInteractionNote(false), 2000);
+    } catch {}
+  };
+
+  const handleToggleInteractionDrug = (drugName: string) => {
+    setSelectedInteractionDrugs((prev) =>
+      prev.includes(drugName) ? prev.filter((d) => d !== drugName) : [...prev, drugName]
+    );
+  };
+
   // ABG Calculator State
   const [selectedAbgPreset, setSelectedAbgPreset] = useState<AbgPreset>(ABG_PRESETS[0]);
   const [abgPh, setAbgPh] = useState<number>(ABG_PRESETS[0].pH);
@@ -768,12 +1088,6 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
   const [selectedCxr, setSelectedCxr] = useState<CxrCase>(CXR_CASES[0]);
   const [activeAbcdeStep, setActiveAbcdeStep] = useState<"airway" | "breathing" | "cardiac" | "diaphragm" | "everything">("airway");
   const [showCxrSilhouetteHint, setShowCxrSilhouetteHint] = useState<boolean>(true);
-
-  // Cockcroft-Gault CrCl calculation
-  const calculatedCrCl = Math.round(
-    (((140 - patientAge) * patientWeightKg) / (0.814 * (patientSerumCr || 80))) *
-      (patientGender === "female" ? 0.85 : 1.0)
-  );
 
   const abgResult = getAbgAnalysis();
 
@@ -1275,16 +1589,55 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
         {/* ================================================================= */}
         {activeTab === "rx_advisor" && (
           <div className="max-w-5xl mx-auto space-y-6">
-            {/* Condition Selector & Renal Calculator */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Prescribing Selector */}
-              <div className="lg:col-span-2 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
-                <div>
-                  <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
-                    South African STG/EML Hospital Prescribing
-                  </span>
-                  <h2 className="text-lg font-bold mt-1">Select Clinical Condition</h2>
-                </div>
+            {/* Sub-Tab Navigation Switcher */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRxSubTab("stg")}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                    rxSubTab === "stg"
+                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Condition STG &amp; Renal CrCl
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRxSubTab("interactions")}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                    rxSubTab === "interactions"
+                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Drug-Drug Interaction Checker</span>
+                  {detectedInteractions.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-bold leading-none">
+                      {detectedInteractions.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                {rxSubTab === "stg" ? "SA STG / EML Hospital Guidelines" : "Pharmacovigilance CYP & Pharmacodynamic Safety"}
+              </span>
+            </div>
+
+            {/* SUB-VIEW 1: CONDITION STG & RENAL CRCL */}
+            {rxSubTab === "stg" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* Prescribing Selector */}
+                <div className="lg:col-span-2 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                  <div>
+                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
+                      South African STG/EML Hospital Prescribing
+                    </span>
+                    <h2 className="text-lg font-bold mt-1">Select Clinical Condition</h2>
+                  </div>
 
                 <div className="flex flex-wrap gap-2">
                   {PRESCRIBING_GUIDELINES.map((g) => (
@@ -1464,8 +1817,361 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {/* SUB-VIEW 2: MULTI-DRUG INTERACTION & SAFETY CHECKER */}
+          {rxSubTab === "interactions" && (
+            <div className="space-y-6">
+              {/* Control Header & Presets */}
+              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <ShieldAlert className="w-5 h-5 text-[var(--color-accent)]" />
+                      <h2 className="text-base font-bold">Drug-Drug Interaction &amp; Pharmacovigilance Screen</h2>
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)] mt-1">
+                      Cross-checks CYP3A4/CYP2C9 enzyme inhibition, QT interval prolongation, hyperkalemia, and additive nephrotoxicity across South African STG and hospital regimens.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleCopyInteractionReport}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-semibold hover:bg-[var(--bg-elevated)] transition-colors"
+                    >
+                      {copiedInteractionNote ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <span className="text-emerald-700 dark:text-emerald-300">Copied Report</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Report</span>
+                        </>
+                      )}
+                    </button>
+                    {selectedInteractionDrugs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInteractionDrugs([])}
+                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/40 text-rose-600 text-xs font-medium hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear All</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Patient Renal Context Strip (CrCl / eGFR Integration) */}
+                <div className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Patient CrCl Context:
+                    </span>
+                    <span
+                      className={`font-mono font-bold tabular-nums px-2 py-0.5 rounded-lg border ${
+                        calculatedCrCl < 30
+                          ? "bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300"
+                          : calculatedCrCl < 60
+                          ? "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300"
+                          : "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {calculatedCrCl} mL/min
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                      <span>Serum Cr (µmol/L):</span>
+                      <input
+                        type="number"
+                        min={20}
+                        max={1200}
+                        value={patientSerumCr}
+                        onChange={(e) => setPatientSerumCr(Math.max(20, Number(e.target.value) || 80))}
+                        className="w-20 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-mono tabular-nums text-[var(--text-primary)]"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] text-[var(--text-muted)] mr-1">Quick Renal Preset:</span>
+                    {[
+                      { label: "Normal (Cr 85)", cr: 85 },
+                      { label: "CKD3 (Cr 165)", cr: 165 },
+                      { label: "Severe AKI (Cr 320)", cr: 320 },
+                    ].map((rp) => (
+                      <button
+                        key={rp.label}
+                        type="button"
+                        onClick={() => setPatientSerumCr(rp.cr)}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                          patientSerumCr === rp.cr
+                            ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                            : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {rp.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Polypharmacy & SA Ward Regimen Quick Presets */}
+                <div className="space-y-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold block">
+                    SA Ward Regimens &amp; High-Yield Scenarios (1-Click Presets)
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { label: "SA TB/HIV Co-therapy (TDF + Dolutegravir + Rifampicin)", drugs: ["Rifampicin", "Dolutegravir", "Tenofovir (TDF)"] },
+                      { label: "AKI 'Triple Whammy' (ACEi + NSAID + Furosemide)", drugs: ["Enalapril (ACEi)", "Ibuprofen (NSAID)", "Furosemide"] },
+                      { label: "CHF Quadruple Check (ACEi + Spironolactone + Furosemide)", drugs: ["Enalapril (ACEi)", "Spironolactone", "Furosemide"] },
+                      { label: "Diabetes + Renal VTE (Metformin + Enoxaparin)", drugs: ["Metformin", "Enoxaparin"] },
+                      { label: "Warfarin + Fluconazole (CYP2C9)", drugs: ["Warfarin", "Fluconazole"] },
+                      { label: "Post-STEMI Sepsis (Simvastatin + Clarithromycin)", drugs: ["Simvastatin", "Clarithromycin", "Enalapril (ACEi)"] },
+                      { label: "Arrhythmia QT Prolongation (Amiodarone + Citalopram)", drugs: ["Amiodarone", "Citalopram"] },
+                      { label: "ED + Angina Shock (Sildenafil + Nitrates)", drugs: ["Sildenafil", "Isosorbide Mononitrate / GTN"] },
+                      { label: "Dual Nephrotoxicity (Gentamicin + Vancomycin)", drugs: ["Gentamicin", "Vancomycin"] },
+                      { label: "Rheumatology Pancytopenia (Methotrexate + Bactrim)", drugs: ["Methotrexate", "Bactrim (TMP-SMX)"] },
+                    ].map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSelectedInteractionDrugs(preset.drugs)}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium transition-colors cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Active Regimen Chips */}
+                <div className="space-y-2 pt-2 border-t border-[var(--border-dim)]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Current Patient Regimen ({selectedInteractionDrugs.length} drug{selectedInteractionDrugs.length === 1 ? "" : "s"} loaded):
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                      Click chips below to add or remove
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 min-h-[38px] p-2.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                    {selectedInteractionDrugs.length === 0 ? (
+                      <span className="text-xs text-[var(--text-muted)] italic px-1">
+                        No medications loaded. Tap available medications below or load a preset above to test interactions.
+                      </span>
+                    ) : (
+                      selectedInteractionDrugs.map((drug) => (
+                        <span
+                          key={drug}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-2xs animate-in fade-in"
+                        >
+                          <Pill className="w-3 h-3" />
+                          <span>{drug}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleInteractionDrug(drug)}
+                            className="p-0.5 rounded-full hover:bg-black/20 text-white/90 hover:text-white"
+                            aria-label={`Remove ${drug}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* Available Drugs Filter & Chip Bank */}
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold">
+                      Available Hospital Medications Database
+                    </span>
+                    <div className="relative w-48 sm:w-60">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <input
+                        type="text"
+                        placeholder="Filter drugs..."
+                        value={customDrugSearch}
+                        onChange={(e) => setCustomDrugSearch(e.target.value)}
+                        className="w-full pl-8 pr-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium placeholder:text-[var(--text-muted)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {AVAILABLE_INTERACTION_DRUGS.filter((d) =>
+                      d.toLowerCase().includes(customDrugSearch.toLowerCase())
+                    ).map((drug) => {
+                      const isSelected = selectedInteractionDrugs.includes(drug);
+                      return (
+                        <button
+                          key={drug}
+                          type="button"
+                          onClick={() => handleToggleInteractionDrug(drug)}
+                          className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 border ${
+                            isSelected
+                              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] border-[var(--color-accent)] font-semibold"
+                              : "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
+                          }`}
+                        >
+                          {isSelected ? (
+                            <Check className="w-3 h-3 text-[var(--color-accent)]" />
+                          ) : (
+                            <Plus className="w-3 h-3 text-[var(--text-muted)]" />
+                          )}
+                          <span>{drug}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Safety Outcome Header Banner */}
+              {selectedInteractionDrugs.length < 2 ? (
+                <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-center text-xs text-[var(--text-muted)]">
+                  Please select at least 2 medications above to calculate pharmacodynamic and pharmacokinetic collisions.
+                </div>
+              ) : detectedInteractions.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <div>
+                    <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                      No Known Severe CYP or Pharmacodynamic Collisions Flagged
+                    </h4>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      Selected regimen has no recorded high-risk CYP3A4/2C9 inhibition, severe QT prolongation, or additive nephrotoxic synergies in our critical database. Always exercise clinical judgment.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-3">
+                  <AlertOctagon className="w-5 h-5 text-rose-600 shrink-0" />
+                  <div>
+                    <h4 className="text-xs font-bold text-rose-900 dark:text-rose-200">
+                      {detectedInteractions.length} Clinically Significant Drug Interaction(s) Flagged!
+                    </h4>
+                    <p className="text-[11px] text-rose-700 dark:text-rose-300 mt-0.5">
+                      High-risk pharmacodynamic or CYP collisions detected in this combination. Review mechanism, organ risks, and STG dose adjustment rules below.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Renal Dose & Contraindication Alerts based on Live CrCl */}
+              {detectedRenalAlerts.length > 0 && (
+                <div className="rounded-2xl border border-amber-300 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+                    <span>
+                      Renal Threshold Alerts at CrCl {calculatedCrCl} mL/min ({detectedRenalAlerts.length})
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {detectedRenalAlerts.map((alert) => (
+                      <div
+                        key={alert.drug}
+                        className="text-xs p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                      >
+                        <div>
+                          <span className="font-semibold text-[var(--text-primary)]">{alert.drug}: </span>
+                          <span className="text-[var(--text-muted)]">{alert.guidance}</span>
+                        </div>
+                        <span
+                          className={`text-[10px] font-semibold shrink-0 ${
+                            alert.level === "critical"
+                              ? "text-rose-600 dark:text-rose-400"
+                              : "text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {alert.level === "critical" ? "Hold / Avoid" : "Adjust Dose"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Detected Interaction Cards */}
+              {detectedInteractions.length > 0 && (
+                <div className="space-y-4">
+                  {detectedInteractions.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-3xl border p-5 shadow-xs space-y-3 transition-all ${
+                        item.severity === "critical"
+                          ? "border-rose-300 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20"
+                          : item.severity === "major"
+                          ? "border-amber-300 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20"
+                          : "border-blue-300 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20"
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)]/50 pb-3">
+                        <div className="flex items-center gap-2">
+                          {item.severity === "critical" ? (
+                            <AlertOctagon className="w-5 h-5 text-rose-600 shrink-0" />
+                          ) : item.severity === "major" ? (
+                            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                          ) : (
+                            <Info className="w-5 h-5 text-blue-600 shrink-0" />
+                          )}
+                          <h3 className="text-sm font-bold">{item.title}</h3>
+                        </div>
+                        <span
+                          className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full self-start sm:self-auto ${
+                            item.severity === "critical"
+                              ? "bg-rose-600 text-white"
+                              : item.severity === "major"
+                              ? "bg-amber-600 text-white"
+                              : "bg-blue-600 text-white"
+                          }`}
+                        >
+                          {item.severity} Risk
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs pt-1">
+                        <div className="p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1">
+                          <span className="font-bold text-[10px] uppercase font-mono text-[var(--color-accent)] block">
+                            Pharmacological Mechanism
+                          </span>
+                          <p className="text-[11px] text-[var(--text-primary)] leading-relaxed">
+                            {item.mechanism}
+                          </p>
+                        </div>
+
+                        <div className="p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1">
+                          <span className="font-bold text-[10px] uppercase font-mono text-rose-600 block">
+                            Clinical Hazard &amp; Toxicity
+                          </span>
+                          <p className="text-[11px] text-[var(--text-primary)] leading-relaxed">
+                            {item.clinicalRisk}
+                          </p>
+                        </div>
+
+                        <div className="p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1">
+                          <span className="font-bold text-[10px] uppercase font-mono text-emerald-600 block">
+                            Recommended STG Management
+                          </span>
+                          <p className="text-[11px] text-[var(--text-primary)] leading-relaxed font-medium">
+                            {item.management}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
         {/* ================================================================= */}
         {/* TAB 4: ARTERIAL BLOOD GAS (ABG) & ACID-BASE CALCULATOR            */}
@@ -2279,7 +2985,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                     {/* Digital Countdown Timer & Metronome Control */}
                     <div className="flex items-center gap-3">
                       <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs">
-                        <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400 animate-pulse" />
+                        <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                         <span className="font-mono text-xl font-bold tabular-nums text-[var(--text-primary)]">
                           {Math.floor(cprSeconds / 60)}:
                           {String(cprSeconds % 60).padStart(2, "0")}

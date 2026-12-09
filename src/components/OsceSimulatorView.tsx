@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Activity,
   Stethoscope,
   Send,
   CheckCircle2,
@@ -15,11 +16,7 @@ import {
 } from "lucide-react";
 import type { UserProfile, OsceChecklistStation } from "../types";
 
-interface OsceSimulatorViewProps {
-  profile: UserProfile;
-}
-
-interface OsceAttempt {
+export interface OsceAttempt {
   id: string;
   stationId: string;
   stationTitle: string;
@@ -30,6 +27,12 @@ interface OsceAttempt {
   missedSteps: string[];
   orderedLabs: string[];
   elapsedSeconds: number;
+}
+
+interface OsceSimulatorViewProps {
+  profile: UserProfile;
+  attempts?: OsceAttempt[];
+  onSaveAttempts?: (next: OsceAttempt[]) => void;
 }
 
 const OSCE_ATTEMPTS_STORAGE_KEY = "meridian_osce_attempts_v1";
@@ -74,7 +77,219 @@ const INITIAL_STATIONS: OsceChecklistStation[] = [
       "Demonstrate structured infection prevention protocols.",
     ],
   },
+  {
+    id: "osce-3",
+    courseId: "badr_clinical",
+    title: "Severe Pre-eclampsia at 34 Weeks Gestation",
+    durationMinutes: 7,
+    scenario:
+      "A 26-year-old G1P0 at 34 weeks gestation presents to the MOU with severe frontal headache, blurred vision, and epigastric discomfort.",
+    steps: [
+      "Checked blood pressure urgently (≥ 160/110 mmHg) and dipstick proteinuria.",
+      "Screened for severe features: visual disturbances, hyperreflexia/clonus, RUQ pain, pulmonary oedema.",
+      "Initiated IV MgSO₄ loading dose (4g IV over 20 min) + Pritchard/maintenance regimen.",
+      "Started rapid-acting antihypertensive (Oral Nifedipine 10mg or IV Labetalol) to target < 150/100.",
+      "Ordered FBC (platelets), U&E (creatinine), LFTs (ALT/AST for HELLP), and fetal CTG.",
+      "Counselling & urgent obstetric escalation for stabilization and delivery planning.",
+    ],
+    examinerPearls: [
+      "Always ask about fetal movements and vaginal bleeding alongside severe features.",
+      "Monitor patellar reflexes, respiratory rate (≥16/min), and urine output (≥30 mL/h) on MgSO₄.",
+    ],
+  },
+  {
+    id: "osce-4",
+    courseId: "badr_family",
+    title: "Paediatric Acute Gastroenteritis & Dehydration",
+    durationMinutes: 7,
+    scenario:
+      "A mother brings her 18-month-old toddler (11 kg) with 2 days of watery non-bloody diarrhoea and 4 episodes of vomiting today.",
+    steps: [
+      "Assessed IMCI general danger signs (unable to drink, lethargic, convulsions, vomiting everything).",
+      "Evaluated hydration status: sunken eyes, skin pinch > 2 sec, restlessness, capillary refill.",
+      "Calculated & prescribed Plan B oral rehydration (ORS 75 mL/kg over 4 hours = ~825 mL).",
+      "Prescribed Zinc 20 mg daily for 10 days and advised continuing breastfeeding / feeds.",
+      "Counselled mother clearly on danger signs requiring immediate return to clinic.",
+    ],
+    examinerPearls: [
+      "Check the Road to Health Booklet (RtHB) for weight centile, Rotavirus vaccine, and HIV exposure.",
+      "Avoid antidiarrhoeals and unnecessary antibiotics in watery viral gastroenteritis.",
+    ],
+  },
+  {
+    id: "osce-5",
+    courseId: "badr_clinical",
+    title: "Diabetic Ketoacidosis (DKA) Acute Stabilisation",
+    durationMinutes: 7,
+    scenario:
+      "A 21-year-old known T1DM patient arrives in Casualty drowsy with deep rapid breathing, abdominal pain, and fruity breath after missing insulin for 2 days.",
+    steps: [
+      "Performed ABCDE primary survey, fingerprick glucose (HI / 29 mmol/L), urine/blood ketones.",
+      "Started 0.9% NaCl fluid resuscitation (1000 mL over 1st hour) before insulin.",
+      "Checked serum/VBG Potassium BEFORE starting fixed-rate Actrapid insulin (0.1 U/kg/h).",
+      "Identified precipitating trigger (missed insulin vs occult UTI/pneumonia sepsis screen).",
+      "Set hourly glucose, VBG pH/HCO₃⁻, and strict fluid balance monitoring targets.",
+    ],
+    examinerPearls: [
+      "Never start IV insulin if K⁺ < 3.5 mmol/L — replace potassium first to avoid fatal arrhythmias.",
+      "Switch fluids to 5% or 10% Dextrose once glucose drops < 14 mmol/L while keeping insulin running until ketones clear.",
+    ],
+  },
 ];
+
+const STATION_CLINICAL_DATA: Record<
+  string,
+  {
+    openingLine: string;
+    vitals: string;
+    focusedExam: string;
+    availableTests: string[];
+    autoStepByLab?: Record<string, number>;
+    fallbackReply: string;
+    replyRules: Array<{ keywords: string[]; reply: string }>;
+  }
+> = {
+  "osce-1": {
+    openingLine:
+      "Doctor... my chest feels really tight, like an elephant is sitting on it, and I can't catch my breath properly since about an hour ago.",
+    vitals: "BP 104/68 mmHg · HR 106 bpm · RR 22/min · SpO₂ 93% RA · Temp 36.8°C",
+    focusedExam:
+      "Pale, diaphoretic, anxious. Dual heart sounds (S1, S2, faint S4), no murmurs. Bibasal fine crepitations; calves soft and non-tender.",
+    availableTests: ["12-Lead ECG", "Cardiac Troponin T", "Chest X-Ray", "ABG", "Full Blood Count", "U&E"],
+    autoStepByLab: { "12-Lead ECG": 4, "Cardiac Troponin T": 4 },
+    fallbackReply:
+      "I understand doctor. The tightness is still 7 out of 10 in the centre of my chest.",
+    replyRules: [
+      {
+        keywords: ["pain", "hurt", "feel", "onset", "start", "radiat", "opqrst"],
+        reply:
+          "It started suddenly while I was walking up the stairs. It radiates into my left arm and jaw, and I feel quite nauseous.",
+      },
+      {
+        keywords: ["smoke", "history", "hypertension", "pressure", "risk", "diabetes", "family"],
+        reply:
+          "I have high blood pressure and take amlodipine, though I missed a few tablets this week. I smoked a pack a day for 10 years until last year.",
+      },
+      {
+        keywords: ["breath", "resp", "cough", "leg", "swelling"],
+        reply:
+          "My breathing feels shallow because of the chest pressure, no leg swelling or haemoptysis.",
+      },
+    ],
+  },
+  "osce-2": {
+    openingLine:
+      "Hello doctor, I've had this persistent cough for about six weeks now and I feel exhausted most evenings.",
+    vitals: "BP 114/72 mmHg · HR 96 bpm · RR 20/min · SpO₂ 96% RA · Temp 37.9°C",
+    focusedExam:
+      "Thin appearance, mild pallor, palpable small cervical lymph nodes. Bronchial breath sounds and crackles over the right upper lung zone.",
+    availableTests: ["Sputum GeneXpert", "Sputum AFB", "Chest X-Ray", "HIV Rapid Test", "Full Blood Count", "LFTs"],
+    autoStepByLab: { "Chest X-Ray": 2, "Sputum GeneXpert": 2 },
+    fallbackReply:
+      "Yes doctor, it's mostly productive in the mornings and my clothes feel much looser lately.",
+    replyRules: [
+      {
+        keywords: ["sweat", "fever", "weight", "appetite", "night"],
+        reply:
+          "I wake up drenched in sweat most nights and I've lost around 4 kilograms over the past month without trying.",
+      },
+      {
+        keywords: ["contact", "home", "work", "tb", "family", "uncle"],
+        reply:
+          "My uncle who stays in the same house was diagnosed with TB three months ago, though he stopped taking his tablets early.",
+      },
+      {
+        keywords: ["hiv", "test", "sputum", "mask", "isolat"],
+        reply:
+          "I haven't tested for HIV in over two years, doctor. I'm happy to wear a mask and do both the sputum and HIV test today.",
+      },
+    ],
+  },
+  "osce-3": {
+    openingLine:
+      "Doctor, my head is throbbing since this morning and I keep seeing little flashing lights in front of my eyes.",
+    vitals: "BP 168/112 mmHg (repeat 166/110) · HR 92 bpm · RR 18/min · SpO₂ 98% · Urine 3+ Protein",
+    focusedExam:
+      "Alert but uncomfortable. Periorbital & pedal oedema. Brisk patellar reflexes (3+) with 2 beats of ankle clonus. Mild epigastric tenderness; symphysis-fundal height 33 cm, fetal heart 144 bpm.",
+    availableTests: ["Urine Dipstick (Protein)", "FBC (Platelets)", "U&E (Creatinine)", "LFTs (HELLP)", "LDH & Uric Acid", "Fetal CTG"],
+    autoStepByLab: { "Urine Dipstick (Protein)": 0, "FBC (Platelets)": 4 },
+    fallbackReply:
+      "The headache is right across my forehead and my upper stomach feels sore too. The baby has been kicking today.",
+    replyRules: [
+      {
+        keywords: ["vision", "blur", "flash", "headache", "epigastric", "stomach", "pain"],
+        reply:
+          "Yes, the headache started at 6 am, paracetamol didn't help, and I have a dull pain right under my ribs on the right.",
+      },
+      {
+        keywords: ["baby", "movement", "kick", "bleed", "fluid", "water", "contract"],
+        reply:
+          "I felt the baby move an hour ago. No vaginal bleeding, no fluid leaking, and no labour pains.",
+      },
+      {
+        keywords: ["magnesium", "mgso4", "drip", "tablet", "deliver", "admit"],
+        reply:
+          "Thank you for explaining why I need the magnesium drip and blood pressure tablets urgently to keep me and my baby safe.",
+      },
+    ],
+  },
+  "osce-4": {
+    openingLine:
+      "Hello doctor, my 18-month-old has had watery runny tummy since two days ago and threw up four times today. I'm worried because he's very irritable.",
+    vitals: "Weight 11 kg · HR 138 bpm · RR 34/min · Temp 37.6°C · Cap refill 2 sec",
+    focusedExam:
+      "Restless & irritable, drinks ORS eagerly when offered. Slightly sunken eyes, dry oral mucosa, abdominal skin pinch goes back slowly (~2 seconds). Abdomen soft, hyperactive bowel sounds.",
+    availableTests: ["Fingerprick Glucose", "U&E (Na/K/Cr)", "Stool MCS (if bloody)", "RtHB Weight Check", "Urine Dipstick"],
+    autoStepByLab: { "RtHB Weight Check": 1 },
+    fallbackReply:
+      "He hasn't had any blood in his stool, doctor. His last wet nappy was about 6 hours ago.",
+    replyRules: [
+      {
+        keywords: ["drink", "feed", "breast", "vomit", "stool", "blood", "nappy", "wet", "urine"],
+        reply:
+          "He still drinks eagerly when I give small sips, no blood in the stool, and his nappy has been much drier since this morning.",
+      },
+      {
+        keywords: ["ors", "rehydrat", "zinc", "plan b", "home", "danger", "return"],
+        reply:
+          "Okay, small frequent sips of ORS over 4 hours and the zinc tablets for 10 days. What signs mean I must bring him straight back?",
+      },
+      {
+        keywords: ["card", "booklet", "rthb", "vaccine", "rotavirus", "hiv"],
+        reply:
+          "Here is his Road to Health Booklet—all his 14-week and 9-month vaccines are up to date and his weight was tracking on the 0 Z-score line.",
+      },
+    ],
+  },
+  "osce-5": {
+    openingLine:
+      "Doctor... I feel really dizzy, my tummy hurts, and I can't stop breathing fast... I ran out of my insulin pens two days ago.",
+    vitals: "BP 94/58 mmHg · HR 122 bpm · RR 28/min (Kussmaul) · SpO₂ 98% RA · Temp 37.3°C · HGT: HI (>28 mmol/L)",
+    focusedExam:
+      "Drowsy (GCS 14/15), dry mucous membranes, ketotic breath, generalized mild abdominal tenderness without guarding. Poor skin turgor.",
+    availableTests: ["VBG (pH, HCO3, K+)", "Urine Ketones", "U&E + Creatinine", "Serum Glucose", "Blood Cultures & FBC", "12-Lead ECG"],
+    autoStepByLab: { "VBG (pH, HCO3, K+)": 2, "Urine Ketones": 0 },
+    fallbackReply:
+      "I skipped my Novorapid and Actraphane since Tuesday because the clinic ran out and I was nauseous.",
+    replyRules: [
+      {
+        keywords: ["insulin", "miss", "skip", "trigger", "infect", "urine", "cough", "fever"],
+        reply:
+          "I couldn't get to the clinic for refills on Tuesday, and I started vomiting yesterday evening. No burning urine or cough.",
+      },
+      {
+        keywords: ["potassium", "fluid", "saline", "drip", "k+", "blood"],
+        reply:
+          "My mouth feels so dry, please put up the drip. Are you waiting for my potassium result before the insulin drip?",
+      },
+      {
+        keywords: ["pain", "breath", "vomit", "nausea"],
+        reply:
+          "The tummy pain started along with the vomiting last night; it feels crampy all over.",
+      },
+    ],
+  },
+};
 
 function formatCountdown(totalSec: number): string {
   const safe = Math.max(0, totalSec);
@@ -83,7 +298,11 @@ function formatCountdown(totalSec: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile }) => {
+export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
+  profile,
+  attempts: syncedAttempts,
+  onSaveAttempts,
+}) => {
   const [stations] = useState<OsceChecklistStation[]>(INITIAL_STATIONS);
   const [activeStation, setActiveStation] = useState<OsceChecklistStation>(INITIAL_STATIONS[0]);
   const [messages, setMessages] = useState<Array<{ role: "patient" | "doctor"; text: string }>>([
@@ -96,13 +315,14 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
   const [orderedLabs, setOrderedLabs] = useState<string[]>([]);
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
   const [evalSubmitted, setEvalSubmitted] = useState(false);
+  const [showVitalsExam, setShowVitalsExam] = useState(false);
 
   // Station 7-minute countdown timer
   const [secondsLeft, setSecondsLeft] = useState<number>(INITIAL_STATIONS[0].durationMinutes * 60);
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
 
   // Persistent attempt history
-  const [attempts, setAttempts] = useState<OsceAttempt[]>(() => {
+  const [localAttempts, setLocalAttempts] = useState<OsceAttempt[]>(() => {
     try {
       const raw = localStorage.getItem(OSCE_ATTEMPTS_STORAGE_KEY);
       if (!raw) return [];
@@ -112,6 +332,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
       return [];
     }
   });
+  const attempts = syncedAttempts ?? localAttempts;
   const [showHistory, setShowHistory] = useState(false);
 
   useEffect(() => {
@@ -129,19 +350,18 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
   }, [timerRunning, evalSubmitted]);
 
   const startStationSession = (st: OsceChecklistStation) => {
+    const meta = STATION_CLINICAL_DATA[st.id] || STATION_CLINICAL_DATA["osce-1"];
     setActiveStation(st);
     setMessages([
       {
         role: "patient",
-        text:
-          st.id === "osce-1"
-            ? "Doctor... my chest feels really tight, like an elephant is sitting on it, and I can't catch my breath properly since about an hour ago."
-            : "Hello doctor, I've had this persistent cough for about six weeks now and I feel exhausted most evenings.",
+        text: meta.openingLine,
       },
     ]);
     setOrderedLabs([]);
     setCompletedSteps([]);
     setEvalSubmitted(false);
+    setShowVitalsExam(false);
     setSecondsLeft(st.durationMinutes * 60);
     setTimerRunning(false);
     setShowHistory(false);
@@ -174,43 +394,15 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
 
     setTimeout(() => {
       const lower = userText.toLowerCase();
-      let patientReply =
-        activeStation.id === "osce-1"
-          ? "I understand doctor. The pain is still there, maybe a 7 out of 10. It feels worse when I take a deep breath."
-          : "Yes doctor, it's mostly productive in the mornings and I've noticed my clothes feel much looser lately.";
-
-      if (activeStation.id === "osce-1") {
-        if (lower.includes("pain") || lower.includes("hurt") || lower.includes("feel") || lower.includes("onset")) {
-          patientReply =
-            "It started suddenly while I was walking up the stairs. It radiates down my left arm a bit, and I feel nauseous.";
-        } else if (
-          lower.includes("smoke") ||
-          lower.includes("history") ||
-          lower.includes("hypertension") ||
-          lower.includes("pressure") ||
-          lower.includes("risk")
-        ) {
-          patientReply =
-            "I have high blood pressure and take medication for it. I used to smoke a pack a day for 10 years but quit last year.";
-        } else if (lower.includes("breath") || lower.includes("resp")) {
-          patientReply =
-            "Yes, breathing feels slightly shallow because the chest pressure gets worse if I inhale too deeply.";
-        }
-      } else {
-        if (lower.includes("sweat") || lower.includes("fever") || lower.includes("weight")) {
-          patientReply =
-            "I wake up drenched in sweat most nights and I've lost around 4 kilograms over the past month without trying.";
-        } else if (lower.includes("contact") || lower.includes("home") || lower.includes("work") || lower.includes("tb")) {
-          patientReply =
-            "My uncle who stays in the same house was diagnosed with TB three months ago, though he stopped taking his tablets early.";
-        } else if (lower.includes("hiv") || lower.includes("test") || lower.includes("sputum")) {
-          patientReply =
-            "I haven't tested for HIV in over two years, doctor. I'm willing to do the sputum test and blood test today.";
-        }
-      }
+      const meta =
+        STATION_CLINICAL_DATA[activeStation.id] || STATION_CLINICAL_DATA["osce-1"];
+      const matched = meta.replyRules.find((r) =>
+        r.keywords.some((kw) => lower.includes(kw))
+      );
+      const patientReply = matched ? matched.reply : meta.fallbackReply;
 
       setMessages((prev) => [...prev, { role: "patient", text: patientReply }]);
-    }, 650);
+    }, 550);
   };
 
   const handleOrderTest = (testName: string) => {
@@ -220,19 +412,10 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
     }
     setOrderedLabs((prev) => [...prev, testName]);
 
-    if (
-      activeStation.id === "osce-1" &&
-      (testName.includes("ECG") || testName.includes("Troponin")) &&
-      !completedSteps.includes(4)
-    ) {
-      setCompletedSteps((prev) => [...prev, 4]);
-    }
-    if (
-      activeStation.id === "osce-2" &&
-      (testName.includes("Chest X-Ray") || testName.includes("GeneXpert")) &&
-      !completedSteps.includes(2)
-    ) {
-      setCompletedSteps((prev) => [...prev, 2]);
+    const meta = STATION_CLINICAL_DATA[activeStation.id];
+    const stepIdx = meta?.autoStepByLab?.[testName];
+    if (typeof stepIdx === "number" && !completedSteps.includes(stepIdx)) {
+      setCompletedSteps((prev) => [...prev, stepIdx]);
     }
   };
 
@@ -267,11 +450,15 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
     };
 
     const updated = [newAttempt, ...attempts].slice(0, 25);
-    setAttempts(updated);
-    try {
-      localStorage.setItem(OSCE_ATTEMPTS_STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      // ignore storage quota errors
+    if (onSaveAttempts) {
+      onSaveAttempts(updated);
+    } else {
+      setLocalAttempts(updated);
+      try {
+        localStorage.setItem(OSCE_ATTEMPTS_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage quota errors
+      }
     }
   };
 
@@ -285,10 +472,9 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
       ? Math.round(attempts.reduce((sum, a) => sum + a.scorePct, 0) / attempts.length)
       : null;
 
-  const availableTests =
-    activeStation.id === "osce-1"
-      ? ["12-Lead ECG", "Cardiac Troponin T", "Chest X-Ray", "ABG", "Full Blood Count", "U&E"]
-      : ["Sputum GeneXpert", "Sputum AFB", "Chest X-Ray", "HIV Rapid Test", "Full Blood Count", "LFTs"];
+  const activeStationClinical =
+    STATION_CLINICAL_DATA[activeStation.id] || STATION_CLINICAL_DATA["osce-1"];
+  const availableTests = activeStationClinical.availableTests;
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-y-auto lg:overflow-hidden">
@@ -503,13 +689,50 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({ profile })
           </div>
         </div>
 
-        {/* Clinical Scenario Context */}
-        <div className="p-3.5 bg-[var(--bg-elevated)] border-b border-[var(--border-dim)] text-xs flex items-start gap-3">
-          <AlertCircle className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
-          <div>
-            <span className="font-bold">Case Prompt: </span>
-            <span className="text-[var(--text-primary)]">{activeStation.scenario}</span>
+        {/* Clinical Scenario Context + Toggleable Bedside Vitals & Exam */}
+        <div className="p-3.5 bg-[var(--bg-elevated)] border-b border-[var(--border-dim)] text-xs space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold">Case Prompt: </span>
+                <span className="text-[var(--text-primary)]">{activeStation.scenario}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowVitalsExam((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                showVitalsExam
+                  ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                  : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              {showVitalsExam ? "Hide Vitals & Exam" : "Examine Vitals & Findings"}
+            </button>
           </div>
+
+          {showVitalsExam && (
+            <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <span className="text-[11px] font-semibold text-[var(--color-accent)]">
+                  Bedside Observations
+                </span>
+                <p className="font-mono tabular-nums text-[var(--text-primary)] mt-0.5 leading-relaxed">
+                  {activeStationClinical.vitals}
+                </p>
+              </div>
+              <div>
+                <span className="text-[11px] font-semibold text-[var(--color-accent)]">
+                  Focused Physical Exam
+                </span>
+                <p className="text-[var(--text-primary)] mt-0.5 leading-relaxed">
+                  {activeStationClinical.focusedExam}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Examiner Feedback Card (Shown after scoring) */}

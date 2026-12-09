@@ -54,7 +54,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
     "badr_afrikaans",
   ],
   activeWorkspacePreset: "custom",
-  notebookLayout: "three_pane",
+  notebookLayout: "sources_chat",
   quickPrompts: [
     {
       id: "qp-amboss",

@@ -321,14 +321,14 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Builder Card */}
-      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-5 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E0E2E5] dark:border-[#333537] pb-3">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
           <div className="flex items-center gap-2">
-            <Flame className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+            <Flame className="w-4 h-4 text-[var(--color-accent)]" />
             <h2 className="text-sm font-bold">Smart Study · Adaptive Mastery Loop</h2>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-[#5F6368] dark:text-[#9AA0A6]">Items:</span>
+            <span className="text-[var(--text-muted)]">Items:</span>
             {[6, 8, 10].map((cnt) => (
               <button
                 key={cnt}
@@ -336,8 +336,8 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                 onClick={() => setItemCount(cnt)}
                 className={`px-2 py-0.5 rounded-lg border text-xs font-medium tabular-nums cursor-pointer ${
                   itemCount === cnt
-                    ? "bg-[#0B57D0] text-white border-[#0B57D0]"
-                    : "border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C]"
+                    ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                    : "border-[var(--border-dim)] hover:bg-[var(--bg-elevated)]"
                 }`}
               >
                 {cnt}
@@ -352,7 +352,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Topic (e.g. Cranial Nerve Palsies, Antibiotics, ECG Rhythms)..."
-            className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
           />
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -360,14 +360,14 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Paste Term: Explanation lines or clinical points..."
-              className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+              className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
             />
             <button
               type="button"
               onClick={handleBuildOfflineSmartSet}
               disabled={!topic.trim() && !notes.trim() && decks.length === 0}
               title="Parse notes or saved flashcards into a cloze/MCQ mastery loop 100% offline"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:brightness-95 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
             >
               <WifiOff className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               Build Offline
@@ -376,7 +376,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
               type="button"
               onClick={handleGenerateSmartSet}
               disabled={isGenerating || (!topic.trim() && !notes.trim())}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
             >
               {isGenerating ? (
                 <>
@@ -393,13 +393,13 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
           </div>
         </div>
 
-        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+        <p className="text-[11px] text-[var(--text-muted)]">
           Offline-ready: use <strong>Build Offline</strong> to turn pasted notes or your Active Recall decks into an instant cloze, typing, and MCQ loop with zero internet.
         </p>
 
         {activeWeakSpots.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E2E5] dark:border-[#333537]">
-            <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-dim)]">
+            <span className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
               <Target className="w-3.5 h-3.5 text-rose-500 shrink-0" />
               Drill Weak Spots: {activeWeakSpots.map((w) => w.topic).join(" · ")}
             </span>
@@ -409,7 +409,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                 setTopic(`Weak Spot Mastery: ${activeWeakSpots[0].topic}`);
                 setNotes(activeWeakSpots.map((w) => `${w.topic}: ${w.detail}`).join("\n"));
               }}
-              className="px-2.5 py-1 rounded-lg border border-[#DDE3EA] dark:border-[#333537] text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] text-xs font-semibold text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Load Weak Spots
             </button>
@@ -425,13 +425,13 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
       </div>
 
       {/* Saved Sets Library */}
-      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-4 shadow-sm space-y-3">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-[#0B57D0] dark:text-[#A8C7FA]" />
+            <History className="w-4 h-4 text-[var(--color-accent)]" />
             <h3 className="text-sm font-bold">Saved Smart Study Sets ({allSets.length})</h3>
           </div>
-          <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+          <span className="text-xs text-[var(--text-muted)]">
             Missed cards automatically recycle until mastered
           </span>
         </div>
@@ -445,8 +445,8 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                 key={s.id}
                 className={`p-3 rounded-xl border flex items-start justify-between gap-2 transition-colors ${
                   isCurrent
-                    ? "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE]/50 dark:bg-[#004A77]/20"
-                    : "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B]"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
+                    : "border-[var(--border-dim)] bg-[var(--bg-elevated)]"
                 }`}
               >
                 <button
@@ -455,7 +455,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                   className="text-left flex-1 min-w-0 space-y-1 cursor-pointer"
                 >
                   <div className="text-xs font-bold truncate">{s.title}</div>
-                  <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums truncate">
+                  <div className="text-[11px] text-[var(--text-muted)] tabular-nums truncate">
                     {s.items.length} items · {s.topic}
                     {typeof s.lastMasteryPct === "number" ? ` · Last ${s.lastMasteryPct}%` : ""}
                   </div>
@@ -471,7 +471,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                       }
                     }}
                     title="Delete Smart Study set"
-                    className="p-1 rounded-lg text-[#5F6368] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 cursor-pointer"
+                    className="p-1 rounded-lg text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -483,17 +483,17 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
       </div>
 
       {/* Interactive Adaptive Player */}
-      <div className="rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] p-6 shadow-sm space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E0E2E5] dark:border-[#333537] pb-4">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
           <div>
-            <div className="text-xs text-[#0B57D0] dark:text-[#A8C7FA] font-semibold">
+            <div className="text-xs text-[var(--color-accent)] font-semibold">
               {activeSet.topic} · <span className="tabular-nums">{masteredIds.length}/{activeSet.items.length} mastered</span>
             </div>
             <h3 className="text-base font-bold mt-0.5">{activeSet.title}</h3>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F0F4F9] dark:bg-[#282A2C] text-xs">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-elevated)] text-xs">
               {(
                 [
                   { id: "choice", label: "Quick Choice" },
@@ -510,8 +510,8 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                     practiceMode === m.id
-                      ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-2xs"
-                      : "text-[#5F6368] dark:text-[#9AA0A6]"
+                      ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                      : "text-[var(--text-muted)]"
                   }`}
                 >
                   {m.label}
@@ -522,7 +522,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             <button
               type="button"
               onClick={() => resetSessionForSet(activeSet)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Restart
@@ -532,15 +532,15 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
 
         {/* Mastery Meter */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
+          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] tabular-nums">
             <span>Session Mastery Progress</span>
-            <span className="font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+            <span className="font-semibold text-[var(--color-accent)]">
               {masteryPct}% · {queueIds.length} left in loop
             </span>
           </div>
-          <div className="h-2 rounded-full bg-[#E8EEF6] dark:bg-[#282A2C] overflow-hidden">
+          <div className="h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
             <div
-              className="h-full bg-[#0B57D0] dark:bg-[#A8C7FA] transition-all duration-300"
+              className="h-full bg-[var(--color-accent)] transition-all duration-300"
               style={{ width: `${masteryPct}%` }}
             />
           </div>
@@ -568,20 +568,20 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
           </div>
         ) : activeItem ? (
           <div className="space-y-5">
-            <div className="p-5 rounded-2xl border border-[#E2E7F0] dark:border-[#2C303C] bg-[#F8FAFD] dark:bg-[#14161B] space-y-3">
-              <div className="flex items-center justify-between gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+            <div className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                 <span>{activeItem.topicTag}</span>
                 <button
                   type="button"
                   onClick={() => setShowHint((h) => !h)}
-                  className="inline-flex items-center gap-1 text-[#0B57D0] dark:text-[#A8C7FA] font-medium hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[var(--color-accent)] font-medium hover:underline cursor-pointer"
                 >
                   <Lightbulb className="w-3.5 h-3.5" />
                   {showHint ? "Hide Hint" : "Show Hint"}
                 </button>
               </div>
 
-              <div className="text-base font-medium leading-relaxed text-[#1F1F1F] dark:text-[#E3E3E3]">
+              <div className="text-base font-medium leading-relaxed text-[var(--text-primary)]">
                 {activeItem.promptWithBlank.split("____").map((part, idx, arr) => (
                   <React.Fragment key={idx}>
                     {part}
@@ -592,7 +592,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                             ? revealedFeedback.correct
                               ? "border-emerald-500 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200"
                               : "border-rose-500 bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200"
-                            : "border-[#0B57D0] dark:border-[#A8C7FA] bg-[#E8F0FE] dark:bg-[#004A77]/40 text-[#041E49] dark:text-[#C2E7FF]"
+                            : "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                         }`}
                       >
                         {revealedFeedback ? activeItem.answer : "________"}
@@ -615,7 +615,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                   const isCorrect = normalizeAnswer(opt) === normalizeAnswer(activeItem.answer);
                   const isChosen = revealedFeedback?.chosen === opt;
                   let cls =
-                    "border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] hover:border-[#0B57D0]";
+                    "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]";
                   if (revealedFeedback) {
                     if (isCorrect) {
                       cls =
@@ -648,19 +648,19 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                   onChange={(e) => setTypedInput(e.target.value)}
                   placeholder="Type the exact medical term, drug, or cutoff..."
                   autoFocus
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314] text-xs outline-none focus:border-[#0B57D0]"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                 />
                 <button
                   type="submit"
                   disabled={!typedInput.trim()}
-                  className="px-4 py-2.5 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Check Answer
                 </button>
                 <button
                   type="button"
                   onClick={() => evaluateResult(false, "Revealed")}
-                  className="px-3 py-2.5 rounded-xl border border-[#DDE3EA] dark:border-[#333537] text-xs font-medium hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-3 py-2.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Reveal
                 </button>
@@ -689,7 +689,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             )}
 
             {revealedFeedback && (
-              <div className="p-4 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#14161B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-bold">
                     {revealedFeedback.correct ? (
@@ -708,7 +708,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                       </>
                     )}
                   </div>
-                  <p className="text-xs text-[#444746] dark:text-[#C4C7C5] leading-relaxed">
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                     {activeItem.explanation}
                   </p>
                 </div>
@@ -716,7 +716,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                 <button
                   type="button"
                   onClick={handleNextCard}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B57D0] hover:bg-[#0842a0] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5" />
                   Continue Loop

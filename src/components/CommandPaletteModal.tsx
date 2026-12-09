@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BookOpen,
   Box,
   Compass,
   Moon,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { STRUCTURE_CATALOG } from "../data/anatomyCatalog";
+import { SA_CLINICAL_LEXICON } from "../data/saLexiconData";
 import type { BodySystemId, ExamTrack, WorkspaceView } from "../types";
 import { TRACK_LABELS } from "../data/seedData";
 
@@ -41,11 +43,17 @@ interface CommandPaletteModalProps {
   onOpenBriefing?: () => void;
   onOpenProfile: () => void;
   onChangeTrack: (track: ExamTrack) => void;
+  onOpenWardLexicon?: (term: string) => void;
 }
 
 interface PaletteCommand {
   id: string;
-  group: "Workspaces" | "3D Anatomy Structures" | "Quick Actions" | "Exam Tracks";
+  group:
+    | "Workspaces"
+    | "3D Anatomy Structures"
+    | "SA Ward Lexicon"
+    | "Quick Actions"
+    | "Exam Tracks";
   title: string;
   subtitle: string;
   keywords: string;
@@ -70,6 +78,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenBriefing,
   onOpenProfile,
   onChangeTrack,
+  onOpenWardLexicon,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -279,6 +288,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     });
 
+    if (onOpenWardLexicon) {
+      SA_CLINICAL_LEXICON.forEach((entry) => {
+        list.push({
+          id: `lex-${entry.term}`,
+          group: "SA Ward Lexicon",
+          title: `${entry.term} · ${entry.expansion}`,
+          subtitle: entry.wardTip,
+          keywords: `${entry.term} ${entry.expansion} ${entry.context} ${entry.wardTip} lexicon sa abbreviation`,
+          icon: BookOpen,
+          run: () => {
+            onOpenWardLexicon(entry.term);
+            onClose();
+          },
+        });
+      });
+    }
+
     return list;
   }, [
     navItems,
@@ -292,15 +318,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onToggleDarkMode,
     onOpenThemes,
     onOpenToolkit,
+    onOpenBriefing,
     onOpenProfile,
     onChangeTrack,
+    onOpenWardLexicon,
     onClose,
   ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
-      return commands.filter((c) => c.group !== "3D Anatomy Structures").slice(0, 14);
+      return commands
+        .filter(
+          (c) =>
+            c.group !== "3D Anatomy Structures" && c.group !== "SA Ward Lexicon"
+        )
+        .slice(0, 14);
     }
     return commands
       .filter(
@@ -309,7 +342,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           c.subtitle.toLowerCase().includes(q) ||
           c.keywords.toLowerCase().includes(q)
       )
-      .slice(0, 16);
+      .slice(0, 18);
   }, [commands, query]);
 
   useEffect(() => {
@@ -353,7 +386,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to workspace, anatomy structure, clinical tool, or setting..."
+            placeholder="Jump to workspace, anatomy, SA abbreviation (TTO, WBOT), or setting..."
             className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none"
           />
           <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded border border-[var(--border-dim)] text-[10px] font-mono text-[var(--text-muted)]">

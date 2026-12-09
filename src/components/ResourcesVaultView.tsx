@@ -679,19 +679,19 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   }, [items, subTab, categoryFilter, searchQuery]);
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#F8F9FA] dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3] overflow-hidden relative">
+    <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden relative">
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#0B57D0] dark:bg-[#A8C7FA] text-white dark:text-[#041E49] text-xs font-semibold shadow-lg flex items-center gap-2">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Header */}
-      <div className="px-6 py-4 bg-white dark:bg-[#1E1F20] border-b border-[#E0E2E5] dark:border-[#333537] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
+      <div className="px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
         <div>
-          <div className="flex items-center gap-2 text-xs text-[#5F6368] dark:text-[#9AA0A6] mb-0.5">
-            <FolderArchive className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
+            <FolderArchive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
             <span>Resources &amp; Exam Prep Vault</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{items.length} uploaded files</span>
@@ -701,13 +701,13 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           </h1>
         </div>
 
-        <div className="flex items-center p-1 rounded-2xl bg-[#F0F4F9] dark:bg-[#282A2C] border border-[#DDE3EA] dark:border-[#333537] overflow-x-auto max-w-full shrink-0">
+        <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto max-w-full shrink-0">
           <button
             onClick={() => setSubTab("resources")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "resources"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)]"
             }`}
           >
             <BookMarked className="w-3.5 h-3.5" />
@@ -716,10 +716,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
           <button
             onClick={() => setSubTab("past_papers")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "past_papers"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)]"
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -728,10 +728,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
           <button
             onClick={() => setSubTab("exam_studio")}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "exam_studio"
-                ? "bg-white dark:bg-[#1E1F20] text-[#0B57D0] dark:text-[#A8C7FA] shadow-xs"
-                : "text-[#5F6368] dark:text-[#9AA0A6]"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                : "text-[var(--text-muted)]"
             }`}
           >
             <GraduationCap className="w-3.5 h-3.5" />
@@ -745,34 +745,34 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         {(subTab === "resources" || subTab === "past_papers") && (
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Storage & IP Security Dashboard */}
-            <div className="bg-gradient-to-r from-[#F0F6FF] to-[#F0FDF4] dark:from-[#172554]/30 dark:to-[#052E16]/30 rounded-2xl border border-[#BFDBFE] dark:border-[#1E3A8A] p-4 sm:p-5 shadow-xs">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-5 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-blue-600 dark:bg-blue-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0 shadow-xs">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold text-sm text-[#1E293B] dark:text-[#F1F5F9]">
+                      <h3 className="font-bold text-sm text-[var(--text-primary)]">
                         Private On-Device Sandbox &amp; IP Protection
                       </h3>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
                         <Lock className="w-2.5 h-2.5" /> 100% Private Offline
                       </span>
                     </div>
-                    <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-0.5">
-                      Your lecture slides, Ashraaf notes, and past papers are stored securely inside your browser&apos;s local IndexedDB sandbox. They do <span className="font-semibold text-blue-600 dark:text-blue-400">NOT consume your Google Drive or OneDrive cloud limits</span>, and never leak outside your private session.
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Your lecture slides, Ashraaf notes, and past papers are stored securely inside your browser&apos;s local IndexedDB sandbox. They do <span className="font-semibold text-[var(--color-accent)]">NOT consume your Google Drive or OneDrive cloud limits</span>, and never leak outside your private session.
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   {storageInfo && (
-                    <div className="px-3 py-1.5 rounded-xl bg-white/90 dark:bg-[#1E293B]/90 border border-[#CBD5E1] dark:border-[#334155] text-right">
-                      <div className="text-[10px] font-semibold text-[#64748B] dark:text-[#94A3B8] uppercase tracking-wider">
+                    <div className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-right">
+                      <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
                         Device Storage
                       </div>
-                      <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      <div className="text-xs font-bold text-[var(--text-primary)]">
                         {formatBytes(storageInfo.usageBytes)} used · {storageInfo.quotaBytes > 0 ? `${formatBytes(storageInfo.quotaBytes - storageInfo.usageBytes)} free` : "Ample Space"}
                       </div>
                     </div>
@@ -780,7 +780,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowStorageGuide((v) => !v)}
-                    className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
+                    className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <HardDrive className="w-3.5 h-3.5" />
                     <span>{showStorageGuide ? "Hide Guide" : "Storage & IP Guide"}</span>
@@ -791,31 +791,31 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
               {/* Collapsible Storage & Cloud Advice Guide */}
               {showStorageGuide && (
-                <div className="mt-4 pt-4 border-t border-[#BFDBFE] dark:border-[#1E3A8A] space-y-3 text-xs text-[#334155] dark:text-[#CBD5E1] animate-in fade-in duration-200">
+                <div className="mt-4 pt-4 border-t border-[var(--border-dim)] space-y-3 text-xs text-[var(--text-primary)] animate-in fade-in duration-200">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
-                      <div className="font-bold text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
+                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                      <div className="font-bold text-[var(--color-accent)] flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5" /> 1. Intellectual Property Safety
                       </div>
-                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
                         Lecture materials and copyrighted exams stay strictly in your device&apos;s encrypted browser sandbox. They are never indexed publicly or shared.
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
+                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
                       <div className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                         <Zap className="w-3.5 h-3.5" /> 2. Knowledge Capsule Mode
                       </div>
-                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
                         Click <strong>Compact (Capsule)</strong> on any large lecture slide deck or PDF to prune heavy binary images while keeping 100% of searchable text, page notes, and AI quiz features. Saves 95–99% disk space!
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#1A2234]/80 border border-[#E2E8F0] dark:border-[#2D3A54] space-y-1">
+                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
                       <div className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                         <Cloud className="w-3.5 h-3.5" /> 3. Avoid Cloud Drive Limits
                       </div>
-                      <p className="text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
                         Because Meridian Med runs locally on your laptop and phone, you don&apos;t need to fill up personal Google Drive or OneDrive 15GB tiers. You have the full size of your laptop/phone storage for free.
                       </p>
                     </div>
@@ -824,7 +824,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               )}
             </div>
 
-            <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
               <h2 className="text-base font-bold">
                 {subTab === "past_papers"
                   ? "Upload Past Year Exam Papers & Summaries"
@@ -842,46 +842,46 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               {filteredItems.map((item) => (
                 <div
                   key={item.id}
-                  className="p-5 rounded-2xl border border-[#DDE3EA] dark:border-[#333537] bg-white dark:bg-[#1E1F20] flex flex-col justify-between gap-3"
+                  className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-[11px] font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
+                        <div className="text-[11px] font-semibold text-[var(--color-accent)]">
                           {CATEGORY_LABELS[item.category]}
                         </div>
                         <h3 className="font-bold text-sm mt-0.5">{item.title}</h3>
-                        <p className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6]">
+                        <p className="text-[11px] text-[var(--text-muted)]">
                           {item.fileName} · {formatBytes(item.sizeBytes)}
                           {item.numPages ? ` · ${item.numPages} pages` : ""}
                         </p>
                       </div>
                       <button
                         onClick={() => handleDeleteItem(item.id)}
-                        className="p-1.5 text-[#5F6368] hover:text-red-600 shrink-0"
+                        className="p-1.5 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
                     {item.aiSummary ? (
-                      <p className="text-xs text-[#1F1F1F] dark:text-[#E3E3E3] line-clamp-4 leading-relaxed">
+                      <p className="text-xs text-[var(--text-primary)] line-clamp-4 leading-relaxed">
                         {item.aiSummary}
                       </p>
                     ) : (
-                      <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] line-clamp-3 leading-relaxed">
+                      <p className="text-xs text-[var(--text-muted)] line-clamp-3 leading-relaxed">
                         {item.previewText}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#F0F4F9] dark:border-[#282A2C] text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[var(--border-dim)] text-xs">
                     <button
                       type="button"
                       onClick={() => void handleOpenInspector(item)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#F0F4F9] dark:bg-[#282A2C] hover:bg-[#E4EBF5] font-semibold inline-flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:brightness-95 font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Search className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <Search className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       Search &amp; Read
                     </button>
 
@@ -889,9 +889,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       type="button"
                       disabled={summarizingId === item.id}
                       onClick={() => void handleGenerateAiSummary(item)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] font-medium inline-flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] font-medium inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       {item.aiSummary ? "Re-Summarize" : "Summarize"}
                     </button>
 
@@ -899,9 +899,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       type="button"
                       disabled={studyPackLoadingId === item.id}
                       onClick={() => void handleGenerateStudyPack(item)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#0B57D0]/30 bg-[#F8FAFD] dark:bg-[#18191B] hover:bg-[#E8F0FE] font-semibold inline-flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--color-accent)]/30 bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <PackageCheck className="w-3.5 h-3.5 text-[#0B57D0] dark:text-[#A8C7FA]" />
+                      <PackageCheck className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       Study Pack
                     </button>
 
@@ -909,7 +909,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       type="button"
                       disabled={compactingId === item.id}
                       onClick={() => void handleCompactFile(item)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] hover:bg-[#F0F4F9] dark:hover:bg-[#282A2C] font-medium inline-flex items-center gap-1 text-[11px]"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] font-medium inline-flex items-center gap-1 text-[11px] cursor-pointer"
                       title="Prune the heavy binary PDF/PPTX from offline disk while retaining 100% of searchable text, page indices, and AI capabilities"
                     >
                       <Zap className="w-3 h-3 text-amber-500" />
@@ -919,7 +919,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleDownloadOriginal(item)}
-                      className="p-1.5 rounded-lg border border-[#DDE3EA] dark:border-[#333537] ml-auto"
+                      className="p-1.5 rounded-lg border border-[var(--border-dim)] ml-auto cursor-pointer"
                       title="Download original file"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -935,25 +935,25 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           <div className="max-w-6xl mx-auto space-y-6">
             <form
               onSubmit={handleGenerateTailoredExam}
-              className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-5 space-y-4"
+              className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4"
             >
               <h2 className="text-base font-bold">Tailor-Made Mock Exam Generator</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
-                  <label className="block text-[#5F6368] mb-1 font-semibold">Exam Title</label>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Exam Title</label>
                   <input
                     type="text"
                     value={examTitle}
                     onChange={(e) => setExamTitle(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[#5F6368] mb-1 font-semibold">Questions Count</label>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Questions Count</label>
                   <select
                     value={examCount}
                     onChange={(e) => setExamCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DDE3EA] dark:border-[#333537] bg-[#F8FAFD] dark:bg-[#131314]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
                   >
                     <option value={5}>5 Questions</option>
                     <option value={8}>8 Questions</option>
@@ -964,19 +964,19 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               <button
                 type="submit"
                 disabled={generatingExam}
-                className="px-4 py-2.5 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
+                className="px-4 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
               >
                 {generatingExam ? "Generating Exam..." : "Generate Exam"}
               </button>
             </form>
 
             {activeExam && (
-              <div className="bg-white dark:bg-[#1E1F20] rounded-2xl border border-[#DDE3EA] dark:border-[#333537] p-6 space-y-6">
-                <div className="flex items-center justify-between border-b pb-4">
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 space-y-6">
+                <div className="flex items-center justify-between border-b border-[var(--border-dim)] pb-4">
                   <h3 className="text-base font-bold">{activeExam.title}</h3>
                   <button
                     onClick={handleGradeActiveExam}
-                    className="px-4 py-2 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold"
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
                   >
                     {examSubmitted ? "Graded ✓" : "Grade Exam"}
                   </button>
@@ -984,8 +984,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
                 <div className="space-y-4">
                   {activeExam.questions.map((q, idx) => (
-                    <div key={q.id} className="p-4 rounded-xl border border-[#E0E2E5] space-y-2 text-xs">
-                      <div className="font-bold text-[#0B57D0]">Question {idx + 1}</div>
+                    <div key={q.id} className="p-4 rounded-xl border border-[var(--border-dim)] space-y-2 text-xs">
+                      <div className="font-bold text-[var(--color-accent)]">Question {idx + 1}</div>
                       <p className="font-medium">{q.stem}</p>
                       {q.type === "mcq" && (
                         <div className="space-y-1">
@@ -994,8 +994,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                               key={oi}
                               type="button"
                               onClick={() => setMcqSelections((prev) => ({ ...prev, [q.id]: oi }))}
-                              className={`w-full text-left p-2 rounded-lg border ${
-                                mcqSelections[q.id] === oi ? "border-[#0B57D0] bg-[#E8F0FE]" : ""
+                              className={`w-full text-left p-2 rounded-lg border border-[var(--border-dim)] ${
+                                mcqSelections[q.id] === oi ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : ""
                               }`}
                             >
                               {String.fromCharCode(65 + oi)}. {opt}
@@ -1004,7 +1004,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                         </div>
                       )}
                       {revealedMemoIds[q.id] && (
-                        <div className="p-3 bg-[#F8FAFD] rounded-lg mt-2 space-y-1">
+                        <div className="p-3 bg-[var(--bg-elevated)] rounded-lg mt-2 space-y-1">
                           <div><strong>Answer:</strong> {q.modelAnswer}</div>
                           <div><strong>Explanation:</strong> {q.explanation}</div>
                         </div>
@@ -1021,24 +1021,24 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       {/* Reader / Search Modal for Ashraaf's Notes & Textbooks */}
       {inspectItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl bg-white dark:bg-[#1E1F20] shadow-2xl border border-[#DDE3EA] dark:border-[#333537] overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E0E2E5] dark:border-[#333537] flex items-center justify-between gap-3">
+          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl bg-[var(--bg-surface)] shadow-2xl border border-[var(--border-dim)] overflow-hidden">
+            <div className="px-6 py-4 border-b border-[var(--border-dim)] flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-bold text-base truncate">{inspectItem.title}</h3>
-                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                <p className="text-xs text-[var(--text-muted)]">
                   {inspectItem.fileName} · {inspectItem.numPages ? `${inspectItem.numPages} pages indexed` : ""}
                 </p>
               </div>
-              <button onClick={() => setInspectItem(null)} className="p-1.5 rounded-lg hover:bg-[#F0F4F9]">
+              <button onClick={() => setInspectItem(null)} className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 border-b border-[#E0E2E5] dark:border-[#333537] space-y-3">
+            <div className="p-4 border-b border-[var(--border-dim)] space-y-3">
               {/* Ashraaf Semester 5 Chapter Shortcuts */}
-              <div className="space-y-1.5 pb-2 border-b border-[#E0E2E5] dark:border-[#333537]">
-                <div className="text-xs font-semibold text-[#0B57D0] dark:text-[#A8C7FA]">
-                  Semester 5 Chapter Shortcuts (Ashraaf's Notes)
+              <div className="space-y-1.5 pb-2 border-b border-[var(--border-dim)]">
+                <div className="text-xs font-semibold text-[var(--color-accent)]">
+                  Semester 5 Chapter Shortcuts (Ashraaf&apos;s Notes)
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -1053,7 +1053,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       key={chip.label}
                       type="button"
                       onClick={() => setInspectQuery(chip.query)}
-                      className="px-2.5 py-1 rounded-lg bg-[#E8F0FE] dark:bg-[#282A2C] text-[#0B57D0] dark:text-[#A8C7FA] hover:bg-[#D3E3FD] text-[11px] font-semibold transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95 text-[11px] font-semibold transition-colors cursor-pointer"
                     >
                       {chip.label}
                     </button>
@@ -1064,13 +1064,13 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               {/* Search Bar & Action Buttons */}
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[#5F6368] absolute left-3 top-2.5" />
+                  <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
                   <input
                     type="text"
                     value={inspectQuery}
                     onChange={(e) => setInspectQuery(e.target.value)}
                     placeholder="Search keywords inside this document..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DDE3EA] text-xs outline-none focus:border-[#0B57D0]"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
                 <button
@@ -1079,7 +1079,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     const combined = inspectSearchMatches.slice(0, 6).map((m) => `[Page ${m.page}]\n${m.text}`).join("\n\n");
                     handleSendExcerptToNotebook(`${inspectItem.title} Excerpt`, combined);
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-[#0B57D0] text-white text-xs font-semibold whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   Send to Notebook
                 </button>
@@ -1105,9 +1105,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       setMakingModalFlashcards(false);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-[#DDE3EA] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
-                  <Layers className="w-3.5 h-3.5 text-[#0B57D0]" />
+                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                   Make Flashcards
                 </button>
               </div>
@@ -1115,18 +1115,18 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
               {inspectLoading ? (
-                <div className="py-12 text-center text-xs text-[#5F6368] flex items-center justify-center gap-2">
+                <div className="py-12 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   Loading document text...
                 </div>
               ) : inspectSearchMatches.length === 0 ? (
-                <p className="text-xs text-[#5F6368] text-center py-8">
+                <p className="text-xs text-[var(--text-muted)] text-center py-8">
                   No pages matched &ldquo;{inspectQuery}&rdquo;.
                 </p>
               ) : (
                 inspectSearchMatches.map((m, idx) => (
-                  <div key={idx} className="p-4 rounded-xl border border-[#E0E2E5] bg-[#F8FAFD] space-y-2 text-xs">
-                    <span className="font-mono font-bold text-[#0B57D0]">Page / Section {m.page}</span>
+                  <div key={idx} className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2 text-xs">
+                    <span className="font-mono font-bold text-[var(--color-accent)]">Page / Section {m.page}</span>
                     <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
                   </div>
                 ))
