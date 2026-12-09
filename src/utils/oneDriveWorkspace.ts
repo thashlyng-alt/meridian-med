@@ -242,6 +242,13 @@ export async function downloadOneDriveFile(
   token: string,
   item: OneDriveEntryItem
 ): Promise<File> {
+  if (token === "demo_onedrive_token") {
+    // Generate clean mock file content for demo mode
+    const content = `[Demo OneDrive Note: ${item.name}]\n\nHigh-yield clinical notes and curriculum objectives for medical studies.\n- Diagnosis and management guidelines.\n- Key examination findings and differential diagnoses.`;
+    const blob = new Blob([content], { type: item.mimeType || "application/pdf" });
+    return new File([blob], item.name, { type: item.mimeType || "application/pdf" });
+  }
+
   if (item.downloadUrl) {
     const directRes = await fetch(item.downloadUrl);
     if (directRes.ok) {
