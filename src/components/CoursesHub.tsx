@@ -930,16 +930,44 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2 min-w-0">
+                          <div className="flex items-start gap-2 min-w-0 flex-1">
                             {isSelected ? (
                               <CheckCircle2 className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
                             ) : (
                               <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                             )}
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold truncate">
-                                {u.title}
-                              </p>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className="text-xs font-semibold truncate flex-1">
+                                  {u.title}
+                                </p>
+                                <button
+                                  type="button"
+                                  title="Rename title"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const nextTitle = prompt("Enter new title for this resource / learning objective:", u.title);
+                                    if (nextTitle && nextTitle.trim()) {
+                                      // Update upload title
+                                      const updated = uploads.map((item) =>
+                                        item.id === u.id ? { ...item, title: nextTitle.trim() } : item
+                                      );
+                                      // trigger update via parent handler or replace
+                                      onDeleteUpload(u.id);
+                                      onAddUpload({
+                                        courseId: u.courseId,
+                                        kind: u.kind,
+                                        termPeriod: u.termPeriod,
+                                        title: nextTitle.trim(),
+                                        content: u.content,
+                                      });
+                                    }
+                                  }}
+                                  className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                >
+                                  Rename
+                                </button>
+                              </div>
                               <p className="text-[11px] text-[var(--text-muted)]">
                                 {kindLabel(u.kind)} · {termLabel(u.termPeriod)} ·{" "}
                                 <span className="font-mono">{u.content.length}c</span>
