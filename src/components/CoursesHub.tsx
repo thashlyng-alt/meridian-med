@@ -76,6 +76,8 @@ interface CoursesHubProps {
       highYieldTag: string;
     }>
   ) => void;
+  onImportCourseUploads?: (uploads: CourseUpload[]) => void;
+  onOpenUploadInNotebook?: (upload: CourseUpload) => void;
 }
 
 interface CourseQuizResult {
@@ -142,6 +144,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   onOpenCaseInNotebook,
   onOpenInAtlas,
   onSaveCardsToRecall,
+  onImportCourseUploads,
+  onOpenUploadInNotebook,
 }) => {
   const [activeCourse, setActiveCourse] = useState<CourseId>("ihs");
   const [termFilter, setTermFilter] = useState<TermPeriod>("all");
@@ -775,6 +779,23 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {onImportCourseUploads && courseUploads.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const toSend = activeCourseUploads.length > 0 ? activeCourseUploads : courseUploads;
+                        onImportCourseUploads(toSend);
+                        if (onOpenUploadInNotebook) {
+                          onOpenUploadInNotebook(toSend[0]);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 whitespace-nowrap cursor-pointer shadow-2xs"
+                      title="Send these notes directly into the Notebook as active sources for the AI"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Send to Notebook
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowCloudPicker(true)}
@@ -999,11 +1020,21 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 text: `${u.title}\n${u.content}`,
                               })
                             }
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                           >
                             <Box className="w-3 h-3" />
                             3D Atlas
                           </button>
+                          {onOpenUploadInNotebook && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenUploadInNotebook(u)}
+                              className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                            >
+                              <BookOpen className="w-3 h-3" />
+                              Study in Notebook
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

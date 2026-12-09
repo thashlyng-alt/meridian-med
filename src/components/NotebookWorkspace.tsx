@@ -32,6 +32,7 @@ import {
   FileText,
   Film,
   Flame,
+  GraduationCap,
   Headphones,
   HelpCircle,
   Layers,
@@ -64,6 +65,7 @@ import type {
   AttachmentPayload,
   BodySystemId,
   ChatMessage,
+  CourseUpload,
   ExamTrack,
   MeridianUiAction,
   NotebookLayoutMode,
@@ -135,6 +137,8 @@ interface NotebookWorkspaceProps {
   onTriggerAiAction?: (action: MeridianUiAction) => void;
   studioLibrary?: SavedStudioEntry[];
   onSaveStudioLibrary?: (next: SavedStudioEntry[]) => void;
+  courseUploads?: CourseUpload[];
+  onImportCourseUploads?: (uploads: CourseUpload[]) => void;
 }
 
 export interface SavedStudioEntry {
@@ -533,6 +537,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onTriggerAiAction,
   studioLibrary: syncedStudioLibrary,
   onSaveStudioLibrary,
+  courseUploads = [],
+  onImportCourseUploads,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -561,6 +567,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
+  const [showCourseSourcesModal, setShowCourseSourcesModal] = useState(false);
+  const [selectedCourseUploadIds, setSelectedCourseUploadIds] = useState<Record<string, boolean>>({});
   const [srcTitle, setSrcTitle] = useState("");
   const [srcKind, setSrcKind] =
     useState<NotebookSource["kind"]>("lecture_notes");
@@ -2385,7 +2393,65 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   Cloud Drive
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const initial: Record<string, boolean> = {};
+                  courseUploads.forEach((u) => { initial[u.id] = true; });
+                  setSelectedCourseUploadIds(initial);
+                  setShowCourseSourcesModal(true);
+                }}
+                className="w-full py-2 px-2.5 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] hover:brightness-95 text-[11px] font-semibold text-[var(--color-accent)] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+              >
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span>Source from Main Courses</span>
+                {courseUploads.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--color-accent)] text-white text-[10px] font-mono tabular-nums">
+                    {courseUploads.length}
+                  </span>
+                )}
+              </button>
             </div>
+
+            {/* Quick Course Hub Import Card */}
+            {courseUploads.length > 0 && (
+              <div className="p-3 rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-accent)]">
+                  <span className="flex items-center gap-1.5">
+                    <GraduationCap className="w-3.5 h-3.5" />
+                    Course Hub Notes ({courseUploads.length})
+                  </span>
+                  {onImportCourseUploads && (
+                    <button
+                      type="button"
+                      onClick={() => onImportCourseUploads(courseUploads)}
+                      className="text-[10px] font-bold text-[var(--color-accent)] underline hover:opacity-80 cursor-pointer"
+                    >
+                      Load All
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] leading-tight">
+                  {courseUploads.length === 1
+                    ? `"${courseUploads[0].title}" is available in Main Courses.`
+                    : `${courseUploads.length} notes (e.g. "${courseUploads[0].title}") ready to ground in Notebook.`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const initial: Record<string, boolean> = {};
+                    courseUploads.forEach((u) => { initial[u.id] = true; });
+                    setSelectedCourseUploadIds(initial);
+                    setShowCourseSourcesModal(true);
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3 h-3 text-[var(--color-accent)]" />
+                  Select Notes to Ground
+                </button>
+              </div>
+            )}
 
             <div className="space-y-2">
               <span className="px-1 text-xs font-medium text-[var(--text-muted)] block">
@@ -3938,6 +4004,145 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }
         }}
       />
+
+      {/* Course Materials / Main Courses Sources Modal */}
+      {showCourseSourcesModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => setShowCourseSourcesModal(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-5 border-b border-[var(--border-dim)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                    Source from Main Courses
+                  </h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Select your uploaded course notes &amp; learning objectives to ground the AI
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCourseSourcesModal(false)}
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {courseUploads.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[var(--text-muted)] space-y-2">
+                  <p>No course uploads found yet in Main Courses.</p>
+                  <p className="text-[11px]">
+                    Go to <strong>Main Courses</strong> (e.g. IHS or BaDR) and upload your lecture notes or LOs first!
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-xs pb-1">
+                    <span className="text-[var(--text-muted)]">
+                      {courseUploads.length} materials available in Courses Hub
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allSelected = courseUploads.every((u) => selectedCourseUploadIds[u.id]);
+                        const next: Record<string, boolean> = {};
+                        courseUploads.forEach((u) => { next[u.id] = !allSelected; });
+                        setSelectedCourseUploadIds(next);
+                      }}
+                      className="text-xs font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                    >
+                      {courseUploads.every((u) => selectedCourseUploadIds[u.id])
+                        ? "Deselect All"
+                        : "Select All"}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {courseUploads.map((u) => {
+                      const checked = Boolean(selectedCourseUploadIds[u.id]);
+                      return (
+                        <div
+                          key={u.id}
+                          onClick={() =>
+                            setSelectedCourseUploadIds((prev) => ({
+                              ...prev,
+                              [u.id]: !prev[u.id],
+                            }))
+                          }
+                          className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${
+                            checked
+                              ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75 hover:opacity-100"
+                          }`}
+                        >
+                          <span className="mt-0.5 text-[var(--color-accent)] shrink-0">
+                            {checked ? (
+                              <CheckSquare className="w-4 h-4" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[var(--text-muted)]" />
+                            )}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                              {u.title}
+                            </p>
+                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                              {u.courseId.toUpperCase().replace("_", " ")} · {u.kind?.replace("_", " ") || "notes"} ·{" "}
+                              <span className="font-mono">{u.content.length} chars</span>
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
+            {courseUploads.length > 0 && (
+              <div className="p-4 border-t border-[var(--border-dim)] bg-[var(--bg-surface)] flex items-center justify-between gap-3">
+                <span className="text-xs text-[var(--text-muted)]">
+                  {Object.values(selectedCourseUploadIds).filter(Boolean).length} of {courseUploads.length} selected
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCourseSourcesModal(false)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Object.values(selectedCourseUploadIds).filter(Boolean).length === 0}
+                    onClick={() => {
+                      const toAdd = courseUploads.filter((u) => selectedCourseUploadIds[u.id]);
+                      if (onImportCourseUploads) {
+                        onImportCourseUploads(toAdd);
+                      }
+                      setShowCourseSourcesModal(false);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
+                  >
+                    Add to Active Sources
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

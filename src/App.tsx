@@ -1647,6 +1647,49 @@ export default function App() {
     });
   };
 
+  const handleImportCourseUploadsToSources = (uploadsToImport: CourseUpload[]) => {
+    if (!uploadsToImport || uploadsToImport.length === 0) return;
+    setSources((prev) => {
+      const existingTitles = new Set(prev.map((s) => s.title.toLowerCase().trim()));
+      const newItems: NotebookSource[] = [];
+      const updated = prev.map((s) => {
+        const match = uploadsToImport.find(
+          (u) => u.title.toLowerCase().trim() === s.title.toLowerCase().trim()
+        );
+        if (match) {
+          return { ...s, selected: true };
+        }
+        return s;
+      });
+
+      for (const u of uploadsToImport) {
+        if (!existingTitles.has(u.title.toLowerCase().trim())) {
+          newItems.push({
+            id: `src-course-${u.id}-${Date.now()}`,
+            title: u.title,
+            kind: "lecture_notes",
+            systemTag: "all",
+            content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${u.content}`,
+            selected: true,
+            pinned: false,
+            addedAt: Date.now(),
+          });
+        }
+      }
+      return [...newItems, ...updated];
+    });
+  };
+
+  const handleOpenUploadInNotebook = (upload: CourseUpload) => {
+    handleImportCourseUploadsToSources([upload]);
+    setActiveView("notebook");
+    handleSendMessage(
+      `I've imported my course notes on **"${upload.title}"** (${upload.courseId}). Synthesize the core concepts, outline high-yield exam traps, and create a structured study summary based strictly on this material.`,
+      undefined,
+      "synthesis"
+    );
+  };
+
   const handleSaveCardsToRecall = (
     title: string,
     specialty: string,
@@ -2534,6 +2577,8 @@ export default function App() {
               onTriggerAiAction={handleTriggerAiAction}
               studioLibrary={studioLibrary}
               onSaveStudioLibrary={setStudioLibrary}
+              courseUploads={courseUploads}
+              onImportCourseUploads={handleImportCourseUploadsToSources}
             />
           )}
 
@@ -2587,6 +2632,8 @@ export default function App() {
               onOpenCaseInNotebook={handleOpenCaseInNotebook}
               onOpenInAtlas={handleOpenInAtlas}
               onSaveCardsToRecall={handleSaveCardsToRecall}
+              onImportCourseUploads={handleImportCourseUploadsToSources}
+              onOpenUploadInNotebook={handleOpenUploadInNotebook}
             />
           )}
 
