@@ -1769,6 +1769,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                             Attach File ({uploads.filter((u) => u.caseId === c.id).length})
                           </button>
                         </div>
+                      </div>
                     );
                   })}
                 </div>
