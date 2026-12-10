@@ -1940,7 +1940,7 @@ const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
           : s
       )
     );
- setResourceVault((prev) =>
+setResourceVault((prev) =>
         prev.map((r) =>
         r.id === `rv-${id}` || r.title.toLowerCase().trim() === oldNorm
           ? { ...r, title: cleanTitle }
