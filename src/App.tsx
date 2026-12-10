@@ -1923,8 +1923,7 @@ export default function App() {
       });
     }
   };
-
-  const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
+const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
     const cleanTitle = nextTitleRaw.trim();
     if (!cleanTitle) return;
     const existing = courseUploads.find((u) => u.id === id);
@@ -1948,6 +1947,36 @@ export default function App() {
           : r
       )
     );
+  };
+
+  const handleUpdateCourseUploadUnified = (
+    id: string,
+    patch: Partial<CourseUpload>
+  ) => {
+    const existing = courseUploads.find((u) => u.id === id);
+    if (!existing) return;
+    const oldNorm = existing.title.toLowerCase().trim();
+    const nextTitle = patch.title?.trim() || existing.title;
+
+    setCourseUploads((prev) =>
+      prev.map((u) => (u.id === id ? { ...u, ...patch, title: nextTitle } : u))
+    );
+    if (nextTitle !== existing.title) {
+      setSources((prev) =>
+        prev.map((s) =>
+          s.title.toLowerCase().trim() === oldNorm
+            ? { ...s, title: nextTitle.slice(0, 80) }
+            : s
+        )
+      );
+      setResourceVault((prev)
+        prev.map((r) =>
+          r.id === `rv-${id}` || r.title.toLowerCase().trim() === oldNorm
+            ? { ...r, title: nextTitle }
+            : r
+        )
+      );
+    }
   };
 
   const handleDeleteCourseUploadUnified = (id: string, removeEverywhere = false) => {
@@ -3313,6 +3342,7 @@ export default function App() {
               cases={cases}
               onAddUpload={handleAddCourseUploadUnified}
               onRenameUpload={handleRenameCourseUploadUnified}
+              onUpdateUpload={handleUpdateCourseUploadUnified}
               onDeleteUpload={handleDeleteCourseUploadUnified}
               onAddCases={(newCases) =>
                 setCases((prev) => [...newCases, ...prev])
