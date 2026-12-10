@@ -30,6 +30,7 @@ interface ReadinessBriefingModalProps {
   weakSpots: WeakSpotTopic[];
   studyStats: StudyStats;
   onJumpToView: (view: WorkspaceView, studyLabTab?: "quiz" | "exam_sim" | "focus_stats") => void;
+  onScheduleWeakSpot?: (topic: string, detail: string) => void;
 }
 
 function getDaysUntil(isoDate: string): number {
@@ -49,6 +50,7 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
   weakSpots,
   studyStats,
   onJumpToView,
+  onScheduleWeakSpot,
 }) => {
   const {
     timerMode,
@@ -228,23 +230,39 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
                 </p>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onJumpToView("study_lab", metrics.activeWeak.length > 0 ? "quiz" : "exam_sim");
-                }}
-                className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
-              >
-                <div className="text-[11px] font-semibold text-[var(--color-accent)]">2. Target One Gap</div>
-                <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium truncate">
-                  {metrics.activeWeak[0]?.topic
-                    ? `Review: ${metrics.activeWeak[0].topic}`
-                    : metrics.nearestExam
-                    ? `Prep for ${metrics.nearestExam.name}`
-                    : "3–5 short practice MCQs"}
-                </p>
-              </button>
+              <div className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors flex flex-col justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onJumpToView("study_lab", metrics.activeWeak.length > 0 ? "quiz" : "exam_sim");
+                  }}
+                  className="text-left cursor-pointer"
+                >
+                  <div className="text-[11px] font-semibold text-[var(--color-accent)]">2. Target One Gap</div>
+                  <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium truncate">
+                    {metrics.activeWeak[0]?.topic
+                      ? `Review: ${metrics.activeWeak[0].topic}`
+                      : metrics.nearestExam
+                      ? `Prep for ${metrics.nearestExam.name}`
+                      : "3–5 short practice MCQs"}
+                  </p>
+                </button>
+                {onScheduleWeakSpot && metrics.activeWeak[0] && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const topWeak = metrics.activeWeak[0];
+                      onScheduleWeakSpot(topWeak.topic, topWeak.detail);
+                      onClose();
+                      onJumpToView("planner");
+                    }}
+                    className="text-[10px] font-semibold text-[var(--color-accent)] hover:underline text-left cursor-pointer"
+                  >
+                    + Schedule 20m drill in Planner
+                  </button>
+                )}
+              </div>
 
               <button
                 type="button"

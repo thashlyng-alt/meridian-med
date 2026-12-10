@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BookmarkPlus,
   BookOpen,
   CheckCircle2,
+  Download,
   Eye,
   FileText,
   Headphones,
@@ -242,6 +244,54 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
     setNotice(`Saved ${pack.flashcards.length} flashcards to Active Recall.`);
   };
 
+  const handleExportPackMarkdown = (pack: TurboStudyPack) => {
+    const lines: string[] = [
+      `# ${pack.title}`,
+      `Topic: ${pack.topic} · Created: ${new Date(pack.createdAt).toLocaleDateString()}`,
+      "",
+      "## Executive Summary",
+      pack.executiveSummary,
+      "",
+    ];
+    if (pack.cheatSheet.length > 0) {
+      lines.push("## High-Yield Cheat Sheet");
+      pack.cheatSheet.forEach((sec) => {
+        lines.push(`### ${sec.heading}`);
+        sec.bullets.forEach((b) => lines.push(`- ${b}`));
+        if (sec.keyNumbers.length > 0) {
+          lines.push(`- **Key Cutoffs:** ${sec.keyNumbers.join(" · ")}`);
+        }
+        lines.push("");
+      });
+    }
+    if (pack.clozeCards.length > 0) {
+      lines.push("## Cloze Recall Prompts");
+      pack.clozeCards.forEach((c, idx) => {
+        lines.push(`${idx + 1}. ${c.promptWithBlank} → **${c.answer}**`);
+        if (c.clinicalPearl) lines.push(`   - Pearl: ${c.clinicalPearl}`);
+      });
+      lines.push("");
+    }
+    if (pack.questions.length > 0) {
+      lines.push("## Quick SBA Check");
+      pack.questions.forEach((q, idx) => {
+        lines.push(`### Q${idx + 1}. ${q.stem}`);
+        q.options.forEach((o, oi) => lines.push(`- ${String.fromCharCode(65 + oi)}. ${o}`));
+        lines.push(`- **Answer:** ${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex] || ""}`);
+        if (q.explanation) lines.push(`- **Explanation:** ${q.explanation}`);
+        lines.push("");
+      });
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${pack.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40) || "turbo-pack"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice("Downloaded Turbo Study Pack as Markdown (.md).");
+  };
+
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Generator Card */}
@@ -465,6 +515,14 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                     Push to Recall ({activePack.flashcards.length})
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => handleExportPackMarkdown(activePack)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Export .md
+                </button>
               </div>
             </div>
           </div>
@@ -645,19 +703,55 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
           {/* 4. Quick Check Questions Preview */}
           {activePack.questions.length > 0 && (
             <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <HelpCircle className="w-4 h-4 text-[var(--color-accent)]" />
-                  <h3 className="text-sm font-bold">Quick SBA Check ({activePack.questions.length} Qs)</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handlePushQuiz(activePack)}
-                  className="text-xs font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Open Full Player in Quiz Lab
-                </button>
-              </div>
+              {(() => {
+                const answeredList = activePack.questions.filter((q) => quizAnswers[q.id] !== undefined);
+                const correctCount = answeredList.filter((q) => quizAnswers[q.id] === q.correctIndex).length;
+                const missedList = answeredList.filter((q) => quizAnswers[q.id] !== q.correctIndex);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <HelpCircle className="w-4 h-4 text-[var(--color-accent)]" />
+                      <h3 className="text-sm font-bold">Quick SBA Check ({activePack.questions.length} Qs)</h3>
+                      {answeredList.length > 0 && (
+                        <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
+                          · {answeredList.length}/{activePack.questions.length} answered ({correctCount} correct)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {onSaveCardsToRecall && missedList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveCardsToRecall(
+                              `${activePack.title} · Missed SBAs`,
+                              activePack.topic,
+                              missedList.map((q) => ({
+                                front: q.stem,
+                                back: `Correct: ${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex] || ""}\n\n${q.explanation}`,
+                                clinicalPearl: q.explanation,
+                                highYieldTag: activePack.topic,
+                              }))
+                            );
+                            setNotice(`Saved ${missedList.length} missed SBA${missedList.length === 1 ? "" : "s"} to Active Recall.`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          Save Missed ({missedList.length})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handlePushQuiz(activePack)}
+                        className="text-xs font-semibold text-[var(--color-accent)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Open Full Player in Quiz Lab
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="space-y-3">
                 {activePack.questions.map((q, qi) => {
                   const chosen = quizAnswers[q.id];

@@ -11,10 +11,15 @@ import {
   RotateCcw,
   Clock,
   History,
+  Plus,
+  Trash2,
+  X,
   XCircle,
   Volume2,
+  Download,
+  BookmarkPlus,
 } from "lucide-react";
-import type { UserProfile, OsceChecklistStation } from "../types";
+import type { ClinicalCase, NotebookSource, UserProfile, OsceChecklistStation, WeakSpotTopic } from "../types";
 
 export interface OsceAttempt {
   id: string;
@@ -33,9 +38,28 @@ interface OsceSimulatorViewProps {
   profile: UserProfile;
   attempts?: OsceAttempt[];
   onSaveAttempts?: (next: OsceAttempt[]) => void;
+  cases?: ClinicalCase[];
+  sources?: NotebookSource[];
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
+  ) => void;
+  onLogWeakSpot?: (topic: string, source: WeakSpotTopic["source"], detail: string) => void;
+}
+
+interface CustomOsceEntry {
+  station: OsceChecklistStation;
+  openingLine: string;
+  vitals: string;
+  focusedExam: string;
+  availableTests: string[];
+  replyRules: Array<{ keywords: string[]; reply: string }>;
+  fallbackReply: string;
 }
 
 const OSCE_ATTEMPTS_STORAGE_KEY = "meridian_osce_attempts_v1";
+const CUSTOM_OSCE_STORAGE_KEY = "meridian_custom_osce_stations_v1";
 
 const INITIAL_STATIONS: OsceChecklistStation[] = [
   {
@@ -302,8 +326,47 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
   profile,
   attempts: syncedAttempts,
   onSaveAttempts,
+  cases = [],
+  sources = [],
+  onSaveCardsToRecall,
+  onLogWeakSpot,
 }) => {
-  const [stations] = useState<OsceChecklistStation[]>(INITIAL_STATIONS);
+  const [debriefSavedMsg, setDebriefSavedMsg] = useState<string | null>(null);
+  const [customStations, setCustomStations] = useState<CustomOsceEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_OSCE_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showBuilder, setShowBuilder] = useState(false);
+  const [customTitle, setCustomTitle] = useState("");
+  const [customDuration, setCustomDuration] = useState(7);
+  const [customScenario, setCustomScenario] = useState("");
+  const [customVitals, setCustomVitals] = useState(
+    "BP 118/74 mmHg · HR 92 bpm · RR 18/min · SpO₂ 97% RA · Temp 37.1°C"
+  );
+  const [customTestsText, setCustomTestsText] = useState(
+    "FBC, U&E, CRP, Blood Glucose, Targeted Imaging"
+  );
+  const [customStepsText, setCustomStepsText] = useState(
+    "Introduce self, confirm identity & obtain verbal consent\nTake focused history (onset, duration, red flags)\nPerform targeted systemic examination\nOrder and interpret first-line investigations\nDiscuss differential diagnosis & STG management plan clearly"
+  );
+
+  const stations = React.useMemo(
+    () => [...customStations.map((c) => c.station), ...INITIAL_STATIONS],
+    [customStations]
+  );
+
+  const getStationClinicalMeta = (stId: string) => {
+    const custom = customStations.find((c) => c.station.id === stId);
+    if (custom) return custom;
+    return STATION_CLINICAL_DATA[stId] || STATION_CLINICAL_DATA["osce-1"];
+  };
+
   const [activeStation, setActiveStation] = useState<OsceChecklistStation>(INITIAL_STATIONS[0]);
   const [messages, setMessages] = useState<Array<{ role: "patient" | "doctor"; text: string }>>([
     {
@@ -350,7 +413,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
   }, [timerRunning, evalSubmitted]);
 
   const startStationSession = (st: OsceChecklistStation) => {
-    const meta = STATION_CLINICAL_DATA[st.id] || STATION_CLINICAL_DATA["osce-1"];
+    const meta = getStationClinicalMeta(st.id);
     setActiveStation(st);
     setMessages([
       {
@@ -365,6 +428,111 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     setSecondsLeft(st.durationMinutes * 60);
     setTimerRunning(false);
     setShowHistory(false);
+  };
+
+  const persistCustomStations = (next: CustomOsceEntry[]) => {
+    setCustomStations(next);
+    try {
+      localStorage.setItem(CUSTOM_OSCE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore storage errors */
+    }
+  };
+
+  const handlePrefillFromCase = (caseId: string) => {
+    const c = cases.find((item) => item.id === caseId);
+    if (!c) return;
+    setCustomTitle(c.title);
+    setCustomScenario(c.patientVignette);
+    const derivedSteps = [
+      "Introduce self, confirm patient identity & ask open-ended opening question",
+      ...c.learningObjectives.slice(0, 5).map((o) => o.text),
+      "Summarise assessment & communicate next diagnostic / SA STG management steps",
+    ];
+    setCustomStepsText(derivedSteps.join("\n"));
+  };
+
+  const handlePrefillFromSource = (sourceId: string) => {
+    const src = sources.find((s) => s.id === sourceId);
+    if (!src) return;
+    setCustomTitle(`${src.title.slice(0, 48)} Station`);
+    const lines = src.content
+      .split(/\n+/)
+      .map((l) => l.replace(/^[-*•\d.]+\s*/, "").trim())
+      .filter((l) => l.length > 20);
+    setCustomScenario(
+      `Focused clinical encounter based on "${src.title}": ${lines[0] || src.content.slice(0, 220)}`
+    );
+    const steps =
+      lines.slice(0, 4).length > 0
+        ? [
+            "Introduce self, obtain consent & explore presenting complaint",
+            ...lines.slice(0, 4).map((l) => `Check / explain: ${l.slice(0, 120)}`),
+            "Safety-netting & clear patient counselling",
+          ]
+        : customStepsText.split("\n");
+    setCustomStepsText(steps.join("\n"));
+  };
+
+  const handleCreateCustomStation = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customTitle.trim() || !customScenario.trim()) return;
+    const id = `osce-custom-${Date.now()}`;
+    const steps = customStepsText
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const tests = customTestsText
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const scenarioClean = customScenario.trim();
+    const newEntry: CustomOsceEntry = {
+      station: {
+        id,
+        courseId: "badr_clinical",
+        title: customTitle.trim(),
+        durationMinutes: customDuration,
+        scenario: scenarioClean,
+        steps:
+          steps.length > 0
+            ? steps
+            : ["Focused history", "Targeted physical exam", "Investigations & management"],
+        examinerPearls: [
+          "Structured history + clear explanation in plain language.",
+          "Tie physical exam and investigations back to the differential diagnosis.",
+        ],
+      },
+      openingLine: `Doctor, thank you for seeing me. ${scenarioClean.slice(0, 180)}`,
+      vitals: customVitals.trim() || "BP 120/76 mmHg · HR 86 bpm · RR 16/min · SpO₂ 98% RA",
+      focusedExam: `Focused exam relevant to ${customTitle.trim()}. Compare against normal findings and correlate with history.`,
+      availableTests:
+        tests.length > 0 ? tests : ["FBC", "U&E", "CRP", "ECG", "Targeted Imaging"],
+      fallbackReply:
+        "I appreciate you asking carefully, doctor—please check my vitals or order investigations if needed, and talk me through what you think is going on.",
+      replyRules: [
+        {
+          keywords: ["pain", "symptom", "start", "when", "feel", "how long"],
+          reply: `Regarding my symptoms: ${scenarioClean}`,
+        },
+        {
+          keywords: ["history", "medication", "allergy", "past", "medical"],
+          reply:
+            "I don't have known drug allergies, and I brought my clinic card so we can check my chronic meds together.",
+        },
+        {
+          keywords: ["plan", "test", "diagnosis", "mean", "treat", "next"],
+          reply: "Thank you for explaining that clearly, doctor. What is the immediate next step for me?",
+        },
+      ],
+    };
+
+    const next = [newEntry, ...customStations];
+    persistCustomStations(next);
+    setShowBuilder(false);
+    setCustomTitle("");
+    setCustomScenario("");
+    startStationSession(newEntry.station);
   };
 
   const resetCurrentTimer = () => {
@@ -394,8 +562,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
 
     setTimeout(() => {
       const lower = userText.toLowerCase();
-      const meta =
-        STATION_CLINICAL_DATA[activeStation.id] || STATION_CLINICAL_DATA["osce-1"];
+      const meta = getStationClinicalMeta(activeStation.id);
       const matched = meta.replyRules.find((r) =>
         r.keywords.some((kw) => lower.includes(kw))
       );
@@ -460,6 +627,76 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
         // ignore storage quota errors
       }
     }
+
+    if (onLogWeakSpot && missedSteps.length > 0) {
+      onLogWeakSpot(
+        `OSCE: ${activeStation.title}`,
+        "quiz",
+        `Missed OSCE steps: ${missedSteps.slice(0, 2).join(" | ")}`
+      );
+    }
+  };
+
+  const handleDownloadDebriefMarkdown = () => {
+    const meta = getStationClinicalMeta(activeStation.id);
+    const totalSec = activeStation.durationMinutes * 60;
+    const elapsed = Math.max(0, totalSec - secondsLeft);
+    const lines: string[] = [
+      `# OSCE Debrief: ${activeStation.title}`,
+      `Score: ${currentScorePct}% (${completedSteps.length}/${activeStation.steps.length}) | Elapsed: ${formatCountdown(elapsed)}`,
+      "",
+      "## Case Scenario",
+      activeStation.scenario,
+      "",
+      "## Bedside Vitals & Focused Exam",
+      `- **Vitals:** ${meta.vitals}`,
+      `- **Focused Exam:** ${meta.focusedExam}`,
+      orderedLabs.length > 0 ? `- **Ordered Labs:** ${orderedLabs.join(", ")}` : "- **Ordered Labs:** None",
+      "",
+      "## Examiner Checklist",
+      ...activeStation.steps.map(
+        (step, idx) => `- [${completedSteps.includes(idx) ? "x" : " "}] ${step}`
+      ),
+      "",
+      "## Examiner Pearls",
+      ...activeStation.examinerPearls.map((p) => `- ${p}`),
+      "",
+      "## Consultation Transcript",
+      ...messages.map((m) => `**${m.role === "doctor" ? "Doctor" : "Patient"}:** ${m.text}`),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `osce-debrief-${activeStation.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSaveDebriefToRecall = () => {
+    if (!onSaveCardsToRecall) return;
+    const missedSteps = activeStation.steps.filter((_, idx) => !completedSteps.includes(idx));
+    const cards =
+      missedSteps.length > 0
+        ? missedSteps.map((step) => ({
+            front: `OSCE Station (${activeStation.title}): Essential missed rubric step?`,
+            back: `${step}\n\nCase Context: ${activeStation.scenario}`,
+            clinicalPearl: activeStation.examinerPearls.join(" · "),
+            highYieldTag: "OSCE Missed Step",
+          }))
+        : [
+            {
+              front: `OSCE Station (${activeStation.title}): Core examiner pearls & key management priorities?`,
+              back: activeStation.examinerPearls.join("\n"),
+              clinicalPearl: activeStation.steps.slice(0, 3).join(" · "),
+              highYieldTag: "OSCE Pearl",
+            },
+          ];
+    onSaveCardsToRecall("OSCE Examiner Debriefs", "Clinical OSCE Prep", cards);
+    setDebriefSavedMsg(
+      `Saved ${cards.length} card${cards.length === 1 ? "" : "s"} to Active Recall!`
+    );
+    window.setTimeout(() => setDebriefSavedMsg(null), 2600);
   };
 
   const totalDurationSec = activeStation.durationMinutes * 60;
@@ -472,8 +709,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
       ? Math.round(attempts.reduce((sum, a) => sum + a.scorePct, 0) / attempts.length)
       : null;
 
-  const activeStationClinical =
-    STATION_CLINICAL_DATA[activeStation.id] || STATION_CLINICAL_DATA["osce-1"];
+  const activeStationClinical = getStationClinicalMeta(activeStation.id);
   const availableTests = activeStationClinical.availableTests;
 
   return (
@@ -486,18 +722,38 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               <Stethoscope className="w-3.5 h-3.5" />
               OSCE Simulator
             </span>
-            <button
-              type="button"
-              onClick={() => setShowHistory((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors ${
-                showHistory
-                  ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              History · <span className="tabular-nums">{attempts.length}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowBuilder((v) => !v);
+                  setShowHistory(false);
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap transition-colors cursor-pointer ${
+                  showBuilder
+                    ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                    : "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/30 text-[var(--color-accent)] hover:brightness-95"
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Build
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHistory((v) => !v);
+                  setShowBuilder(false);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors cursor-pointer ${
+                  showHistory
+                    ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                History · <span className="tabular-nums">{attempts.length}</span>
+              </button>
+            </div>
           </div>
           <h1 className="text-xl font-bold tracking-tight">Clinical Encounter Stations</h1>
           <p className="text-xs text-[var(--text-muted)]">
@@ -571,30 +827,205 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               </div>
             )}
           </div>
+        ) : showBuilder ? (
+          <form
+            onSubmit={handleCreateCustomStation}
+            className="p-4 space-y-3 flex-1 overflow-y-auto text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-sm">Build Custom OSCE Station</h2>
+              <button
+                type="button"
+                onClick={() => setShowBuilder(false)}
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(cases.length > 0 || sources.length > 0) && (
+              <div className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2">
+                <span className="block text-[11px] font-semibold text-[var(--color-accent)]">
+                  Auto-fill from your Case or Lecture Note
+                </span>
+                {cases.length > 0 && (
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) handlePrefillFromCase(e.target.value);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[11px]"
+                  >
+                    <option value="">Load from Clinical Case...</option>
+                    {cases.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {sources.length > 0 && (
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) handlePrefillFromSource(e.target.value);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[11px]"
+                  >
+                    <option value="">Load from Notebook Source...</option>
+                    {sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                  Station Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="e.g., Acute Anaemia Counselling"
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                  Minutes
+                </label>
+                <select
+                  value={customDuration}
+                  onChange={(e) => setCustomDuration(Number(e.target.value))}
+                  className="w-full px-2 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+                >
+                  <option value={5}>5 min</option>
+                  <option value={7}>7 min</option>
+                  <option value={10}>10 min</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                Patient Scenario / Prompt
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={customScenario}
+                onChange={(e) => setCustomScenario(e.target.value)}
+                placeholder="Patient age, presentation, and setting..."
+                className="w-full p-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                Vitals Strip
+              </label>
+              <input
+                type="text"
+                value={customVitals}
+                onChange={(e) => setCustomVitals(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                Orderable Labs / Tests (comma-separated)
+              </label>
+              <input
+                type="text"
+                value={customTestsText}
+                onChange={(e) => setCustomTestsText(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                Examiner Checklist Steps (1 per line)
+              </label>
+              <textarea
+                rows={4}
+                value={customStepsText}
+                onChange={(e) => setCustomStepsText(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2 rounded-xl bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
+            >
+              Launch Custom OSCE Station
+            </button>
+          </form>
         ) : (
           <>
             <div className="p-4 space-y-2.5">
               <h2 className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
-                Select Station
+                Select Station ({stations.length})
               </h2>
               {stations.map((st) => {
                 const selected = activeStation.id === st.id;
+                const isCustom = st.id.startsWith("osce-custom-");
                 return (
-                  <button
+                  <div
                     key={st.id}
                     onClick={() => startStationSession(st)}
-                    className={`w-full text-left p-3.5 rounded-xl border transition-colors ${
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        startStationSession(st);
+                      }
+                    }}
+                    className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
                       selected
                         ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
                         : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)]"
                     }`}
                   >
-                    <span className="text-[11px] font-mono text-[var(--color-accent)] tabular-nums">
-                      {st.durationMinutes} min station
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono text-[var(--color-accent)] tabular-nums">
+                        {st.durationMinutes} min{isCustom ? " · Custom" : " station"}
+                      </span>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const remaining = customStations.filter(
+                              (c) => c.station.id !== st.id
+                            );
+                            persistCustomStations(remaining);
+                            if (activeStation.id === st.id) {
+                              startStationSession(
+                                remaining[0]?.station || INITIAL_STATIONS[0]
+                              );
+                            }
+                          }}
+                          title="Delete custom station"
+                          className="p-1 text-[var(--text-muted)] hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                     <h3 className="font-semibold text-sm mt-0.5">{st.title}</h3>
                     <p className="text-xs text-[var(--text-muted)] line-clamp-2 mt-1">{st.scenario}</p>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -743,10 +1174,35 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
                 <Award className="w-4 h-4 text-[var(--color-accent)]" />
                 <h3 className="font-bold text-sm">Examiner Station Debrief</h3>
               </div>
-              <span className="text-sm font-bold tabular-nums text-[var(--color-accent)]">
-                Score: {currentScorePct}% · {formatCountdown(totalDurationSec - secondsLeft)} elapsed
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold tabular-nums text-[var(--color-accent)]">
+                  Score: {currentScorePct}% · {formatCountdown(totalDurationSec - secondsLeft)} elapsed
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDownloadDebriefMarkdown}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Debrief .md
+                </button>
+                {onSaveCardsToRecall && (
+                  <button
+                    type="button"
+                    onClick={handleSaveDebriefToRecall}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    Save Missed/Pearls
+                  </button>
+                )}
+              </div>
             </div>
+            {debriefSavedMsg && (
+              <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                {debriefSavedMsg}
+              </p>
+            )}
             {activeStation.steps.some((_, idx) => !completedSteps.includes(idx)) && (
               <div className="space-y-1">
                 <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">

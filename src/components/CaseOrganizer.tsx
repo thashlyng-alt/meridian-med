@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   FolderKanban,
   Layers,
   Loader2,
+  Pencil,
   Pin,
   Plus,
   Search,
@@ -45,18 +46,20 @@ interface CaseOrganizerProps {
   onAddCases: (newCases: ClinicalCase[]) => void;
   onToggleObjective: (caseId: string, objectiveId: string) => void;
   onAddObjectiveToCase: (caseId: string, text: string) => void;
+  onUpdateCase?: (clinicalCase: ClinicalCase) => void;
   onTogglePinCase?: (caseId: string) => void;
   onMoveCase?: (caseId: string, dir: "up" | "down") => void;
   onDeleteCase: (caseId: string) => void;
   onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
   onAddTasksToPlanner: (tasks: Omit<StudyTask, "id">[]) => void;
-  onGenerateCardsFromCase: (clinicalCase: ClinicalCase) => void;
+  onGenerateCardsFromCase: (clinicalCase: ClinicalCase) => Promise<boolean> | void;
   onOpenInAtlas: (payload: {
     id: string;
     title: string;
     text: string;
     systemTag?: BodySystemId;
   }) => void;
+  focusedCaseJump?: { caseId: string; timestamp: number } | null;
 }
 
 type SortOption = "manual" | "priority" | "mastery_asc" | "system" | "newest";
@@ -70,6 +73,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   onAddCases,
   onToggleObjective,
   onAddObjectiveToCase,
+  onUpdateCase,
   onTogglePinCase,
   onMoveCase,
   onDeleteCase,
@@ -77,10 +81,17 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   onAddTasksToPlanner,
   onGenerateCardsFromCase,
   onOpenInAtlas,
+  focusedCaseJump,
 }) => {
   const [selectedCaseId, setSelectedCaseId] = useState<string>(
     cases[0]?.id || ""
   );
+
+  useEffect(() => {
+    if (focusedCaseJump?.caseId) {
+      setSelectedCaseId(focusedCaseJump.caseId);
+    }
+  }, [focusedCaseJump]);
   const [systemFilter, setSystemFilter] = useState<BodySystemId>("all");
   const [courseFilter, setCourseFilter] = useState<CourseId | "biomedical" | "all">("all");
   const [termFilter, setTermFilter] = useState<TermPeriod>("all");
@@ -116,6 +127,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   const [manualObjectivesRaw, setManualObjectivesRaw] = useState("");
 
   const [plannerToast, setPlannerToast] = useState<string | null>(null);
+  const [generatingCardsCaseId, setGeneratingCardsCaseId] = useState<string | null>(null);
+
+  // In-app Case Editor state
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null);
+  const [editCaseTitle, setEditCaseTitle] = useState("");
+  const [editCaseBlock, setEditCaseBlock] = useState("");
+  const [editCasePriority, setEditCasePriority] = useState<ClinicalCase["priority"]>("high");
+  const [editCaseVignette, setEditCaseVignette] = useState("");
 
   const getMasteryPct = (c: ClinicalCase) => {
     if (c.learningObjectives.length === 0) return 0;
@@ -661,7 +680,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           className={`p-0.5 rounded ${
                             c.pinned
                               ? "text-[var(--color-accent)]"
-                              : "opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+                              : "opacity-60 sm:opacity-0 sm:group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--color-accent)]"
                           }`}
                         >
                           <Pin
@@ -675,14 +694,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           <button
                             onClick={() => onMoveCase(c.id, "up")}
                             title="Move up"
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           >
                             <ArrowUp className="w-3 h-3" />
                           </button>
                           <button
                             onClick={() => onMoveCase(c.id, "down")}
                             title="Move down"
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           >
                             <ArrowDown className="w-3 h-3" />
                           </button>
@@ -691,7 +710,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                       <button
                         onClick={() => onDeleteCase(c.id)}
                         aria-label="Delete case"
-                        className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-red-600"
+                        className="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-red-600"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -775,28 +794,154 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                       Planner
                     </button>
                     <button
-                      onClick={() => onGenerateCardsFromCase(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
+                      disabled={generatingCardsCaseId === activeCase.id}
+                      onClick={async () => {
+                        setGeneratingCardsCaseId(activeCase.id);
+                        try {
+                          const ok = await onGenerateCardsFromCase(activeCase);
+                          if (ok === false) {
+                            setPlannerToast("Could not create flashcards from this case yet. Try adding more objectives or slide points.");
+                            setTimeout(() => setPlannerToast(null), 4000);
+                          }
+                        } finally {
+                          setGeneratingCardsCaseId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap disabled:opacity-60 cursor-pointer"
                     >
-                      <Layers className="w-3.5 h-3.5" />
-                      Recall
+                      {generatingCardsCaseId === activeCase.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Layers className="w-3.5 h-3.5" />
+                      )}
+                      {generatingCardsCaseId === activeCase.id ? "Creating..." : "Recall"}
                     </button>
+                    {onUpdateCase && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingCaseId === activeCase.id) {
+                            setEditingCaseId(null);
+                          } else {
+                            setEditingCaseId(activeCase.id);
+                            setEditCaseTitle(activeCase.title);
+                            setEditCaseBlock(activeCase.blockWeek);
+                            setEditCasePriority(activeCase.priority);
+                            setEditCaseVignette(activeCase.patientVignette);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                        {editingCaseId === activeCase.id ? "Close Edit" : "Edit Case"}
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
-                  {activeCase.title}
-                </h2>
+                {editingCaseId === activeCase.id && onUpdateCase ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!editCaseTitle.trim()) return;
+                      onUpdateCase({
+                        ...activeCase,
+                        title: editCaseTitle.trim(),
+                        blockWeek: editCaseBlock.trim() || activeCase.blockWeek,
+                        priority: editCasePriority,
+                        patientVignette: editCaseVignette.trim() || activeCase.patientVignette,
+                      });
+                      setEditingCaseId(null);
+                      setPlannerToast("Saved updated clinical case details");
+                      setTimeout(() => setPlannerToast(null), 3200);
+                    }}
+                    className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--color-accent)]/30 p-4 space-y-3 text-xs"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="sm:col-span-2">
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          Case Title
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={editCaseTitle}
+                          onChange={(e) => setEditCaseTitle(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          Priority
+                        </label>
+                        <select
+                          value={editCasePriority}
+                          onChange={(e) =>
+                            setEditCasePriority(e.target.value as ClinicalCase["priority"])
+                          }
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                        >
+                          <option value="high">High Priority</option>
+                          <option value="medium">Medium Priority</option>
+                          <option value="standard">Low / Standard</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                        Block / Week
+                      </label>
+                      <input
+                        type="text"
+                        value={editCaseBlock}
+                        onChange={(e) => setEditCaseBlock(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                        Clinical Vignette
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={editCaseVignette}
+                        onChange={(e) => setEditCaseVignette(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] leading-relaxed"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCaseId(null)}
+                        className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
+                      >
+                        Save Case
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
+                      {activeCase.title}
+                    </h2>
 
-                <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-[var(--color-accent)] flex items-center gap-1.5">
-                    <Stethoscope className="w-3.5 h-3.5" />
-                    Clinical Case Presentation
-                  </p>
-                  <p className="text-sm text-[var(--text-primary)] leading-relaxed">
-                    {activeCase.patientVignette}
-                  </p>
-                </div>
+                    <div className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-4 space-y-1">
+                      <p className="text-xs font-semibold text-[var(--color-accent)] flex items-center gap-1.5">
+                        <Stethoscope className="w-3.5 h-3.5" />
+                        Clinical Case Presentation
+                      </p>
+                      <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                        {activeCase.patientVignette}
+                      </p>
+                    </div>
+                  </>
+                )}
 
                 {activeCase.uctContext && (
                   <div className="rounded-2xl bg-[var(--color-accent-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--text-primary)]">

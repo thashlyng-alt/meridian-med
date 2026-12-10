@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Calendar,
+  CalendarClock,
   CalendarPlus,
   CheckCircle2,
   Circle,
   Download,
+  FileText,
   ListTodo,
   Loader2,
   LogOut,
@@ -15,11 +17,14 @@ import {
 } from "lucide-react";
 import type { User } from "firebase/auth";
 import type {
+  ClinicalCase,
   ExamMilestone,
   ExamTrack,
+  FlashcardDeck,
   NotebookSource,
   StudyTask,
   StudyTaskCategory,
+  WeakSpotTopic,
 } from "../types";
 import {
   createCalendarStudyEvent,
@@ -44,6 +49,9 @@ interface StudyPlannerProps {
   exams: ExamMilestone[];
   sources: NotebookSource[];
   track: ExamTrack;
+  decks?: FlashcardDeck[];
+  cases?: ClinicalCase[];
+  weakSpots?: WeakSpotTopic[];
   onAddTask: (task: Omit<StudyTask, "id">) => void;
   onToggleTask: (id: string) => void;
   onDeleteTask: (id: string) => void;
@@ -75,6 +83,9 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
   exams,
   sources,
   track,
+  decks = [],
+  cases = [],
+  weakSpots = [],
   onAddTask,
   onToggleTask,
   onDeleteTask,
@@ -113,8 +124,9 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
   const [wsLoading, setWsLoading] = useState(false);
   const [wsError, setWsError] = useState<string | null>(null);
 
-  // Task filter ("all" | "pending")
+  // Task filter ("all" | "pending") & category filter
   const [taskFilter, setTaskFilter] = useState<"all" | "pending">("all");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | StudyTaskCategory>("all");
 
   // Explicit Confirmation Dialog before Calendar/Tasks mutation
   const [pendingSyncTask, setPendingSyncTask] = useState<{
@@ -288,9 +300,46 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
   const pendingCount = tasks.length - doneCount;
 
   const visibleTasks = useMemo(
-    () => (taskFilter === "pending" ? tasks.filter((t) => !t.completed) : tasks),
-    [tasks, taskFilter]
+    () =>
+      tasks.filter((t) => {
+        if (taskFilter === "pending" && t.completed) return false;
+        if (categoryFilter !== "all" && t.category !== categoryFilter) return false;
+        return true;
+      }),
+    [tasks, taskFilter, categoryFilter]
   );
+
+  const handleExportMarkdownPlan = () => {
+    const lines: string[] = [
+      `# Study Plan (${track.toUpperCase()})`,
+      `Generated: ${new Date().toLocaleDateString()}`,
+      "",
+    ];
+    if (exams.length > 0) {
+      lines.push("## Exam Milestones");
+      exams.forEach((ex) => {
+        const d = getDaysUntil(ex.date);
+        lines.push(`- **${ex.name}** — ${ex.date} (${d >= 0 ? `${d} days remaining` : "completed"})`);
+      });
+      lines.push("");
+    }
+    lines.push("## Scheduled Tasks");
+    tasks.forEach((t) => {
+      lines.push(
+        `- [${t.completed ? "x" : " "}] **${t.dayLabel} ${t.suggestedTime}** (${t.durationMinutes}m · ${CATEGORY_LABELS[t.category]}) — ${t.title}`
+      );
+      if (t.gentleTip) {
+        lines.push(`  - Note: ${t.gentleTip}`);
+      }
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `study-plan-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleClearCompleted = () => {
     tasks.filter((t) => t.completed).forEach((t) => onDeleteTask(t.id));
@@ -305,6 +354,117 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
         .slice(0, 4),
     [exams]
   );
+
+  const handleBuildCountdownPlan = () => {
+    const nearest = upcomingExams[0];
+    const spanDays = nearest ? Math.min(7, Math.max(2, nearest.daysLeft)) : 5;
+    const dayLabelForOffset = (offset: number) =>
+      offset === 0 ? "Today" : offset === 1 ? "Tomorrow" : `Day +${offset}`;
+    const existingTitles = new Set(tasks.map((t) => t.title.toLowerCase().trim()));
+    const candidates: Array<Omit<StudyTask, "id">> = [];
+    const now = Date.now();
+
+    // 1. Active weak spots -> targeted QBank/review blocks
+    weakSpots
+      .filter((w) => !w.resolved)
+      .sort((a, b) => b.missCount - a.missCount)
+      .slice(0, 4)
+      .forEach((w, idx) => {
+        candidates.push({
+          title: `Weak Spot Drill: ${w.topic}`,
+          category: "qbank",
+          dayLabel: dayLabelForOffset(idx % spanDays),
+          suggestedTime: idx % 2 === 0 ? "17:30" : "19:00",
+          durationMinutes: 25,
+          gentleTip: `Missed ${w.missCount}x — do 5 targeted SBA MCQs & review explanation.`,
+          completed: false,
+        });
+      });
+
+    // 2. Decks with due cards -> Active Recall sprints
+    decks
+      .map((d) => ({
+        deck: d,
+        dueCount: d.cards.filter((c) => c.nextReviewAt <= now).length,
+      }))
+      .filter((x) => x.dueCount > 0)
+      .sort((a, b) => b.dueCount - a.dueCount)
+      .slice(0, 4)
+      .forEach(({ deck, dueCount }, idx) => {
+        candidates.push({
+          title: `Active Recall: ${deck.title} (${dueCount} due)`,
+          category: "recall",
+          dayLabel: dayLabelForOffset((idx + 1) % spanDays),
+          suggestedTime: "08:30",
+          durationMinutes: 20,
+          gentleTip: "Keep momentum light with a 10-card gentle sprint first.",
+          completed: false,
+        });
+      });
+
+    // 3. Cases with unmastered learning objectives
+    cases
+      .map((c) => ({
+        c,
+        openLos: c.learningObjectives.filter((o) => !o.mastered),
+      }))
+      .filter((x) => x.openLos.length > 0)
+      .slice(0, 4)
+      .forEach(({ c, openLos }, idx) => {
+        candidates.push({
+          title: `Case Review: ${c.title} (${openLos.length} open LOs)`,
+          category: "lecture_review",
+          dayLabel: dayLabelForOffset(idx % spanDays),
+          suggestedTime: "15:30",
+          durationMinutes: 35,
+          gentleTip: `Focus on: ${openLos[0]?.text.slice(0, 90)}`,
+          completed: false,
+        });
+      });
+
+    // Fallback if everything is empty
+    if (candidates.length === 0) {
+      candidates.push(
+        {
+          title: nearest
+            ? `Mixed Revision Block for ${nearest.name}`
+            : "Timed Mock Paper & Memo Review",
+          category: "qbank",
+          dayLabel: "Today",
+          suggestedTime: "18:00",
+          durationMinutes: 35,
+          gentleTip: "Run a quick block in Tailored Exam Studio and flag tricky questions.",
+          completed: false,
+        },
+        {
+          title: "Calm Walk & Evening Memory Consolidation",
+          category: "rest",
+          dayLabel: "Tomorrow",
+          suggestedTime: "20:00",
+          durationMinutes: 20,
+          gentleTip: "Sleep & recovery cement high-yield pathways.",
+          completed: false,
+        }
+      );
+    }
+
+    const added = candidates.filter(
+      (c) => !existingTitles.has(c.title.toLowerCase().trim())
+    );
+    if (added.length === 0) {
+      setBuddyNote(
+        "Your countdown revision blocks are already in your checklist—check off tasks as you go or clear completed items first."
+      );
+      return;
+    }
+
+    added.forEach((task) => onAddTask(task));
+    setBuddyNote(
+      nearest
+        ? `Scheduled ${added.length} balanced revision blocks across the next ${spanDays} days leading into "${nearest.name}".`
+        : `Scheduled ${added.length} balanced revision blocks from your due flashcards, weak spots, and cases.`
+    );
+  };
 
   return (
     <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6">
@@ -325,6 +485,15 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
+              type="button"
+              onClick={handleBuildCountdownPlan}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-sm font-semibold hover:brightness-95 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <CalendarClock className="w-4 h-4" />
+              Auto-Build Countdown Plan
+            </button>
+
+            <button
               onClick={() => setShowBuilder((v) => !v)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -338,6 +507,15 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
             >
               <Download className="w-4 h-4 text-[var(--color-accent)]" />
               Export .ics Calendar
+            </button>
+
+            <button
+              onClick={handleExportMarkdownPlan}
+              disabled={tasks.length === 0}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <FileText className="w-4 h-4 text-[var(--color-accent)]" />
+              Export .md Plan
             </button>
           </div>
         </div>
@@ -552,51 +730,81 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
 
             {/* Task List Toolbar */}
             {tasks.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                  <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
-                    {pendingCount} pending
-                  </span>
-                  {doneCount > 0 && (
-                    <span>· {doneCount} completed</span>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="inline-flex rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setTaskFilter("all")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                        taskFilter === "all"
-                          ? "bg-[var(--color-accent)] text-white"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      All ({tasks.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTaskFilter("pending")}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
-                        taskFilter === "pending"
-                          ? "bg-[var(--color-accent)] text-white"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      Pending ({pendingCount})
-                    </button>
+              <div className="space-y-2 px-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <span className="font-mono tabular-nums font-medium text-[var(--text-primary)]">
+                      {pendingCount} pending
+                    </span>
+                    {doneCount > 0 && (
+                      <span>· {doneCount} completed</span>
+                    )}
                   </div>
 
-                  {doneCount > 0 && (
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setTaskFilter("all")}
+                        className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          taskFilter === "all"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        All ({tasks.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTaskFilter("pending")}
+                        className={`px-2.5 py-1 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          taskFilter === "pending"
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        Pending ({pendingCount})
+                      </button>
+                    </div>
+
+                    {doneCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearCompleted}
+                        className="px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-muted)] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        Clear completed
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter("all")}
+                    className={`px-2.5 py-1 rounded-lg border font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      categoryFilter === "all"
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    All Categories
+                  </button>
+                  {(Object.keys(CATEGORY_LABELS) as StudyTaskCategory[]).map((cat) => (
                     <button
+                      key={cat}
                       type="button"
-                      onClick={handleClearCompleted}
-                      className="px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-muted)] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                      onClick={() => setCategoryFilter(cat)}
+                      className={`px-2.5 py-1 rounded-lg border font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        categoryFilter === cat
+                          ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                          : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
                     >
-                      Clear completed
+                      {CATEGORY_LABELS[cat]}
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
             )}

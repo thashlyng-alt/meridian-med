@@ -32,6 +32,11 @@ import {
   Play,
   Pause,
   Sparkles,
+  TrendingUp,
+  Headphones,
+  Users,
+  Scissors,
+  Pill,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -77,11 +82,14 @@ import {
   INITIAL_DECKS,
   INITIAL_EXAMS,
   INITIAL_NOTEBOOK_SOURCES,
+  INITIAL_RESOURCE_VAULT,
   INITIAL_STUDY_TASKS,
   TRACK_LABELS,
   WORKSPACE_PRESETS,
+  getCourseMeta,
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
+import { buildOfflineDeckFromNotes } from "./utils/offlineStudyEngine";
 import { NotebookWorkspace, type SavedStudioEntry } from "./components/NotebookWorkspace";
 import { CaseOrganizer } from "./components/CaseOrganizer";
 import { CoursesHub } from "./components/CoursesHub";
@@ -111,6 +119,13 @@ import { SyncButton } from "./components/SyncButton";
 import { ClinicalToolkitModal, type CustomGuidelineItem } from "./components/ClinicalToolkitModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
+import { AiVignetteGeneratorView } from "./components/AiVignetteGeneratorView";
+import { MasteryAnalyticsView } from "./components/MasteryAnalyticsView";
+import { AudioPodcastView } from "./components/AudioPodcastView";
+import { PeerDiscussionView } from "./components/PeerDiscussionView";
+import { SurgicalMasterclassView } from "./components/SurgicalMasterclassView";
+import { AtlsResusSimulatorView } from "./components/AtlsResusSimulatorView";
+import { PharmacologyMatrixView } from "./components/PharmacologyMatrixView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
@@ -307,6 +322,13 @@ const V7_NEW_VIEWS: WorkspaceView[] = [
   "ward_log",
   "study_lab",
   "offline_backup",
+  "ai_vignettes",
+  "mastery_analytics",
+  "podcast_mode",
+  "peer_discussion",
+  "surgical_masterclass",
+  "atls_resus",
+  "pharmacology_matrix",
 ];
 
 
@@ -368,6 +390,13 @@ const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   arcade: "Med Arcade",
   ward_log: "Ward Logbook",
   offline_backup: "Offline & Sync Hub",
+  ai_vignettes: "AI Clinical Vignettes",
+  mastery_analytics: "Mastery Analytics",
+  podcast_mode: "Ward Podcast Audio",
+  peer_discussion: "Peer Case Board",
+  surgical_masterclass: "Surgical Masterclass",
+  atls_resus: "ATLS Trauma Resus",
+  pharmacology_matrix: "Pharmacology Matrix",
 };
 
 function processMeridianAction(
@@ -556,8 +585,8 @@ export default function App() {
       ...saved,
       visibleViews: views,
       courseOrder:
-        Array.isArray(saved.courseOrder) && saved.courseOrder.length === 6
-          ? saved.courseOrder
+        Array.isArray(saved.courseOrder) && saved.courseOrder.length >= 6
+          ? Array.from(new Set(["biomedical", ...saved.courseOrder]))
           : DEFAULT_USER_PROFILE.courseOrder,
       defaultView: safeDefaultView,
       notebookLayout: saved.notebookLayout || DEFAULT_USER_PROFILE.notebookLayout,
@@ -607,18 +636,52 @@ export default function App() {
     search: string;
     timestamp: number;
   } | null>(null);
+  const [focusedCaseJump, setFocusedCaseJump] = useState<{
+    caseId: string;
+    timestamp: number;
+  } | null>(null);
+  const [focusedDeckJump, setFocusedDeckJump] = useState<{
+    deckId: string;
+    timestamp: number;
+  } | null>(null);
   const [tailoredAtlasContext, setTailoredAtlasContext] =
     useState<TailoredLabContext | null>(null);
 
   const [cases, setCases] = useState<ClinicalCase[]>(() =>
     loadFromStorage(STORAGE_KEYS.cases, INITIAL_CASES)
   );
-  const [courseUploads, setCourseUploads] = useState<CourseUpload[]>(() =>
-    loadFromStorage(STORAGE_KEYS.courseUploads, INITIAL_COURSE_UPLOADS)
-  );
-  const [sources, setSources] = useState<NotebookSource[]>(() =>
-    loadFromStorage(STORAGE_KEYS.sources, INITIAL_NOTEBOOK_SOURCES)
-  );
+  const [courseUploads, setCourseUploads] = useState<CourseUpload[]>(() => {
+    const loaded = loadFromStorage(STORAGE_KEYS.courseUploads, INITIAL_COURSE_UPLOADS);
+    try {
+      if (!localStorage.getItem("meridian_med_lecture_sync_v2")) {
+        const seenIds = new Set(loaded.map((u) => u.id));
+        const seenTitles = new Set(loaded.map((u) => u.title.toLowerCase().trim()));
+        const missing = INITIAL_COURSE_UPLOADS.filter(
+          (u) => !seenIds.has(u.id) && !seenTitles.has(u.title.toLowerCase().trim())
+        );
+        return [...missing, ...loaded];
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    return loaded;
+  });
+  const [sources, setSources] = useState<NotebookSource[]>(() => {
+    const loaded = loadFromStorage(STORAGE_KEYS.sources, INITIAL_NOTEBOOK_SOURCES);
+    try {
+      if (!localStorage.getItem("meridian_med_lecture_sync_v2")) {
+        const seenIds = new Set(loaded.map((s) => s.id));
+        const seenTitles = new Set(loaded.map((s) => s.title.toLowerCase().trim()));
+        const missing = INITIAL_NOTEBOOK_SOURCES.filter(
+          (s) => !seenIds.has(s.id) && !seenTitles.has(s.title.toLowerCase().trim())
+        );
+        return [...missing, ...loaded];
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    return loaded;
+  });
   const [sessions, setSessions] = useState<StudySession[]>(() => {
     const saved = loadFromStorage<StudySession[]>(STORAGE_KEYS.sessions, []);
     if (saved.length === 0) return [createEmptySession("uct_clinical")];
@@ -652,9 +715,26 @@ export default function App() {
   const [wardSavedArticles, setWardSavedArticles] = useState<SavedResearchItem[]>(() =>
     loadFromStorage(STORAGE_KEYS.wardSavedArticles, [])
   );
-  const [resourceVault, setResourceVault] = useState<ResourceVaultItem[]>(() =>
-    loadFromStorage(STORAGE_KEYS.resourceVault, [])
-  );
+  const [resourceVault, setResourceVault] = useState<ResourceVaultItem[]>(() => {
+    const loaded = loadFromStorage<ResourceVaultItem[]>(
+      STORAGE_KEYS.resourceVault,
+      INITIAL_RESOURCE_VAULT
+    );
+    try {
+      if (!localStorage.getItem("meridian_med_lecture_sync_v2")) {
+        const seenIds = new Set(loaded.map((r) => r.id));
+        const seenTitles = new Set(loaded.map((r) => r.title.toLowerCase().trim()));
+        const missing = INITIAL_RESOURCE_VAULT.filter(
+          (r) => !seenIds.has(r.id) && !seenTitles.has(r.title.toLowerCase().trim())
+        );
+        localStorage.setItem("meridian_med_lecture_sync_v2", "1");
+        return [...missing, ...loaded];
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    return loaded;
+  });
   const [tailoredExams, setTailoredExams] = useState<TailoredExamPaper[]>(() =>
     loadFromStorage(STORAGE_KEYS.tailoredExams, [])
   );
@@ -1292,10 +1372,23 @@ export default function App() {
   };
 
   const handleAddSource = (src: Omit<NotebookSource, "id" | "addedAt">) => {
-    setSources((prev) => [
-      { ...src, id: `src-${Date.now()}`, addedAt: Date.now() },
-      ...prev,
-    ]);
+    const normTitle = src.title.toLowerCase().trim();
+    setSources((prev) => {
+      const existing = prev.find((s) => s.title.toLowerCase().trim() === normTitle);
+      if (existing) {
+        return prev.map((s) =>
+          s.id === existing.id
+            ? {
+                ...s,
+                content:
+                  src.content.length > s.content.length ? src.content : s.content,
+                selected: true,
+              }
+            : s
+        );
+      }
+      return [{ ...src, id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, addedAt: Date.now() }, ...prev];
+    });
   };
 
   const handleSendMessage = useCallback(
@@ -1356,9 +1449,48 @@ export default function App() {
       let capturedThinkingDurationMs: number | undefined;
 
       try {
-        const activeSources = sources
+        const selectedNotebookSources = sources
           .filter((s) => s.selected)
           .map((s) => ({ title: s.title, kind: s.kind, content: s.content }));
+
+        // Also make Main Courses & Resources Vault lecture notes available to AI if not explicitly unchecked in Notebook
+        const allNotebookTitles = new Set(
+          sources.map((s) => s.title.toLowerCase().trim())
+        );
+        const extraCourseSources = courseUploads
+          .filter(
+            (u) =>
+              !allNotebookTitles.has(u.title.toLowerCase().trim()) &&
+              u.content.trim().length > 40
+          )
+          .slice(0, 4)
+          .map((u) => ({
+            title: u.title,
+            kind: "lecture_notes",
+            content: `[Main Course: ${u.courseId}]\n${u.content}`,
+          }));
+        const seenExtraTitles = new Set([
+          ...allNotebookTitles,
+          ...extraCourseSources.map((s) => s.title.toLowerCase().trim()),
+        ]);
+        const extraVaultSources = resourceVault
+          .filter(
+            (r) =>
+              !seenExtraTitles.has(r.title.toLowerCase().trim()) &&
+              (r.aiSummary || r.previewText).trim().length > 40
+          )
+          .slice(0, 3)
+          .map((r) => ({
+            title: r.title,
+            kind: "lecture_notes",
+            content: r.aiSummary ? `${r.aiSummary}\n\n${r.previewText}` : r.previewText,
+          }));
+
+        const activeSources = [
+          ...selectedNotebookSources,
+          ...extraCourseSources,
+          ...extraVaultSources,
+        ];
 
         const nowMs = Date.now();
         const dueDecks = decks
@@ -1596,8 +1728,9 @@ export default function App() {
       pendingTaskCount,
       openCaseObjectiveCount,
       cases,
+      courseUploads,
+      resourceVault,
       exams,
-      resourceVault.length,
       quizzes.length,
       customUWorldBanks.length,
       studyStats.currentStreakDays,
@@ -1622,6 +1755,20 @@ export default function App() {
   const handleToggleSource = (id: string) => {
     setSources((prev) =>
       prev.map((s) => (s.id === id ? { ...s, selected: !s.selected } : s))
+    );
+  };
+
+  const handleBulkSelectSources = (
+    mode: "all" | "none" | "only_ids",
+    ids?: string[]
+  ) => {
+    const idSet = ids ? new Set(ids) : null;
+    setSources((prev) =>
+      prev.map((s) => {
+        if (mode === "all") return { ...s, selected: true };
+        if (mode === "none") return { ...s, selected: false };
+        return { ...s, selected: Boolean(idSet?.has(s.id)) };
+      })
     );
   };
 
@@ -1685,6 +1832,316 @@ export default function App() {
     setActiveView("notebook");
     handleSendMessage(
       `I've imported my course notes on **"${upload.title}"** (${upload.courseId}). Synthesize the core concepts, outline high-yield exam traps, and create a structured study summary based strictly on this material.`,
+      undefined,
+      "synthesis"
+    );
+  };
+
+  const handleAddCourseUploadUnified = (u: Omit<CourseUpload, "id" | "addedAt">) => {
+    const now = Date.now();
+    const created: CourseUpload = { ...u, id: `cu-${now}`, addedAt: now };
+    setCourseUploads((prev) => [created, ...prev]);
+
+    // Mirror into Notebook Sources (active) and Resources Vault so AI & Vault immediately see it
+    if (u.content.trim().length > 20) {
+      handleAddSource({
+        title: u.title,
+        kind: "lecture_notes",
+        systemTag: "all",
+        selected: true,
+        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${u.content}`,
+      });
+      setResourceVault((prev) => {
+        const norm = u.title.toLowerCase().trim();
+        if (prev.some((r) => r.title.toLowerCase().trim() === norm)) return prev;
+        const newVaultItem: ResourceVaultItem = {
+          id: `rv-${created.id}`,
+          title: u.title,
+          fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim() || "notes"}.md`,
+          mimeType: "text/markdown",
+          sizeBytes: new TextEncoder().encode(u.content).length,
+          category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
+          subjectTag: getCourseMeta(u.courseId, profile).shortTitle || "Basic Sciences (Integrated)",
+          previewText: u.content,
+          aiSummary: u.content.slice(0, 600),
+          addedAt: now,
+        };
+        return [newVaultItem, ...prev];
+      });
+    }
+  };
+
+  const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
+    const cleanTitle = nextTitleRaw.trim();
+    if (!cleanTitle) return;
+    const existing = courseUploads.find((u) => u.id === id);
+    if (!existing || existing.title === cleanTitle) return;
+    const oldNorm = existing.title.toLowerCase().trim();
+
+    setCourseUploads((prev) =>
+      prev.map((u) => (u.id === id ? { ...u, title: cleanTitle } : u))
+    );
+    setSources((prev) =>
+      prev.map((s) =>
+        s.title.toLowerCase().trim() === oldNorm
+          ? { ...s, title: cleanTitle.slice(0, 80) }
+          : s
+      )
+    );
+    setResourceVault((prev) =>
+      prev.map((r) =>
+        r.id === `rv-${id}` || r.title.toLowerCase().trim() === oldNorm
+          ? { ...r, title: cleanTitle }
+          : r
+      )
+    );
+  };
+
+  const handleDeleteCourseUploadUnified = (id: string, removeEverywhere = false) => {
+    const target = courseUploads.find((u) => u.id === id);
+    setCourseUploads((prev) => prev.filter((u) => u.id !== id));
+    if (removeEverywhere && target) {
+      const oldNorm = target.title.toLowerCase().trim();
+      setResourceVault((prev) =>
+        prev.filter((r) => r.id !== `rv-${id}` && r.title.toLowerCase().trim() !== oldNorm)
+      );
+      setSources((prev) =>
+        prev.filter((s) => s.title.toLowerCase().trim() !== oldNorm)
+      );
+    }
+  };
+
+  const handleDeleteVaultItemUnified = (item: ResourceVaultItem, removeEverywhere = false) => {
+    setResourceVault((prev) => prev.filter((r) => r.id !== item.id));
+    if (removeEverywhere) {
+      const oldNorm = item.title.toLowerCase().trim();
+      setCourseUploads((prev) =>
+        prev.filter((c) => c.id !== `cu-rv-${item.id}` && `rv-${c.id}` !== item.id && c.title.toLowerCase().trim() !== oldNorm)
+      );
+      setSources((prev) =>
+        prev.filter((s) => s.title.toLowerCase().trim() !== oldNorm)
+      );
+    }
+  };
+
+  const handleSaveResourceVaultUnified = (next: ResourceVaultItem[]) => {
+    const prevById = new Map(resourceVault.map((p) => [p.id, p]));
+    const added = next.filter((n) => !prevById.has(n.id));
+    setResourceVault(next);
+
+    // Sync any inline title renames from Vault back to Main Courses & Notebook AI
+    const renamedPairs: Array<{ oldNorm: string; newTitle: string }> = [];
+    for (const item of next) {
+      const old = prevById.get(item.id);
+      if (old && old.title !== item.title && item.title.trim()) {
+        renamedPairs.push({
+          oldNorm: old.title.toLowerCase().trim(),
+          newTitle: item.title.trim(),
+        });
+      }
+    }
+    if (renamedPairs.length > 0) {
+      setCourseUploads((cuPrev) =>
+        cuPrev.map((c) => {
+          const hit = renamedPairs.find((p) => p.oldNorm === c.title.toLowerCase().trim());
+          return hit ? { ...c, title: hit.newTitle } : c;
+        })
+      );
+      setSources((srcPrev) =>
+        srcPrev.map((s) => {
+          const hit = renamedPairs.find((p) => p.oldNorm === s.title.toLowerCase().trim());
+          return hit ? { ...s, title: hit.newTitle.slice(0, 80) } : s;
+        })
+      );
+    }
+
+    if (added.length > 0) {
+      setCourseUploads((cuPrev) => {
+        const seenTitles = new Set(cuPrev.map((c) => c.title.toLowerCase().trim()));
+        const newCourseItems: CourseUpload[] = [];
+        for (const item of added) {
+          const norm = item.title.toLowerCase().trim();
+          const textBody = (item.aiSummary || item.previewText || "").trim();
+          if (
+            !seenTitles.has(norm) &&
+            textBody.length > 20 &&
+            !/^\[(?:File Archived|Archived)/i.test(textBody)
+          ) {
+            newCourseItems.push({
+              id: `cu-rv-${item.id}`,
+              courseId: "biomedical",
+              kind: item.category === "clinical_guideline" ? "resource" : "lecture_notes",
+              termPeriod: "sem5",
+              title: item.title,
+              content: textBody,
+              addedAt: item.addedAt || Date.now(),
+            });
+          }
+        }
+        return newCourseItems.length > 0 ? [...newCourseItems, ...cuPrev] : cuPrev;
+      });
+    }
+  };
+
+  const handleSyncCoursesToVault = (): number => {
+    const seenTitles = new Set(resourceVault.map((r) => r.title.toLowerCase().trim()));
+    const additions: ResourceVaultItem[] = [];
+    for (const u of [...courseUploads, ...INITIAL_COURSE_UPLOADS]) {
+      const norm = u.title.toLowerCase().trim();
+      if (!seenTitles.has(norm) && u.content.trim().length > 20) {
+        seenTitles.add(norm);
+        additions.push({
+          id: `rv-${u.id}`,
+          title: u.title,
+          fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim()}.md`,
+          mimeType: "text/markdown",
+          sizeBytes: new TextEncoder().encode(u.content).length,
+          category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
+          subjectTag:
+            u.courseId === "biomedical"
+              ? "Basic Sciences (Integrated)"
+              : getCourseMeta(u.courseId, profile).shortTitle,
+          previewText: u.content,
+          aiSummary: u.content.slice(0, 600),
+          addedAt: u.addedAt,
+        });
+      }
+    }
+    if (additions.length > 0) {
+      setResourceVault((prev) => [...additions, ...prev]);
+    }
+    return additions.length;
+  };
+
+  const handleOpenVaultItemsInNotebook = (vaultItems: ResourceVaultItem[]) => {
+    if (!vaultItems || vaultItems.length === 0) return;
+    vaultItems.forEach((item) => {
+      const body = [item.aiSummary ? `SUMMARY:\n${item.aiSummary}` : "", item.previewText]
+        .filter(Boolean)
+        .join("\n\n");
+      if (body.trim()) {
+        handleAddSource({
+          title: item.title.slice(0, 80),
+          kind: "lecture_notes",
+          systemTag: "all",
+          selected: true,
+          content: body.slice(0, 24000),
+        });
+      }
+    });
+    setActiveView("notebook");
+  };
+
+  const handleRestoreAllLectureNotes = () => {
+    // 1. Ensure all INITIAL_COURSE_UPLOADS are in courseUploads
+    setCourseUploads((prev) => {
+      const seenTitles = new Set(prev.map((u) => u.title.toLowerCase().trim()));
+      const missing = INITIAL_COURSE_UPLOADS.filter(
+        (u) => !seenTitles.has(u.title.toLowerCase().trim())
+      );
+      return [...missing, ...prev];
+    });
+
+    // 2. Ensure all INITIAL_RESOURCE_VAULT & courseUploads are in resourceVault
+    handleSyncCoursesToVault();
+
+    // 3. Merge INITIAL_NOTEBOOK_SOURCES, courseUploads, and resourceVault into active Notebook sources
+    const candidateSources: Array<Omit<NotebookSource, "id" | "addedAt"> & { id?: string }> = [
+      ...INITIAL_NOTEBOOK_SOURCES,
+      ...courseUploads.map((u) => ({
+        title: u.title,
+        kind: "lecture_notes" as const,
+        systemTag: "all" as const,
+        selected: true,
+        content: `[Course Resource: ${u.courseId}]\n${u.content}`,
+      })),
+      ...resourceVault
+        .filter((r) => (r.aiSummary || r.previewText).trim().length > 30)
+        .map((r) => ({
+          title: r.title,
+          kind: "lecture_notes" as const,
+          systemTag: "all" as const,
+          selected: true,
+          content: r.aiSummary ? `${r.aiSummary}\n\n${r.previewText}` : r.previewText,
+        })),
+    ];
+
+    setSources((prev) => {
+      const next = [...prev];
+      const byTitle = new Map<string, number>();
+      next.forEach((s, i) => byTitle.set(s.title.toLowerCase().trim(), i));
+
+      for (const cand of candidateSources) {
+        const key = cand.title.toLowerCase().trim();
+        const existingIdx = byTitle.get(key);
+        if (existingIdx !== undefined) {
+          const cur = next[existingIdx];
+          const isStub = cur.content.length < 300 || /\[(?:File Archived|Archived|Scanned)/i.test(cur.content);
+          next[existingIdx] = {
+            ...cur,
+            selected: true,
+            content: isStub && cand.content.length > cur.content.length ? cand.content : cur.content,
+          };
+        } else {
+          byTitle.set(key, next.length);
+          next.unshift({
+            id: cand.id || `src-sync-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            title: cand.title,
+            kind: cand.kind,
+            systemTag: cand.systemTag,
+            content: cand.content,
+            selected: true,
+            pinned: false,
+            addedAt: Date.now(),
+          });
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleEnrichSource = (sourceId: string) => {
+    const src = sources.find((s) => s.id === sourceId);
+    if (!src) return;
+    const titleLower = src.title.toLowerCase();
+
+    // Try matching against rich course uploads, vault items, or initial lecture notes
+    const richPool = [
+      ...courseUploads.map((u) => ({ title: u.title, content: u.content })),
+      ...INITIAL_COURSE_UPLOADS.map((u) => ({ title: u.title, content: u.content })),
+      ...INITIAL_NOTEBOOK_SOURCES.map((n) => ({ title: n.title, content: n.content })),
+      ...resourceVault.map((r) => ({ title: r.title, content: r.aiSummary || r.previewText })),
+    ];
+
+    const keywords = titleLower
+      .replace(/[^a-z0-9 ]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4);
+
+    const bestMatch = richPool.find((item) => {
+      const itemLower = item.title.toLowerCase();
+      if (item.content.length < 300) return false;
+      return keywords.some((kw) => itemLower.includes(kw));
+    });
+
+    if (bestMatch) {
+      setSources((prev) =>
+        prev.map((s) =>
+          s.id === sourceId
+            ? {
+                ...s,
+                selected: true,
+                content: bestMatch.content,
+              }
+            : s
+        )
+      );
+      return;
+    }
+
+    // Fallback: ask the AI to generate a comprehensive slide-by-slide briefing for this source title
+    handleSendMessage(
+      `My notebook source **"${src.title}"** needs a complete, high-yield UCT MBChB lecture note and learning-objective breakdown. Deliver a comprehensive slide-by-slide study guide covering pathophysiology, diagnostic criteria/NHLS cutoffs, South African STG management, and exam traps.`,
       undefined,
       "synthesis"
     );
@@ -1826,6 +2283,32 @@ export default function App() {
     );
   };
 
+  const handleUpdateCard = (deckId: string, updatedCard: Flashcard) => {
+    setDecks((prev) =>
+      prev.map((deck) =>
+        deck.id === deckId
+          ? {
+              ...deck,
+              cards: deck.cards.map((c) => (c.id === updatedCard.id ? updatedCard : c)),
+            }
+          : deck
+      )
+    );
+  };
+
+  const handleDeleteCard = (deckId: string, cardId: string) => {
+    setDecks((prev) =>
+      prev.map((deck) =>
+        deck.id === deckId
+          ? {
+              ...deck,
+              cards: deck.cards.filter((c) => c.id !== cardId),
+            }
+          : deck
+      )
+    );
+  };
+
   const handleAskTutorAboutCard = (card: Flashcard, deckTitle: string) => {
     setActiveView("notebook");
     handleSendMessage(
@@ -1923,31 +2406,48 @@ export default function App() {
     setActiveView("anatomy");
   };
 
-  const handleGenerateCardsFromCase = async (c: ClinicalCase) => {
-    try {
-      const notes = `${c.title}\n${c.patientVignette}\nObjectives:\n${c.learningObjectives
-        .map((o) => o.text)
-        .join("\n")}\nSlides:\n${c.slideSummaries.join("\n")}\nPearls:\n${c.ambossPearls.join("\n")}`;
-      const resp = await fetch("/api/ai/flashcards", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topicOrNotes: notes.slice(0, 4200),
-          track,
-          count: 5,
-        }),
-      });
-      const data = await resp.json();
-      if (resp.ok && Array.isArray(data.cards)) {
-        handleSaveCardsToRecall(
-          data.deckTitle || c.title,
-          data.specialty || c.systemTag,
-          data.cards
-        );
+  const handleGenerateCardsFromCase = async (c: ClinicalCase): Promise<boolean> => {
+    const notes = `${c.title}\n${c.patientVignette}\nObjectives:\n${c.learningObjectives
+      .map((o) => o.text)
+      .join("\n")}\nSlides:\n${c.slideSummaries.join("\n")}\nPearls:\n${c.ambossPearls.join("\n")}`;
+
+    if (navigator.onLine) {
+      try {
+        const resp = await fetch("/api/ai/flashcards", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topicOrNotes: notes.slice(0, 4200),
+            track,
+            count: 5,
+          }),
+        });
+        const data = await resp.json();
+        if (resp.ok && Array.isArray(data.cards) && data.cards.length > 0) {
+          handleSaveCardsToRecall(
+            data.deckTitle || c.title,
+            data.specialty || c.systemTag,
+            data.cards
+          );
+          return true;
+        }
+      } catch {
+        // Fall back to deterministic offline flashcard extraction below
       }
-    } catch {
-      // ignore silent failure
     }
+
+    const offlineDeck = buildOfflineDeckFromNotes({
+      rawText: notes,
+      deckTitle: c.title,
+      specialty: c.systemTag,
+      maxCards: 8,
+    });
+    if (offlineDeck.cards.length > 0) {
+      setDecks((prev) => [offlineDeck, ...prev]);
+      setActiveView("recall");
+      return true;
+    }
+    return false;
   };
 
   const handleExportWorkspace = () => {
@@ -2140,6 +2640,48 @@ export default function App() {
         shortLabel: "Offline Hub",
         icon: isOnline ? HardDriveDownload : WifiOff,
         badge: askLaterQueue.length || undefined,
+      },
+      ai_vignettes: {
+        id: "ai_vignettes",
+        label: "AI Clinical Vignettes",
+        shortLabel: "Vignettes",
+        icon: Sparkles,
+      },
+      mastery_analytics: {
+        id: "mastery_analytics",
+        label: "Mastery Analytics",
+        shortLabel: "Mastery",
+        icon: TrendingUp,
+      },
+      podcast_mode: {
+        id: "podcast_mode",
+        label: "Ward Podcast Audio",
+        shortLabel: "Podcast",
+        icon: Headphones,
+      },
+      peer_discussion: {
+        id: "peer_discussion",
+        label: "Peer Case Board",
+        shortLabel: "Peer Board",
+        icon: Users,
+      },
+      surgical_masterclass: {
+        id: "surgical_masterclass",
+        label: "Surgical Masterclass",
+        shortLabel: "Surgery",
+        icon: Scissors,
+      },
+      atls_resus: {
+        id: "atls_resus",
+        label: "ATLS Trauma Resus",
+        shortLabel: "ATLS Resus",
+        icon: ShieldAlert,
+      },
+      pharmacology_matrix: {
+        id: "pharmacology_matrix",
+        label: "Pharmacology Matrix",
+        shortLabel: "Pharm",
+        icon: Pill,
       },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
@@ -2559,6 +3101,7 @@ export default function App() {
                 setProfile((p) => ({ ...p, notebookLayout: layout }))
               }
               onToggleSource={handleToggleSource}
+              onBulkSelectSources={handleBulkSelectSources}
               onAddSource={handleAddSource}
               onDeleteSource={handleDeleteSource}
               onTogglePinSource={handleTogglePinSource}
@@ -2579,6 +3122,8 @@ export default function App() {
               onSaveStudioLibrary={setStudioLibrary}
               courseUploads={courseUploads}
               onImportCourseUploads={handleImportCourseUploadsToSources}
+              onEnrichSource={handleEnrichSource}
+              onRestoreAllLectureNotes={handleRestoreAllLectureNotes}
             />
           )}
 
@@ -2588,11 +3133,17 @@ export default function App() {
               sources={sources}
               track={track}
               profile={profile}
+              focusedCaseJump={focusedCaseJump}
               onAddCases={(newCases) =>
                 setCases((prev) => [...newCases, ...prev])
               }
               onToggleObjective={handleToggleCaseObjective}
               onAddObjectiveToCase={handleAddObjectiveToCase}
+              onUpdateCase={(updatedCase) =>
+                setCases((prev) =>
+                  prev.map((c) => (c.id === updatedCase.id ? updatedCase : c))
+                )
+              }
               onTogglePinCase={handleTogglePinCase}
               onMoveCase={handleMoveCase}
               onDeleteCase={(caseId) =>
@@ -2617,15 +3168,9 @@ export default function App() {
               track={track}
               uploads={courseUploads}
               cases={cases}
-              onAddUpload={(u) =>
-                setCourseUploads((prev) => [
-                  { ...u, id: `cu-${Date.now()}`, addedAt: Date.now() },
-                  ...prev,
-                ])
-              }
-              onDeleteUpload={(id) =>
-                setCourseUploads((prev) => prev.filter((u) => u.id !== id))
-              }
+              onAddUpload={handleAddCourseUploadUnified}
+              onRenameUpload={handleRenameCourseUploadUnified}
+              onDeleteUpload={handleDeleteCourseUploadUnified}
               onAddCases={(newCases) =>
                 setCases((prev) => [...newCases, ...prev])
               }
@@ -2650,6 +3195,9 @@ export default function App() {
               onToggleDarkMode={toggleDarkLight}
               onAskStudyBuddy={handleAskStudyBuddyFromAtlas}
               onLogWeakSpot={handleLogWeakSpot}
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
             />
           )}
 
@@ -2659,6 +3207,13 @@ export default function App() {
               sources={sources}
               cases={cases}
               onLogWeakSpot={handleLogWeakSpot}
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
+              onAskTutor={(prompt) => {
+                setActiveView("notebook");
+                handleSendMessage(prompt, undefined, "synthesis");
+              }}
             />
           )}
 
@@ -2668,6 +3223,9 @@ export default function App() {
               exams={exams}
               sources={sources}
               track={track}
+              decks={decks}
+              cases={cases}
+              weakSpots={weakSpots}
               onAddTask={(t) =>
                 setTasks((p) => [...p, { ...t, id: `task-${Date.now()}` }])
               }
@@ -2708,12 +3266,15 @@ export default function App() {
               decks={decks}
               track={track}
               weakSpots={weakSpots}
+              focusedDeckJump={focusedDeckJump}
               onAddDeck={(deck) => setDecks((p) => [deck, ...p])}
               onAddCardToDeck={(deckId, card) =>
                 setDecks((p) =>
                   p.map((d) => (d.id === deckId ? { ...d, cards: [card, ...d.cards] } : d))
                 )
               }
+              onUpdateCard={handleUpdateCard}
+              onDeleteCard={handleDeleteCard}
               onDeleteDeck={(id) =>
                 setDecks((p) => p.filter((d) => d.id !== id))
               }
@@ -2729,12 +3290,26 @@ export default function App() {
               profile={profile}
               attempts={osceAttempts}
               onSaveAttempts={setOsceAttempts}
+              cases={cases}
+              sources={sources}
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
+              onLogWeakSpot={handleLogWeakSpot}
             />
           )}
 
           {activeView === "diagnostics_lab" && (
             <ClinicalDiagnosticsLab
               profile={profile}
+              onSaveCardsToRecall={(title, specialty, cards) =>
+                handleSaveCardsToRecall(title, specialty, cards, true)
+              }
+              onAskTutor={(prompt) => {
+                setActiveView("notebook");
+                handleSendMessage(prompt, undefined, "synthesis");
+              }}
+              onLogWeakSpot={handleLogWeakSpot}
             />
           )}
 
@@ -2783,7 +3358,7 @@ export default function App() {
               items={resourceVault}
               tailoredExams={tailoredExams}
               exams={exams}
-              onSaveItems={setResourceVault}
+              onSaveItems={handleSaveResourceVaultUnified}
               onSaveTailoredExams={setTailoredExams}
               onAddSourceToNotebook={handleAddSource}
               onSaveCardsToRecall={handleSaveCardsToRecall}
@@ -2795,6 +3370,9 @@ export default function App() {
                 ]);
               }}
               onLogWeakSpot={handleLogWeakSpot}
+              onSyncFromCourses={handleSyncCoursesToVault}
+              onOpenNotebookWithItems={handleOpenVaultItemsInNotebook}
+              onDeleteItemSynced={handleDeleteVaultItemUnified}
             />
           )}
 
@@ -2861,6 +3439,9 @@ export default function App() {
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
+              onAddTaskToPlanner={(t) =>
+                setTasks((prev) => [{ ...t, id: `task-${Date.now()}` }, ...prev])
+              }
               osceAttempts={osceAttempts}
             />
           )}
@@ -2902,6 +3483,52 @@ export default function App() {
               smartSetsCount={smartStudySets.length}
               syncStatus={sync.status}
               lastSyncedAt={sync.lastSyncedAt}
+            />
+          )}
+
+          {activeView === "ai_vignettes" && (
+            <AiVignetteGeneratorView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "AI Generated Vignette",
+                  "Clinical Board Review",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.back,
+                    highYieldTag: "ai_vignette",
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "mastery_analytics" && <MasteryAnalyticsView />}
+
+          {activeView === "podcast_mode" && <AudioPodcastView />}
+
+          {activeView === "peer_discussion" && <PeerDiscussionView />}
+
+          {activeView === "surgical_masterclass" && <SurgicalMasterclassView />}
+
+          {activeView === "atls_resus" && <AtlsResusSimulatorView />}
+
+          {activeView === "pharmacology_matrix" && (
+            <PharmacologyMatrixView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Pharmacology Flashcard",
+                  "Clinical Therapeutics",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
             />
           )}
 
@@ -3008,6 +3635,29 @@ export default function App() {
           setWardJumpTarget({ subTab: "lexicon", search: term, timestamp: Date.now() });
           setActiveView("ward_log");
         }}
+        sources={sources}
+        courseUploads={courseUploads}
+        resourceVault={resourceVault}
+        cases={cases}
+        decks={decks}
+        onOpenSourceInNotebook={(item) => {
+          handleAddSource({
+            title: item.title,
+            content: item.content,
+            kind: item.kind,
+            systemTag: "all",
+            selected: true,
+          });
+          setActiveView("notebook");
+        }}
+        onOpenCaseItem={(clinicalCase) => {
+          setFocusedCaseJump({ caseId: clinicalCase.id, timestamp: Date.now() });
+          setActiveView("cases");
+        }}
+        onOpenDeckItem={(deckId) => {
+          setFocusedDeckJump({ deckId, timestamp: Date.now() });
+          setActiveView("recall");
+        }}
       />
 
       <ReadinessBriefingModal
@@ -3022,6 +3672,21 @@ export default function App() {
         onJumpToView={(view, studyLabTab) => {
           if (studyLabTab) setStudyLabInitialTab(studyLabTab);
           setActiveView(view);
+        }}
+        onScheduleWeakSpot={(topic, detail) => {
+          setTasks((prev) => [
+            {
+              id: `task-${Date.now()}`,
+              title: `Weak Spot Drill: ${topic}`,
+              category: "recall",
+              dayLabel: "Today",
+              suggestedTime: "18:00",
+              durationMinutes: 20,
+              completed: false,
+              gentleTip: detail || topic,
+            },
+            ...prev,
+          ]);
         }}
       />
 

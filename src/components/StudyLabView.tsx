@@ -49,6 +49,7 @@ import type {
   MnemonicItem,
   SavedMnemonicSet,
   StudyStats,
+  StudyTask,
   AskLaterItem,
   TurboStudyPack,
   SmartStudySet,
@@ -108,6 +109,7 @@ interface StudyLabViewProps {
     specialty: string,
     cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
   ) => void;
+  onAddTaskToPlanner?: (task: Omit<StudyTask, "id">) => void;
   osceAttempts?: Array<{ stationTitle?: string; specialty?: string; scorePct?: number }>;
 }
 
@@ -256,10 +258,13 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   customUWorldBanks = [],
   onSaveCustomUWorldBanks,
   onSaveCardsToRecall,
+  onAddTaskToPlanner,
   osceAttempts: syncedOsceAttempts,
 }) => {
   const [activeTab, setActiveTab] = useState<StudyLabTab>(initialTab || "quiz");
   const [requestedSmartSet, setRequestedSmartSet] = useState<SmartStudySet | null>(null);
+  const [scheduledWeakIds, setScheduledWeakIds] = useState<Record<string, boolean>>({});
+  const [cardSavedWeakIds, setCardSavedWeakIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
@@ -2296,7 +2301,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                           {w.detail}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => {
@@ -2308,6 +2313,51 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                         >
                           Quiz Topic
                         </button>
+                        {onSaveCardsToRecall && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveCardsToRecall(
+                                `Weak Spot: ${w.topic.slice(0, 36)}`,
+                                "Targeted Review",
+                                [
+                                  {
+                                    front: `Weak Spot Review (${w.topic}): Key reasoning & red flags?`,
+                                    back: w.detail || `Review core diagnostic criteria, differentials, and SA STG management for ${w.topic}.`,
+                                    clinicalPearl: `Logged ${w.missCount}x from ${w.source} — retest after 24 hours.`,
+                                    highYieldTag: w.topic.slice(0, 32),
+                                  },
+                                ]
+                              );
+                              setCardSavedWeakIds((prev) => ({ ...prev, [w.id]: true }));
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            {cardSavedWeakIds[w.id] ? "Card Saved ✓" : "Make Card"}
+                          </button>
+                        )}
+                        {onAddTaskToPlanner && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onAddTaskToPlanner({
+                                title: `Remediation Drill: ${w.topic}`,
+                                category: "qbank",
+                                dayLabel: "Today",
+                                suggestedTime: "19:00",
+                                durationMinutes: 20,
+                                gentleTip: w.detail.slice(0, 120),
+                                completed: false,
+                              });
+                              setScheduledWeakIds((prev) => ({ ...prev, [w.id]: true }));
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Calendar className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            {scheduledWeakIds[w.id] ? "Scheduled ✓" : "+ Planner"}
+                          </button>
+                        )}
                         {onResolveWeakSpot && (
                           <button
                             type="button"
@@ -2360,6 +2410,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
             weakSpots={weakSpots}
             onLogWeakSpot={onLogWeakSpot}
             onQueueAskLater={onQueueAskLater}
+            onSaveCardsToRecall={onSaveCardsToRecall}
             requestedSet={requestedSmartSet}
           />
         )}

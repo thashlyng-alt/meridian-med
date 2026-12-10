@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   Cloud,
   CloudUpload,
+  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -23,6 +24,7 @@ import {
   Lock,
   PackageCheck,
   Pause,
+  Pencil,
   Play,
   Plus,
   Printer,
@@ -98,6 +100,9 @@ interface ResourcesVaultViewProps {
     source: WeakSpotTopic["source"],
     detail: string
   ) => void;
+  onSyncFromCourses?: () => number;
+  onOpenNotebookWithItems?: (items: ResourceVaultItem[]) => void;
+  onDeleteItemSynced?: (item: ResourceVaultItem, removeEverywhere: boolean) => void;
 }
 
 const CATEGORY_LABELS: Record<ResourceCategory, string> = {
@@ -138,6 +143,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   onSaveCardsToRecall,
   onAddTasksToPlanner,
   onLogWeakSpot,
+  onSyncFromCourses,
+  onOpenNotebookWithItems,
+  onDeleteItemSynced,
 }) => {
   const [subTab, setSubTab] = useState<VaultSubTab>("resources");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -226,6 +234,14 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [showExamPrintModal, setShowExamPrintModal] = useState(false);
   const [printIncludeMemo, setPrintIncludeMemo] = useState(true);
 
+  // Synced Delete & Inline Metadata Editor
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editCat, setEditCat] = useState<ResourceCategory>("lecture_notes");
+  const [editSubject, setEditSubject] = useState<string>("Basic Sciences (Integrated)");
+  const [editYear, setEditYear] = useState("");
+
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerTotalSeconds, setTimerTotalSeconds] = useState(0);
   const [timerSecondsLeft, setTimerSecondsLeft] = useState(0);
@@ -234,6 +250,28 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const showToast = (msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(null), 3800);
+  };
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setElapsedSeconds((s) => s + 1);
+      setTimerSecondsLeft((left) => {
+        if (timerTotalSeconds <= 0) return 0;
+        if (left <= 1) {
+          setTimerRunning(false);
+          return 0;
+        }
+        return left - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, timerTotalSeconds]);
+
+  const formatTimerClock = (totalSec: number) => {
+    const mins = Math.floor(Math.max(0, totalSec) / 60);
+    const secs = Math.max(0, totalSec) % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
   const handleFilesUpload = async (
@@ -289,10 +327,35 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       }
 
       onSaveItems([...newItems, ...items]);
+
+      // Auto-sync uploaded lecture notes & guidelines into active Notebook AI sources
+      let syncedCount = 0;
+      for (const item of newItems) {
+        if (
+          item.category === "lecture_notes" ||
+          item.category === "ashraaf_basic_science" ||
+          item.category === "clinical_guideline" ||
+          item.category === "past_paper_summary"
+        ) {
+          const payload = await getVaultFilePayload(item.id);
+          const textBody = payload?.fullText || item.previewText;
+          if (textBody && textBody.trim().length > 20) {
+            onAddSourceToNotebook({
+              title: item.title.slice(0, 80),
+              kind: "lecture_notes",
+              systemTag: "all",
+              selected: true,
+              content: textBody.slice(0, 24000),
+            });
+            syncedCount += 1;
+          }
+        }
+      }
+
       showToast(
         newItems.length === 1
-          ? `Uploaded "${newItems[0].title}" to Vault`
-          : `Uploaded ${newItems.length} files to Vault`
+          ? `Uploaded "${newItems[0].title}" to Vault${syncedCount > 0 ? " & synced to Notebook AI" : ""}`
+          : `Uploaded ${newItems.length} files to Vault${syncedCount > 0 ? ` (${syncedCount} synced to Notebook AI)` : ""}`
       );
     } catch {
       showToast("Error reading one of the files.");
@@ -322,19 +385,71 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       addedAt: Date.now(),
     };
     onSaveItems([newItem, ...items]);
+    onAddSourceToNotebook({
+      title: newItem.title.slice(0, 80),
+      kind: "lecture_notes",
+      systemTag: "all",
+      selected: true,
+      content: manualBody.trim().slice(0, 24000),
+    });
     setManualTitle("");
     setManualBody("");
     setShowManualModal(false);
-    showToast("Note / summary saved to Vault");
+    showToast("Note saved to Vault & synced to Notebook AI");
   };
 
-  const handleDeleteItem = async (id: string) => {
-    await deleteVaultFilePayload(id);
-    onSaveItems(items.filter((it) => it.id !== id));
-    setSelectedMaterialIds((prev) => prev.filter((x) => x !== id));
-    if (inspectItem?.id === id) setInspectItem(null);
-    showToast("Removed from Resources Vault");
+  const handleConfirmDeleteItem = async (
+    item: ResourceVaultItem,
+    removeEverywhere: boolean
+  ) => {
+    await deleteVaultFilePayload(item.id);
+    if (onDeleteItemSynced) {
+      onDeleteItemSynced(item, removeEverywhere);
+    } else {
+      onSaveItems(items.filter((it) => it.id !== item.id));
+    }
+    setConfirmDeleteId(null);
+    setSelectedMaterialIds((prev) => prev.filter((x) => x !== item.id));
+    if (inspectItem?.id === item.id) setInspectItem(null);
+    showToast(
+      removeEverywhere
+        ? `Removed "${item.title}" from Vault, Courses Hub & Notebook`
+        : `Removed "${item.title}" from Resources Vault`
+    );
     refreshStorageEstimate();
+  };
+
+  const handleStartMetadataEdit = (item: ResourceVaultItem) => {
+    setConfirmDeleteId(null);
+    setEditingItemId(item.id);
+    setEditTitle(item.title);
+    setEditCat(item.category);
+    setEditSubject(item.subjectTag || "Basic Sciences (Integrated)");
+    setEditYear(item.examYear || "");
+  };
+
+  const handleSaveMetadataEdit = (e: React.FormEvent, itemId: string) => {
+    e.preventDefault();
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) return;
+    onSaveItems(
+      items.map((it) =>
+        it.id === itemId
+          ? {
+              ...it,
+              title: cleanTitle,
+              category: editCat,
+              subjectTag: editSubject,
+              examYear:
+                editCat === "past_paper" || editCat === "past_paper_summary"
+                  ? editYear.trim() || undefined
+                  : undefined,
+            }
+          : it
+      )
+    );
+    setEditingItemId(null);
+    showToast(`Updated "${cleanTitle}" across Vault & synced sources`);
   };
 
   const handleCompactFile = async (item: ResourceVaultItem) => {
@@ -399,13 +514,37 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     kind: NotebookSource["kind"] = "lecture_notes"
   ) => {
     onAddSourceToNotebook({
-      title: title.slice(0, 65),
+      title: title.slice(0, 80),
       kind,
       systemTag: "all",
       selected: true,
       content: content.slice(0, 24000),
     });
     showToast("Sent to active Study Notebook sources");
+  };
+
+  const handleSendCardToNotebook = async (item: ResourceVaultItem, openNotebook = false) => {
+    const payload = await getVaultFilePayload(item.id);
+    const fullContent = [
+      item.aiSummary ? `SUMMARY:\n${item.aiSummary}` : "",
+      payload?.fullText || item.previewText,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    onAddSourceToNotebook({
+      title: item.title.slice(0, 80),
+      kind: "lecture_notes",
+      systemTag: "all",
+      selected: true,
+      content: fullContent.slice(0, 24000),
+    });
+
+    if (openNotebook && onOpenNotebookWithItems) {
+      onOpenNotebookWithItems([item]);
+    } else {
+      showToast(`"${item.title}" is now active for Notebook AI!`);
+    }
   };
 
   const handleGenerateAiSummary = async (item: ResourceVaultItem) => {
@@ -620,6 +759,11 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       setFlaggedIds({});
       setRevealedMemoIds({});
       setExamSubmitted(false);
+      const totalSec = resolvedMinutes > 0 ? resolvedMinutes * 60 : 0;
+      setTimerTotalSeconds(totalSec);
+      setTimerSecondsLeft(totalSec);
+      setElapsedSeconds(0);
+      setTimerRunning(totalSec > 0);
       showToast("Tailor-made exam paper generated!");
     } catch (err: any) {
       setExamError(err?.message || "Exam generation failed.");
@@ -633,28 +777,125 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     [tailoredExams, activeExamId]
   );
 
+  const activeExamMcqSummary = useMemo(() => {
+    if (!activeExam) return { earned: 0, total: 0, count: 0 };
+    let earned = 0;
+    let total = 0;
+    let count = 0;
+    for (const q of activeExam.questions) {
+      if (q.type === "mcq") {
+        count += 1;
+        total += q.marks;
+        if (mcqSelections[q.id] === q.correctIndex) earned += q.marks;
+      }
+    }
+    return { earned, total, count };
+  }, [activeExam, mcqSelections]);
+
+  const handleSelectExamPaper = (paper: TailoredExamPaper) => {
+    setActiveExamId(paper.id);
+    setMcqSelections({});
+    setSaqDrafts({});
+    setFlaggedIds({});
+    setRevealedMemoIds({});
+    setExamSubmitted(false);
+    const mins = paper.durationMinutes ?? 0;
+    const totalSec = mins > 0 ? mins * 60 : 0;
+    setTimerTotalSeconds(totalSec);
+    setTimerSecondsLeft(totalSec);
+    setElapsedSeconds(0);
+    setTimerRunning(false);
+  };
+
   const handleGradeActiveExam = () => {
     if (!activeExam) return;
     setTimerRunning(false);
-    let earned = 0;
-    let total = 0;
     const revealedAll: Record<string, boolean> = {};
 
     activeExam.questions.forEach((q) => {
       revealedAll[q.id] = true;
-      if (q.type === "mcq") {
-        total += q.marks;
-        if (mcqSelections[q.id] === q.correctIndex) {
-          earned += q.marks;
-        } else if (onLogWeakSpot) {
-          onLogWeakSpot(q.topic || activeExam.title, "quiz", q.stem.slice(0, 160));
-        }
+      if (q.type === "mcq" && mcqSelections[q.id] !== q.correctIndex && onLogWeakSpot) {
+        onLogWeakSpot(q.topic || activeExam.title, "quiz", q.stem.slice(0, 160));
       }
     });
 
     setRevealedMemoIds(revealedAll);
     setExamSubmitted(true);
-    showToast("Exam graded & answers revealed!");
+    showToast(
+      activeExamMcqSummary.count > 0
+        ? `Exam graded: ${activeExamMcqSummary.earned}/${activeExamMcqSummary.total} MCQ marks · Memos revealed!`
+        : "Model memos revealed for review!"
+    );
+  };
+
+  const handleExportExamMarkdown = (paper: TailoredExamPaper, includeMemo: boolean) => {
+    const lines: string[] = [
+      `# ${paper.title}`,
+      `Focus: ${paper.focusTopics} | Difficulty: ${paper.difficulty} | Questions: ${paper.questions.length}`,
+      "",
+    ];
+    paper.questions.forEach((q, idx) => {
+      lines.push(`## Question ${idx + 1} (${q.type.toUpperCase()} · ${q.marks} mark${q.marks === 1 ? "" : "s"})`);
+      if (q.topic) lines.push(`Topic: ${q.topic}`);
+      lines.push("", q.stem, "");
+      if (q.type === "mcq" && Array.isArray(q.options)) {
+        q.options.forEach((opt, oi) => {
+          lines.push(`- ${String.fromCharCode(65 + oi)}. ${opt}`);
+        });
+        lines.push("");
+      }
+      if (includeMemo) {
+        const answer =
+          q.modelAnswer ||
+          (q.options && typeof q.correctIndex === "number" ? q.options[q.correctIndex] : "") ||
+          "See explanation";
+        lines.push(`**Model Answer:** ${answer}`);
+        if (q.explanation) lines.push(`**Explanation:** ${q.explanation}`);
+        if (q.examinerTip) lines.push(`**Examiner Tip:** ${q.examinerTip}`);
+        lines.push("");
+      }
+    });
+
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${paper.title.replace(/[^a-z0-9]+/gi, "_").toLowerCase() || "tailored_exam"}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    showToast("Downloaded exam paper as Markdown (.md)");
+  };
+
+  const handleSaveMissedMcqsToRecall = () => {
+    if (!activeExam) return;
+    const missed = activeExam.questions.filter(
+      (q) => q.type === "mcq" && mcqSelections[q.id] !== q.correctIndex
+    );
+    if (missed.length === 0) {
+      showToast("All MCQs in this exam were answered correctly!");
+      return;
+    }
+    const cards = missed.map((q) => {
+      const answerText =
+        (q.options && typeof q.correctIndex === "number"
+          ? `${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex]}`
+          : q.modelAnswer) || "Review source memo";
+      return {
+        front: q.stem,
+        back: q.explanation ? `${answerText}\n\n${q.explanation}` : answerText,
+        clinicalPearl: q.examinerTip || q.sourceRef || "Tailored Mock Exam Review",
+        highYieldTag: q.topic || activeExam.focusTopics || "Exam Missed Q",
+      };
+    });
+    onSaveCardsToRecall(
+      `Missed Qs: ${activeExam.title.slice(0, 36)}`,
+      activeExam.focusTopics || "Exam Review",
+      cards,
+      true
+    );
+    showToast(`Saved ${cards.length} missed question${cards.length === 1 ? "" : "s"} to Active Recall!`);
   };
 
   const filteredItems = useMemo(() => {
@@ -688,7 +929,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       )}
 
       {/* Header */}
-      <div className="px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0">
+      <div className={`px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 ${showExamPrintModal ? "print:hidden" : ""}`}>
         <div>
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
             <FolderArchive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
@@ -703,7 +944,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
         <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto max-w-full shrink-0">
           <button
-            onClick={() => setSubTab("resources")}
+            onClick={() => {
+              setSubTab("resources");
+              if (uploadCategory === "past_paper") setUploadCategory("lecture_notes");
+            }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "resources"
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
@@ -715,7 +959,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           </button>
 
           <button
-            onClick={() => setSubTab("past_papers")}
+            onClick={() => {
+              setSubTab("past_papers");
+              setUploadCategory("past_paper");
+            }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "past_papers"
                 ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
@@ -741,7 +988,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       </div>
 
       {/* Main Workspace */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className={`flex-1 overflow-y-auto p-4 sm:p-6 ${showExamPrintModal ? "print:hidden" : ""}`}>
         {(subTab === "resources" || subTab === "past_papers") && (
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Storage & IP Security Dashboard */}
@@ -825,17 +1072,161 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             </div>
 
             <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
-              <h2 className="text-base font-bold">
-                {subTab === "past_papers"
-                  ? "Upload Past Year Exam Papers & Summaries"
-                  : "Universal Resource Uploader (Ashraaf's Notes, Textbooks & Slides)"}
-              </h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h2 className="text-base font-bold">
+                  {subTab === "past_papers"
+                    ? "Upload Past Year Exam Papers & Summaries"
+                    : "Universal Resource Uploader (Lecture Notes, Ashraaf & Slides)"}
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualCat(subTab === "past_papers" ? "past_paper_summary" : "lecture_notes");
+                      setShowManualModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    Paste Note / Summary
+                  </button>
+                  {onSyncFromCourses && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const added = onSyncFromCourses();
+                        showToast(
+                          added > 0
+                            ? `Synced ${added} lecture note(s) from Main Courses into Vault`
+                            : "All Main Course lecture notes are already in your Vault"
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                    >
+                      <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Sync from Main Courses
+                    </button>
+                  )}
+                  {onOpenNotebookWithItems && items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenNotebookWithItems(filteredItems.length > 0 ? filteredItems : items)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Send All to Notebook AI
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
+                    Resource Category
+                  </label>
+                  <select
+                    value={uploadCategory}
+                    onChange={(e) => setUploadCategory(e.target.value as ResourceCategory)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  >
+                    {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
+                    Subject / Module
+                  </label>
+                  <select
+                    value={uploadSubject}
+                    onChange={(e) => setUploadSubject(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  >
+                    {SUBJECT_OPTIONS.map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {(uploadCategory === "past_paper" || uploadCategory === "past_paper_summary") ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
+                        Exam Year
+                      </label>
+                      <input
+                        type="text"
+                        value={uploadYear}
+                        onChange={(e) => setUploadYear(e.target.value)}
+                        placeholder="2025"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
+                        Format
+                      </label>
+                      <input
+                        type="text"
+                        value={uploadPaperType}
+                        onChange={(e) => setUploadPaperType(e.target.value)}
+                        placeholder="MCQ & SAQ"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-end">
+                    <p className="text-[11px] text-[var(--text-muted)] pb-2">
+                      Uploaded lecture notes &amp; Ashraaf files auto-sync into active Notebook AI sources.
+                    </p>
+                  </div>
+                )}
+              </div>
               <FileDropzone
                 isBusy={isUploading}
                 busyLabel={uploadProgressText || "Extracting & saving files offline..."}
-                title="Drop files here (supports large 100MB+ PDFs, DOCX, PPTX)"
+                title="Drop files here (supports large 100MB+ PDFs, DOCX, PPTX — auto-synced to AI)"
                 onFilesSelected={(files) => handleFilesUpload(files)}
               />
+            </div>
+
+            {/* Search & Category Filter Strip */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search lecture notes, Anaemia, Ashraaf, past papers..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs outline-none focus:border-[var(--color-accent)]"
+                />
+              </div>
+              {subTab === "resources" && (
+                <div className="flex flex-wrap gap-1.5">
+                  {(["all", "lecture_notes", "ashraaf_basic_science", "clinical_guideline", "past_paper"] as const).map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                          categoryFilter === cat
+                            ? "bg-[var(--color-accent)] text-white"
+                            : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {cat === "all" ? `All (${items.length})` : CATEGORY_LABELS[cat].split(" / ")[0]}
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -846,9 +1237,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-[11px] font-semibold text-[var(--color-accent)]">
-                          {CATEGORY_LABELS[item.category]}
+                          {CATEGORY_LABELS[item.category]} · {item.subjectTag}
+                          {item.examYear ? ` · ${item.examYear}` : ""}
                         </div>
                         <h3 className="font-bold text-sm mt-0.5">{item.title}</h3>
                         <p className="text-[11px] text-[var(--text-muted)]">
@@ -856,13 +1248,127 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                           {item.numPages ? ` · ${item.numPages} pages` : ""}
                         </p>
                       </div>
-                      <button
-                        onClick={() => handleDeleteItem(item.id)}
-                        className="p-1.5 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            editingItemId === item.id
+                              ? setEditingItemId(null)
+                              : handleStartMetadataEdit(item)
+                          }
+                          title="Edit title & tags"
+                          className="p-1.5 text-[var(--text-muted)] hover:text-[var(--color-accent)] shrink-0 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItemId(null);
+                            setConfirmDeleteId((prev) => (prev === item.id ? null : item.id));
+                          }}
+                          title="Delete file"
+                          className="p-1.5 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
+
+                    {editingItemId === item.id && (
+                      <form
+                        onSubmit={(e) => handleSaveMetadataEdit(e, item.id)}
+                        className="p-3 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--bg-elevated)] space-y-2 text-xs"
+                      >
+                        <input
+                          type="text"
+                          required
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          placeholder="Resource title"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <select
+                            value={editCat}
+                            onChange={(e) => setEditCat(e.target.value as ResourceCategory)}
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                          >
+                            {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                              <option key={k} value={k}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={editSubject}
+                            onChange={(e) => setEditSubject(e.target.value)}
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                          >
+                            {SUBJECT_OPTIONS.map((subj) => (
+                              <option key={subj} value={subj}>
+                                {subj}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {(editCat === "past_paper" || editCat === "past_paper_summary") && (
+                          <input
+                            type="text"
+                            value={editYear}
+                            onChange={(e) => setEditYear(e.target.value)}
+                            placeholder="Exam year (e.g. 2025)"
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                          />
+                        )}
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingItemId(null)}
+                            className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] font-medium cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Save Changes
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {confirmDeleteId === item.id && (
+                      <div className="p-2.5 rounded-xl border border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-medium text-red-700 dark:text-red-300">
+                          Remove this file from:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmDeleteItem(item, false)}
+                            className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] font-semibold hover:border-red-400 cursor-pointer"
+                          >
+                            Vault only
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleConfirmDeleteItem(item, true)}
+                            className="px-2 py-1 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700 cursor-pointer"
+                          >
+                            Remove everywhere
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {item.aiSummary ? (
                       <p className="text-xs text-[var(--text-primary)] line-clamp-4 leading-relaxed">
@@ -876,6 +1382,15 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[var(--border-dim)] text-xs">
+                    <button
+                      type="button"
+                      onClick={() => void handleSendCardToNotebook(item, true)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white hover:brightness-110 font-semibold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      Study in Notebook AI
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => void handleOpenInspector(item)}
@@ -937,8 +1452,21 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               onSubmit={handleGenerateTailoredExam}
               className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4"
             >
-              <h2 className="text-base font-bold">Tailor-Made Mock Exam Generator</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold">Tailor-Made Mock Exam Generator</h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Build custom timed MCQ &amp; SAQ papers directly from your Vault notes &amp; past papers.
+                  </p>
+                </div>
+                {tailoredExams.length > 0 && (
+                  <span className="text-[11px] font-semibold text-[var(--color-accent)]">
+                    {tailoredExams.length} saved mock paper{tailoredExams.length === 1 ? "" : "s"}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                 <div>
                   <label className="block text-[var(--text-muted)] mb-1 font-semibold">Exam Title</label>
                   <input
@@ -947,6 +1475,28 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     onChange={(e) => setExamTitle(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
                   />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Focus Topics / Objectives</label>
+                  <input
+                    type="text"
+                    value={examFocusTopics}
+                    onChange={(e) => setExamFocusTopics(e.target.value)}
+                    placeholder="e.g., Anaemia, DKA, cranial nerves, murmurs..."
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Format</label>
+                  <select
+                    value={examFormat}
+                    onChange={(e) => setExamFormat(e.target.value as "mixed" | "mcq" | "saq")}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  >
+                    <option value="mixed">Mixed (MCQs + SAQs)</option>
+                    <option value="mcq">MCQs Only (Single Best Answer)</option>
+                    <option value="saq">SAQs Only (Structured Short Answer)</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block text-[var(--text-muted)] mb-1 font-semibold">Questions Count</label>
@@ -958,59 +1508,353 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     <option value={5}>5 Questions</option>
                     <option value={8}>8 Questions</option>
                     <option value={12}>12 Questions</option>
+                    <option value={15}>15 Questions</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Timer</label>
+                  <select
+                    value={examDurationSetting}
+                    onChange={(e) => setExamDurationSetting(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  >
+                    <option value={-1}>Auto (1.5 min / question)</option>
+                    <option value={0}>Untimed Practice</option>
+                    <option value={15}>15 Minutes</option>
+                    <option value={30}>30 Minutes</option>
+                    <option value={45}>45 Minutes</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[var(--text-muted)] mb-1 font-semibold">Difficulty Calibration</label>
+                  <select
+                    value={examDifficulty}
+                    onChange={(e) => setExamDifficulty(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  >
+                    <option value="Basic Sciences Bible (Ashraaf Level)">Basic Sciences (Ashraaf Level)</option>
+                    <option value="UCT MBChB Standard Exam">UCT MBChB Standard Exam</option>
+                    <option value="AMBOSS / Distinction Challenge">AMBOSS / Distinction Challenge</option>
                   </select>
                 </div>
               </div>
+
+              {items.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[var(--text-muted)]">
+                      Source Materials ({selectedMaterialIds.length > 0 ? `${selectedMaterialIds.length} chosen` : "auto-using top 4 Vault files"})
+                    </span>
+                    {selectedMaterialIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMaterialIds([])}
+                        className="text-[var(--color-accent)] hover:underline cursor-pointer"
+                      >
+                        Clear selection
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)]">
+                    {items.map((it) => {
+                      const picked = selectedMaterialIds.includes(it.id);
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMaterialIds((prev) =>
+                              picked ? prev.filter((id) => id !== it.id) : [...prev, it.id]
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                            picked
+                              ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]"
+                              : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {picked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                          <span className="truncate max-w-[200px]">{it.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {examError && (
+                <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                  {examError}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={generatingExam}
-                className="px-4 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
-                {generatingExam ? "Generating Exam..." : "Generate Exam"}
+                {generatingExam && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {generatingExam ? "Generating Exam..." : "Generate Tailored Exam"}
               </button>
             </form>
 
-            {activeExam && (
-              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 space-y-6">
-                <div className="flex items-center justify-between border-b border-[var(--border-dim)] pb-4">
-                  <h3 className="text-base font-bold">{activeExam.title}</h3>
-                  <button
-                    onClick={handleGradeActiveExam}
-                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
+            {tailoredExams.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {tailoredExams.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs ${
+                      activeExam?.id === ex.id
+                        ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)] font-semibold"
+                        : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)]"
+                    }`}
                   >
-                    {examSubmitted ? "Graded ✓" : "Grade Exam"}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectExamPaper(ex)}
+                      className="cursor-pointer truncate max-w-[220px]"
+                    >
+                      {ex.title}
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete mock paper"
+                      onClick={() => {
+                        const remaining = tailoredExams.filter((p) => p.id !== ex.id);
+                        onSaveTailoredExams(remaining);
+                        if (activeExam?.id === ex.id) {
+                          setActiveExamId(remaining[0]?.id || null);
+                        }
+                      }}
+                      className="text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeExam && (
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 sm:p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
+                  <div>
+                    <h3 className="text-base font-bold">{activeExam.title}</h3>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {activeExam.focusTopics} · {activeExam.difficulty} · {activeExam.questions.length} questions
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs font-mono tabular-nums">
+                      <Timer className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      <span>
+                        {timerTotalSeconds > 0
+                          ? formatTimerClock(timerSecondsLeft)
+                          : formatTimerClock(elapsedSeconds)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTimerRunning((r) => !r)}
+                        className="p-0.5 text-[var(--color-accent)] cursor-pointer"
+                        title={timerRunning ? "Pause timer" : "Start timer"}
+                      >
+                        {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTimerRunning(false);
+                          const mins = activeExam.durationMinutes ?? 0;
+                          const totalSec = mins > 0 ? mins * 60 : 0;
+                          setTimerTotalSeconds(totalSec);
+                          setTimerSecondsLeft(totalSec);
+                          setElapsedSeconds(0);
+                        }}
+                        className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        title="Reset timer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowExamPrintModal(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Print / PDF
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleExportExamMarkdown(activeExam, true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      .md
+                    </button>
+
+                    {examSubmitted && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectExamPaper(activeExam)}
+                        className="px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold cursor-pointer"
+                      >
+                        Retake
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleGradeActiveExam}
+                      className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      {examSubmitted ? "Graded ✓" : "Grade & Reveal Memos"}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-4">
-                  {activeExam.questions.map((q, idx) => (
-                    <div key={q.id} className="p-4 rounded-xl border border-[var(--border-dim)] space-y-2 text-xs">
-                      <div className="font-bold text-[var(--color-accent)]">Question {idx + 1}</div>
-                      <p className="font-medium">{q.stem}</p>
-                      {q.type === "mcq" && (
-                        <div className="space-y-1">
-                          {(q.options || []).map((opt, oi) => (
-                            <button
-                              key={oi}
-                              type="button"
-                              onClick={() => setMcqSelections((prev) => ({ ...prev, [q.id]: oi }))}
-                              className={`w-full text-left p-2 rounded-lg border border-[var(--border-dim)] ${
-                                mcqSelections[q.id] === oi ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : ""
-                              }`}
-                            >
-                              {String.fromCharCode(65 + oi)}. {opt}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {revealedMemoIds[q.id] && (
-                        <div className="p-3 bg-[var(--bg-elevated)] rounded-lg mt-2 space-y-1">
-                          <div><strong>Answer:</strong> {q.modelAnswer}</div>
-                          <div><strong>Explanation:</strong> {q.explanation}</div>
-                        </div>
-                      )}
+                {examSubmitted && activeExamMcqSummary.count > 0 && (
+                  <div className="p-3.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-semibold text-[var(--color-accent)]">
+                        MCQ Score: {activeExamMcqSummary.earned} / {activeExamMcqSummary.total} marks (
+                        {Math.round((activeExamMcqSummary.earned / Math.max(1, activeExamMcqSummary.total)) * 100)}%)
+                      </span>
+                      <span className="block text-[11px] text-[var(--text-muted)]">
+                        Incorrect MCQ topics were logged to your Weak Spots tracker.
+                      </span>
                     </div>
-                  ))}
+                    {activeExamMcqSummary.earned < activeExamMcqSummary.total && (
+                      <button
+                        type="button"
+                        onClick={handleSaveMissedMcqsToRecall}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--color-accent)]/40 text-[var(--color-accent)] font-semibold hover:brightness-95 cursor-pointer whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        Save Missed Qs to Recall
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-4">
+                  {activeExam.questions.map((q, idx) => {
+                    const isFlagged = Boolean(flaggedIds[q.id]);
+                    const isRevealed = Boolean(revealedMemoIds[q.id]);
+                    return (
+                      <div key={q.id} className="p-4 rounded-xl border border-[var(--border-dim)] space-y-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[var(--color-accent)]">
+                              Question {idx + 1} · {q.type.toUpperCase()} ({q.marks} {q.marks === 1 ? "mark" : "marks"})
+                            </span>
+                            {q.topic && (
+                              <span className="px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] text-[10px] text-[var(--text-muted)]">
+                                {q.topic}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFlaggedIds((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                              }
+                              className={`p-1 rounded border text-[10px] inline-flex items-center gap-1 cursor-pointer ${
+                                isFlagged
+                                  ? "border-amber-500 text-amber-600 bg-amber-50 dark:bg-amber-950/40"
+                                  : "border-[var(--border-dim)] text-[var(--text-muted)]"
+                              }`}
+                              title="Flag question for review"
+                            >
+                              <Flag className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedMemoIds((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                              }
+                              className="px-2 py-1 rounded border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {isRevealed ? "Hide Memo" : "Check Memo"}
+                            </button>
+                          </div>
+                        </div>
+
+                        <p className="font-medium leading-relaxed whitespace-pre-wrap">{q.stem}</p>
+
+                        {q.type === "mcq" ? (
+                          <div className="space-y-1.5">
+                            {(q.options || []).map((opt, oi) => {
+                              const picked = mcqSelections[q.id] === oi;
+                              const correct = q.correctIndex === oi;
+                              let cls = "border-[var(--border-dim)] bg-[var(--bg-canvas)]";
+                              if (isRevealed) {
+                                if (correct) {
+                                  cls = "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-semibold";
+                                } else if (picked) {
+                                  cls = "border-red-400 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300";
+                                }
+                              } else if (picked) {
+                                cls = "border-[var(--color-accent)] bg-[var(--color-accent-soft)] font-semibold";
+                              }
+                              return (
+                                <button
+                                  key={oi}
+                                  type="button"
+                                  onClick={() => setMcqSelections((prev) => ({ ...prev, [q.id]: oi }))}
+                                  className={`w-full text-left p-2.5 rounded-lg border transition-colors cursor-pointer ${cls}`}
+                                >
+                                  {String.fromCharCode(65 + oi)}. {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[11px] text-[var(--text-muted)] mb-1">
+                              Your Structured Answer (self-mark against memo below):
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={saqDrafts[q.id] || ""}
+                              onChange={(e) =>
+                                setSaqDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
+                              }
+                              placeholder="Type your key pathophysiology steps, diagnostic criteria, and SA STG management..."
+                              className="w-full p-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+                            />
+                          </div>
+                        )}
+
+                        {isRevealed && (
+                          <div className="p-3.5 bg-[var(--bg-elevated)] rounded-xl border border-[var(--border-dim)] space-y-1.5">
+                            <div>
+                              <strong>Model Answer:</strong>{" "}
+                              {q.modelAnswer || (q.options && typeof q.correctIndex === "number" ? q.options[q.correctIndex] : undefined) || "See explanation below."}
+                            </div>
+                            {q.explanation && (
+                              <div>
+                                <strong>Explanation:</strong> {q.explanation}
+                              </div>
+                            )}
+                            {q.examinerTip && (
+                              <div className="text-[var(--color-accent)]">
+                                <strong>Examiner Tip:</strong> {q.examinerTip}
+                              </div>
+                            )}
+                            {q.sourceRef && (
+                              <div className="text-[11px] text-[var(--text-muted)]">
+                                Source: {q.sourceRef}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1073,6 +1917,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
                   />
                 </div>
+                <span className="inline-flex items-center px-2.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-mono tabular-nums text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                  {inspectSearchMatches.length} {inspectQuery.trim() ? "matches" : "sections"}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1082,6 +1929,49 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
                   Send to Notebook
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const combined = inspectSearchMatches
+                      .slice(0, 8)
+                      .map((m) => `## Page / Section ${m.page}\n\n${m.text}`)
+                      .join("\n\n");
+                    if (!combined.trim()) return;
+                    try {
+                      await navigator.clipboard.writeText(combined);
+                      showToast("Copied matched document excerpt!");
+                    } catch {
+                      // ignore clipboard restriction
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const combined = [
+                      `# ${inspectItem.title}`,
+                      inspectQuery.trim() ? `Filter: "${inspectQuery.trim()}"` : "Document Excerpt",
+                      "",
+                      ...inspectSearchMatches.slice(0, 12).map((m) => `## Page / Section ${m.page}\n\n${m.text}`),
+                    ].join("\n\n");
+                    const blob = new Blob([combined], { type: "text/markdown;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${inspectItem.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36) || "excerpt"}.md`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    showToast("Downloaded matched excerpt (.md)");
+                  }}
+                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  .md
                 </button>
                 <button
                   type="button"
@@ -1131,6 +2021,211 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Paste Manual Note / Past Paper Summary Modal */}
+      {showManualModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <form
+            onSubmit={handleSaveManualEntry}
+            className="w-full max-w-xl rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-base">Paste Note or Past Paper Summary</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Saved offline to your Vault &amp; synced straight into Notebook AI sources.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-[var(--text-muted)] mb-1">Title</label>
+                <input
+                  type="text"
+                  required
+                  value={manualTitle}
+                  onChange={(e) => setManualTitle(e.target.value)}
+                  placeholder="e.g., Case 17 Thyroid Lecture Notes"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--text-muted)] mb-1">Category</label>
+                <select
+                  value={manualCat}
+                  onChange={(e) => setManualCat(e.target.value as ResourceCategory)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                >
+                  {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-[var(--text-muted)] mb-1">Subject</label>
+                <select
+                  value={manualSubject}
+                  onChange={(e) => setManualSubject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                >
+                  {SUBJECT_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(manualCat === "past_paper" || manualCat === "past_paper_summary") && (
+                <div>
+                  <label className="block font-semibold text-[var(--text-muted)] mb-1">Exam Year</label>
+                  <input
+                    type="text"
+                    value={manualYear}
+                    onChange={(e) => setManualYear(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Content</label>
+              <textarea
+                rows={7}
+                required
+                value={manualBody}
+                onChange={(e) => setManualBody(e.target.value)}
+                placeholder="Paste your lecture outline, Ashraaf summary, or past paper questions..."
+                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs leading-relaxed"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowManualModal(false)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
+              >
+                Save to Vault &amp; Notebook
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Printable Mock Exam & Marking Memo Preview Modal */}
+      {showExamPrintModal && activeExam && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:static print:inset-auto print:bg-white print:p-0 print:block">
+          <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden print:max-h-none print:rounded-none print:border-0 print:shadow-none print:bg-white print:text-black">
+            <div className="px-6 py-4 border-b border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-3 print:hidden">
+              <div>
+                <h3 className="font-bold text-base">Print / Save Exam Paper as PDF</h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Format for A4 printing or browser Save as PDF, with optional marking memorandum.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={printIncludeMemo}
+                    onChange={(e) => setPrintIncludeMemo(e.target.checked)}
+                    className="accent-[var(--color-accent)]"
+                  />
+                  Include Marking Memo
+                </label>
+                <button
+                  type="button"
+                  onClick={() => handleExportExamMarkdown(activeExam, printIncludeMemo)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Download .md
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExamPrintModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs print:overflow-visible print:p-0">
+              <div className="border-b border-[var(--border-dim)] pb-3 print:border-black/20">
+                <h2 className="text-lg font-bold">{activeExam.title}</h2>
+                <p className="text-[11px] text-[var(--text-muted)] print:text-black/70">
+                  Focus: {activeExam.focusTopics} · {activeExam.difficulty} · {activeExam.questions.length} Questions
+                </p>
+              </div>
+
+              {activeExam.questions.map((q, idx) => (
+                <div key={q.id} className="space-y-1.5 break-inside-avoid pb-3 border-b border-[var(--border-dim)]/60 print:border-black/15">
+                  <div className="font-bold">
+                    Question {idx + 1} ({q.type.toUpperCase()} · {q.marks} mark{q.marks === 1 ? "" : "s"})
+                    {q.topic ? ` — ${q.topic}` : ""}
+                  </div>
+                  <p className="leading-relaxed whitespace-pre-wrap">{q.stem}</p>
+                  {q.type === "mcq" && Array.isArray(q.options) && (
+                    <ul className="pl-4 space-y-0.5">
+                      {q.options.map((opt, oi) => (
+                        <li key={oi}>
+                          {String.fromCharCode(65 + oi)}. {opt}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {printIncludeMemo && (
+                    <div className="mt-2 p-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] print:bg-gray-50 print:border-gray-300 space-y-1">
+                      <div>
+                        <strong>Memo:</strong>{" "}
+                        {q.modelAnswer ||
+                          (q.options && typeof q.correctIndex === "number"
+                            ? `${String.fromCharCode(65 + q.correctIndex)}. ${q.options[q.correctIndex]}`
+                            : "See explanation")}
+                      </div>
+                      {q.explanation && (
+                        <div>
+                          <strong>Explanation:</strong> {q.explanation}
+                        </div>
+                      )}
+                      {q.examinerTip && (
+                        <div>
+                          <strong>Examiner Tip:</strong> {q.examinerTip}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </div>

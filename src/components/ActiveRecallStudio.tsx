@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeftRight,
   ArrowRight,
   BarChart3,
   Check,
   CheckCircle2,
+  Download,
   Eye,
   Flame,
   HelpCircle,
   Loader2,
   MessageSquarePlus,
+  Pencil,
   Plus,
   RotateCcw,
+  Shuffle,
   Sparkles,
   Trash2,
   WifiOff,
@@ -37,6 +41,8 @@ interface ActiveRecallStudioProps {
   weakSpots?: WeakSpotTopic[];
   onAddDeck: (deck: FlashcardDeck) => void;
   onAddCardToDeck?: (deckId: string, card: Flashcard) => void;
+  onUpdateCard?: (deckId: string, card: Flashcard) => void;
+  onDeleteCard?: (deckId: string, cardId: string) => void;
   onDeleteDeck: (id: string) => void;
   onRateCard: (
     deckId: string,
@@ -45,6 +51,7 @@ interface ActiveRecallStudioProps {
   ) => void;
   onAskTutorAboutCard: (card: Flashcard, deckTitle: string) => void;
   onResolveWeakSpot?: (id: string) => void;
+  focusedDeckJump?: { deckId: string; timestamp: number } | null;
 }
 
 export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
@@ -53,16 +60,29 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   weakSpots = [],
   onAddDeck,
   onAddCardToDeck,
+  onUpdateCard,
+  onDeleteCard,
   onDeleteDeck,
   onRateCard,
   onAskTutorAboutCard,
   onResolveWeakSpot,
+  focusedDeckJump,
 }) => {
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
     decks[0]?.id || ""
   );
+
+  useEffect(() => {
+    if (focusedDeckJump?.deckId) {
+      setSelectedDeckId(focusedDeckJump.deckId);
+      setCurrentIndex(0);
+      setRevealed(false);
+    }
+  }, [focusedDeckJump]);
   const [studyFilter, setStudyFilter] = useState<"all" | "due" | "cram">("all");
   const [gentleSprint, setGentleSprint] = useState(false);
+  const [reverseMode, setReverseMode] = useState(false);
+  const [shuffleSeed, setShuffleSeed] = useState(0);
   const [showForecast, setShowForecast] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -86,6 +106,15 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const [offlineQuiz, setOfflineQuiz] = useState<SavedQuiz | null>(null);
   const [offlineQuizIdx, setOfflineQuizIdx] = useState(0);
   const [offlineQuizAnswers, setOfflineQuizAnswers] = useState<Record<string, number>>({});
+
+  // Single-card Edit / Delete & Export Toast
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editFront, setEditFront] = useState("");
+  const [editBack, setEditBack] = useState("");
+  const [editPearl, setEditPearl] = useState("");
+  const [editTag, setEditTag] = useState("");
+  const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(null);
+  const [recallToast, setRecallToast] = useState<string | null>(null);
 
   const now = Date.now();
 
@@ -132,8 +161,18 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
         card,
       }));
     }
+    if (shuffleSeed > 0 && base.length > 1) {
+      const scoreId = (id: string) => {
+        let h = shuffleSeed * 2654435761;
+        for (let i = 0; i < id.length; i++) {
+          h = ((h << 5) - h + id.charCodeAt(i)) | 0;
+        }
+        return h >>> 0;
+      };
+      base = [...base].sort((a, b) => scoreId(a.card.id) - scoreId(b.card.id));
+    }
     return gentleSprint ? base.slice(0, 10) : base;
-  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, gentleSprint, now]);
+  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, gentleSprint, shuffleSeed, now]);
 
   const forecastData = useMemo(() => {
     const scopeCards = activeDeck
@@ -206,7 +245,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (offlineQuiz || showGenerator || showAddCardForm || !currentItem) return;
+      if (offlineQuiz || showGenerator || showAddCardForm || editingCardId || !currentItem) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -394,6 +433,44 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     setOfflineQuizAnswers({});
   };
 
+  const handleExportAnkiTsv = () => {
+    const targetDeck = activeDeck;
+    const exportCards = targetDeck
+      ? targetDeck.cards.map((c) => ({ card: c, specialty: targetDeck.specialty }))
+      : activeItems.map((it) => ({ card: it.card, specialty: it.deckTitle }));
+    if (exportCards.length === 0) return;
+
+    const cleanField = (val: string) =>
+      val.replace(/\t/g, " ").replace(/\r?\n/g, "<br>").trim();
+
+    const rows = exportCards.map(({ card, specialty }) => {
+      const backWithPearl = card.clinicalPearl
+        ? `${card.back}<br><br><b>Pearl:</b> ${card.clinicalPearl}`
+        : card.back;
+      const tag = (card.highYieldTag || specialty || "MeridianMed")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      return `${cleanField(card.front)}\t${cleanField(backWithPearl)}\t${tag}`;
+    });
+
+    const blob = new Blob([rows.join("\n")], {
+      type: "text/tab-separated-values;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const baseName = (targetDeck?.title || "due_cards")
+      .replace(/[^a-z0-9]+/gi, "_")
+      .toLowerCase();
+    a.download = `${baseName}_anki.tsv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setRecallToast(`Exported ${exportCards.length} cards to Anki (.tsv)`);
+    window.setTimeout(() => setRecallToast(null), 3200);
+  };
+
   const activeWeakSpots = useMemo(
     () =>
       weakSpots
@@ -471,7 +548,13 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6 transition-colors">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6 transition-colors relative">
+      {recallToast && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{recallToast}</span>
+        </div>
+      )}
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[var(--border-dim)]">
@@ -536,6 +619,41 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             >
               <Flame className="w-3.5 h-3.5 text-[var(--color-accent)]" />
               10-Card Sprint
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setReverseMode((v) => !v);
+                setRevealed(false);
+              }}
+              title="Reverse cards: show the answer first and recall the concept/condition"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                reverseMode
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              Reverse
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShuffleSeed((s) => (s === 0 ? Date.now() % 99991 : 0));
+                setCurrentIndex(0);
+                setRevealed(false);
+              }}
+              title="Shuffle active deck order to prevent positional memorization"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                shuffleSeed > 0
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <Shuffle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              {shuffleSeed > 0 ? "Shuffled" : "Shuffle"}
             </button>
 
             <button
@@ -1129,11 +1247,56 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                         type="button"
                         onClick={handleStartOfflineDeckQuiz}
                         title="Generate an instant 4-option multiple choice quiz from this deck offline"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer whitespace-nowrap"
                       >
                         <HelpCircle className="w-3 h-3" />
-                        Quiz Deck Offline
+                        Quiz Deck
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleExportAnkiTsv}
+                        title="Export this deck for Anki (.tsv)"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer whitespace-nowrap"
+                      >
+                        <Download className="w-3 h-3 text-[var(--color-accent)]" />
+                        Anki .tsv
+                      </button>
+                      {onUpdateCard && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingCardId === currentItem.card.id) {
+                              setEditingCardId(null);
+                            } else {
+                              setConfirmDeleteCardId(null);
+                              setEditingCardId(currentItem.card.id);
+                              setEditFront(currentItem.card.front);
+                              setEditBack(currentItem.card.back);
+                              setEditPearl(currentItem.card.clinicalPearl || "");
+                              setEditTag(currentItem.card.highYieldTag || "");
+                            }
+                          }}
+                          title="Edit this flashcard"
+                          className="p-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                      {onDeleteCard && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCardId(null);
+                            setConfirmDeleteCardId((prev) =>
+                              prev === currentItem.card.id ? null : currentItem.card.id
+                            );
+                          }}
+                          title="Delete this flashcard"
+                          className="p-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                       <span>
                         {currentItem.card.highYieldTag} · Interval{" "}
                         <span className="font-mono tabular-nums">
@@ -1152,12 +1315,133 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   </div>
                 </div>
 
-                {/* Front Prompt */}
-                <div className="min-h-[120px] flex items-center py-2">
-                  <p className="font-display text-lg sm:text-xl font-medium text-[var(--text-primary)] leading-relaxed">
-                    {currentItem.card.front}
-                  </p>
-                </div>
+                {confirmDeleteCardId === currentItem.card.id && onDeleteCard && (
+                  <div className="p-3 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-rose-700 dark:text-rose-300">
+                      Delete this card from &ldquo;{currentItem.deckTitle}&rdquo;?
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCardId(null)}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteCard(currentItem.deckId, currentItem.card.id);
+                          setConfirmDeleteCardId(null);
+                          setRevealed(false);
+                          setRecallToast("Card deleted from deck");
+                          window.setTimeout(() => setRecallToast(null), 2600);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold hover:bg-rose-700 cursor-pointer"
+                      >
+                        Delete Card
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {editingCardId === currentItem.card.id && onUpdateCard ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!editFront.trim() || !editBack.trim()) return;
+                      onUpdateCard(currentItem.deckId, {
+                        ...currentItem.card,
+                        front: editFront.trim(),
+                        back: editBack.trim(),
+                        clinicalPearl: editPearl.trim(),
+                        highYieldTag: editTag.trim() || currentItem.card.highYieldTag,
+                      });
+                      setEditingCardId(null);
+                      setRecallToast("Flashcard updated");
+                      window.setTimeout(() => setRecallToast(null), 2600);
+                    }}
+                    className="space-y-3 rounded-2xl border border-[var(--color-accent)]/35 bg-[var(--bg-elevated)] p-4 text-xs"
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          Front / Question
+                        </label>
+                        <textarea
+                          rows={3}
+                          required
+                          value={editFront}
+                          onChange={(e) => setEditFront(e.target.value)}
+                          className="w-full p-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          Back / Answer
+                        </label>
+                        <textarea
+                          rows={3}
+                          required
+                          value={editBack}
+                          onChange={(e) => setEditBack(e.target.value)}
+                          className="w-full p-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="md:col-span-2">
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          Clinical Pearl
+                        </label>
+                        <input
+                          type="text"
+                          value={editPearl}
+                          onChange={(e) => setEditPearl(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-[var(--text-muted)] mb-1">
+                          High-Yield Tag
+                        </label>
+                        <input
+                          type="text"
+                          value={editTag}
+                          onChange={(e) => setEditTag(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCardId(null)}
+                        className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-xl bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
+                      >
+                        Save Card
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  /* Front Prompt (or Reversed Back Prompt) */
+                  <div className="min-h-[120px] flex flex-col justify-center gap-2 py-2">
+                    {reverseMode && (
+                      <span className="text-[11px] font-semibold text-[var(--color-accent)]">
+                        Reverse Prompt · Name the Target Concept / Condition
+                      </span>
+                    )}
+                    <p className="font-display text-lg sm:text-xl font-medium text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
+                      {reverseMode ? currentItem.card.back : currentItem.card.front}
+                    </p>
+                  </div>
+                )}
 
                 {/* Reveal / Answer Stage */}
                 {!revealed ? (
@@ -1193,10 +1477,10 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   <div className="space-y-5 pt-5 border-t border-[var(--border-dim)] animate-in fade-in duration-200">
                     <div className="space-y-2">
                       <p className="text-xs font-semibold text-[var(--color-accent)]">
-                        High-Yield Answer
+                        {reverseMode ? "Target Prompt / Concept" : "High-Yield Answer"}
                       </p>
                       <p className="text-[15px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
-                        {currentItem.card.back}
+                        {reverseMode ? currentItem.card.front : currentItem.card.back}
                       </p>
                     </div>
 

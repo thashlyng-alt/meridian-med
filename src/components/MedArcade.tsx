@@ -7,8 +7,10 @@ import {
   Eye,
   Gamepad2,
   Grid3X3,
+  Layers,
   Lightbulb,
   Loader2,
+  MessageSquarePlus,
   Pill,
   RotateCcw,
   Sparkles,
@@ -41,6 +43,17 @@ interface MedArcadeProps {
     source: WeakSpotTopic["source"],
     detail: string
   ) => void;
+  onSaveCardsToRecall?: (
+    title: string,
+    specialty: string,
+    cards: Array<{
+      front: string;
+      back: string;
+      clinicalPearl: string;
+      highYieldTag: string;
+    }>
+  ) => void;
+  onAskTutor?: (prompt: string) => void;
 }
 
 type ArcadeActivity = "crossword" | "blitz" | "ecg" | "antibiotics" | "breathe";
@@ -250,9 +263,17 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
   sources = [],
   cases = [],
   onLogWeakSpot,
+  onSaveCardsToRecall,
+  onAskTutor,
 }) => {
   const [activity, setActivity] = useState<ArcadeActivity>("crossword");
   const [muted, setMuted] = useState(false);
+  const [arcadeToast, setArcadeToast] = useState<string | null>(null);
+
+  const showArcadeToast = (msg: string) => {
+    setArcadeToast(msg);
+    window.setTimeout(() => setArcadeToast(null), 2600);
+  };
 
   // Crossword State
   const [activeBankId, setActiveBankId] = useState<string>(
@@ -1200,22 +1221,69 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
             </div>
 
             {selectedOpt !== null && (
-              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-xs leading-relaxed text-[var(--text-primary)]">
-                  <strong className="text-[var(--color-accent)]">
-                    Clinical Pearl:{" "}
-                  </strong>
-                  {BLITZ_CASES[blitzIdx].pearl}
-                </p>
-                <button
-                  onClick={() => {
-                    setBlitzIdx((idx) => (idx + 1) % BLITZ_CASES.length);
-                    setSelectedOpt(null);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-bold shrink-0 whitespace-nowrap"
-                >
-                  Next Case →
-                </button>
+              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                    <strong className="text-[var(--color-accent)]">
+                      Clinical Pearl:{" "}
+                    </strong>
+                    {BLITZ_CASES[blitzIdx].pearl}
+                  </p>
+                  <button
+                    onClick={() => {
+                      setBlitzIdx((idx) => (idx + 1) % BLITZ_CASES.length);
+                      setSelectedOpt(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer"
+                  >
+                    Next Case →
+                  </button>
+                </div>
+                {(onSaveCardsToRecall || onAskTutor) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-dim)]">
+                    {onSaveCardsToRecall && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const c = BLITZ_CASES[blitzIdx];
+                          onSaveCardsToRecall("Med Arcade High-Yield", c.discipline, [
+                            {
+                              front: c.vignette,
+                              back: c.options[c.correctIndex],
+                              clinicalPearl: c.pearl,
+                              highYieldTag: c.discipline,
+                            },
+                          ]);
+                          showArcadeToast("Saved vignette to Active Recall");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        + Save Card
+                      </button>
+                    )}
+                    {onAskTutor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const c = BLITZ_CASES[blitzIdx];
+                          onAskTutor(
+                            `Explain the clinical reasoning behind this ${c.discipline} case:\n\n"${c.vignette}"\n\nAnswer: ${c.options[c.correctIndex]}\nPearl: ${c.pearl}`
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                      >
+                        <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                        Ask AI Tutor
+                      </button>
+                    )}
+                    {arcadeToast && (
+                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        ✓ {arcadeToast}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1306,13 +1374,60 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
               </div>
 
               {ecgAnswered !== null && (
-                <div className="p-4 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-xs space-y-1">
-                  <span className="font-bold text-[var(--color-accent)]">
-                    ACLS Guideline Action:
-                  </span>
-                  <p className="text-[var(--text-primary)]">
-                    {ECG_RHYTHMS[ecgIdx].aclsAction}
-                  </p>
+                <div className="p-4 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-xs space-y-2.5">
+                  <div>
+                    <span className="font-bold text-[var(--color-accent)]">
+                      ACLS Guideline Action:
+                    </span>
+                    <p className="text-[var(--text-primary)] mt-0.5">
+                      {ECG_RHYTHMS[ecgIdx].aclsAction}
+                    </p>
+                  </div>
+                  {(onSaveCardsToRecall || onAskTutor) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-accent)]/20">
+                      {onSaveCardsToRecall && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const r = ECG_RHYTHMS[ecgIdx];
+                            onSaveCardsToRecall("Med Arcade High-Yield", "ACLS & ECG", [
+                              {
+                                front: `ECG Rhythm (${r.rate}): ${r.description} — Shockable or Non-Shockable?`,
+                                back: `${r.title} · ${r.isShockable ? "SHOCKABLE (Defibrillate)" : "NON-SHOCKABLE (CPR + Adrenaline)"}`,
+                                clinicalPearl: r.aclsAction,
+                                highYieldTag: "ACLS",
+                              },
+                            ]);
+                            showArcadeToast("Saved ACLS card to Active Recall");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          + Save Card
+                        </button>
+                      )}
+                      {onAskTutor && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const r = ECG_RHYTHMS[ecgIdx];
+                            onAskTutor(
+                              `Walk me through the recognition and ACLS algorithm for ${r.title} (${r.rate}): ${r.description}. Action: ${r.aclsAction}`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                          Ask AI Tutor
+                        </button>
+                      )}
+                      {arcadeToast && (
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ {arcadeToast}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1361,8 +1476,55 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   Reveal SA STG First-Line Choice
                 </button>
               ) : (
-                <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-sm font-semibold animate-in fade-in">
-                  {BUG_DRUG_PAIRS[bugIdx].saTreatment}
+                <div className="space-y-3 animate-in fade-in">
+                  <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 text-sm font-semibold">
+                    {BUG_DRUG_PAIRS[bugIdx].saTreatment}
+                  </div>
+                  {(onSaveCardsToRecall || onAskTutor) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {onSaveCardsToRecall && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const b = BUG_DRUG_PAIRS[bugIdx];
+                            onSaveCardsToRecall("Med Arcade High-Yield", "Antimicrobial Stewardship", [
+                              {
+                                front: `SA STG First-Line Choice for ${b.pathogen} (${b.setting})`,
+                                back: b.saTreatment,
+                                clinicalPearl: `Clinical Setting: ${b.setting}`,
+                                highYieldTag: "ID / SA STG",
+                              },
+                            ]);
+                            showArcadeToast("Saved antibiotic card to Active Recall");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          + Save Card
+                        </button>
+                      )}
+                      {onAskTutor && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const b = BUG_DRUG_PAIRS[bugIdx];
+                            onAskTutor(
+                              `Explain why ${b.saTreatment} is the SA STG choice for ${b.pathogen} (${b.setting}), including spectrum, key side effects, and resistance traps.`
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                          Ask AI Tutor
+                        </button>
+                      )}
+                      {arcadeToast && (
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ✓ {arcadeToast}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

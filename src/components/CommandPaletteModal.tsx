@@ -3,6 +3,9 @@ import {
   BookOpen,
   Box,
   Compass,
+  FileText,
+  FolderKanban,
+  Layers,
   Moon,
   Palette,
   Plus,
@@ -15,7 +18,16 @@ import {
 } from "lucide-react";
 import { STRUCTURE_CATALOG } from "../data/anatomyCatalog";
 import { SA_CLINICAL_LEXICON } from "../data/saLexiconData";
-import type { BodySystemId, ExamTrack, WorkspaceView } from "../types";
+import type {
+  BodySystemId,
+  ClinicalCase,
+  CourseUpload,
+  ExamTrack,
+  FlashcardDeck,
+  NotebookSource,
+  ResourceVaultItem,
+  WorkspaceView,
+} from "../types";
 import { TRACK_LABELS } from "../data/seedData";
 
 export interface CommandPaletteNavItem {
@@ -44,12 +56,28 @@ interface CommandPaletteModalProps {
   onOpenProfile: () => void;
   onChangeTrack: (track: ExamTrack) => void;
   onOpenWardLexicon?: (term: string) => void;
+  sources?: NotebookSource[];
+  courseUploads?: CourseUpload[];
+  resourceVault?: ResourceVaultItem[];
+  cases?: ClinicalCase[];
+  decks?: FlashcardDeck[];
+  onOpenSourceInNotebook?: (item: {
+    id?: string;
+    title: string;
+    content: string;
+    kind: NotebookSource["kind"];
+  }) => void;
+  onOpenCaseItem?: (clinicalCase: ClinicalCase) => void;
+  onOpenDeckItem?: (deckId: string) => void;
 }
 
 interface PaletteCommand {
   id: string;
   group:
     | "Workspaces"
+    | "My Notes & Vault"
+    | "Clinical Cases"
+    | "Flashcard Decks"
     | "3D Anatomy Structures"
     | "SA Ward Lexicon"
     | "Quick Actions"
@@ -79,6 +107,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenProfile,
   onChangeTrack,
   onOpenWardLexicon,
+  sources = [],
+  courseUploads = [],
+  resourceVault = [],
+  cases = [],
+  decks = [],
+  onOpenSourceInNotebook,
+  onOpenCaseItem,
+  onOpenDeckItem,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -305,6 +341,113 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     }
 
+    if (onOpenSourceInNotebook) {
+      const seenTitles = new Set<string>();
+      sources.forEach((src) => {
+        const key = src.title.trim().toLowerCase();
+        seenTitles.add(key);
+        list.push({
+          id: `src-${src.id}`,
+          group: "My Notes & Vault",
+          title: src.title,
+          subtitle: `Notebook Source · ${src.selected ? "Active" : "Inactive"}`,
+          keywords: `${src.title} ${src.kind} ${src.content.slice(0, 350)} notebook note lecture`,
+          icon: FileText,
+          run: () => {
+            onOpenSourceInNotebook({
+              id: src.id,
+              title: src.title,
+              content: src.content,
+              kind: src.kind,
+            });
+            onClose();
+          },
+        });
+      });
+
+      courseUploads.forEach((u) => {
+        const key = u.title.trim().toLowerCase();
+        if (seenTitles.has(key)) return;
+        seenTitles.add(key);
+        list.push({
+          id: `course-${u.id}`,
+          group: "My Notes & Vault",
+          title: u.title,
+          subtitle: `Main Course Upload · ${u.courseId}`,
+          keywords: `${u.title} ${u.kind || ""} ${u.content.slice(0, 350)} course upload lecture`,
+          icon: FileText,
+          run: () => {
+            onOpenSourceInNotebook({
+              title: u.title,
+              content: u.content,
+              kind: "lecture_notes",
+            });
+            onClose();
+          },
+        });
+      });
+
+      resourceVault.forEach((v) => {
+        const key = v.title.trim().toLowerCase();
+        if (seenTitles.has(key)) return;
+        seenTitles.add(key);
+        list.push({
+          id: `vault-${v.id}`,
+          group: "My Notes & Vault",
+          title: v.title,
+          subtitle: `Resources Vault · ${v.subjectTag}`,
+          keywords: `${v.title} ${v.subjectTag} ${v.fileName} ${(v.aiSummary || v.previewText).slice(0, 350)} vault past paper`,
+          icon: FileText,
+          run: () => {
+            onOpenSourceInNotebook({
+              title: v.title,
+              content: v.aiSummary || v.previewText,
+              kind: "lecture_notes",
+            });
+            onClose();
+          },
+        });
+      });
+    }
+
+    cases.forEach((c) => {
+      list.push({
+        id: `case-${c.id}`,
+        group: "Clinical Cases",
+        title: c.title,
+        subtitle: `${c.blockWeek} · ${c.learningObjectives.length} LOs`,
+        keywords: `${c.title} ${c.blockWeek} ${c.systemTag} ${c.patientVignette.slice(0, 220)} case pbl`,
+        icon: FolderKanban,
+        run: () => {
+          if (onOpenCaseItem) {
+            onOpenCaseItem(c);
+          } else {
+            onSelectView("cases");
+          }
+          onClose();
+        },
+      });
+    });
+
+    decks.forEach((d) => {
+      list.push({
+        id: `deck-${d.id}`,
+        group: "Flashcard Decks",
+        title: d.title,
+        subtitle: `${d.specialty} · ${d.cards.length} cards`,
+        keywords: `${d.title} ${d.specialty} flashcard deck active recall`,
+        icon: Layers,
+        run: () => {
+          if (onOpenDeckItem) {
+            onOpenDeckItem(d.id);
+          } else {
+            onSelectView("recall");
+          }
+          onClose();
+        },
+      });
+    });
+
     return list;
   }, [
     navItems,
@@ -322,6 +465,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onOpenProfile,
     onChangeTrack,
     onOpenWardLexicon,
+    sources,
+    courseUploads,
+    resourceVault,
+    cases,
+    decks,
+    onOpenSourceInNotebook,
+    onOpenCaseItem,
+    onOpenDeckItem,
     onClose,
   ]);
 
@@ -331,7 +482,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       return commands
         .filter(
           (c) =>
-            c.group !== "3D Anatomy Structures" && c.group !== "SA Ward Lexicon"
+            c.group !== "3D Anatomy Structures" &&
+            c.group !== "SA Ward Lexicon" &&
+            c.group !== "My Notes & Vault" &&
+            c.group !== "Clinical Cases" &&
+            c.group !== "Flashcard Decks"
         )
         .slice(0, 14);
     }

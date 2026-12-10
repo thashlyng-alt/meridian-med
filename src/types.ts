@@ -11,7 +11,14 @@ export type WorkspaceView =
   | "osce_sim"
   | "ward_log"
   | "arcade"
-  | "offline_backup";
+  | "offline_backup"
+  | "ai_vignettes"
+  | "mastery_analytics"
+  | "podcast_mode"
+  | "peer_discussion"
+  | "surgical_masterclass"
+  | "atls_resus"
+  | "pharmacology_matrix";
 
 
 

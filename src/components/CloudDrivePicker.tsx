@@ -177,6 +177,9 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
+  const [copiedAppUrl, setCopiedAppUrl] = useState(false);
+  const isEmbeddedIframe =
+    typeof window !== "undefined" && window.self !== window.top;
 
   // Cloud Link state
   const [cloudLinkUrl, setCloudLinkUrl] = useState("");
@@ -877,6 +880,42 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                     <span>Sign in with Google Drive</span>
                   </button>
                 </div>
+
+                {isEmbeddedIframe && (
+                  <div className="max-w-md mx-auto rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 text-left space-y-2">
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      Running inside an embedded preview frame? Browser security may block Google sign-in popups here. You can copy this URL to open it in a full browser tab, or paste any share link directly.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== "undefined" && navigator.clipboard) {
+                            void navigator.clipboard.writeText(window.location.href);
+                            setCopiedAppUrl(true);
+                            window.setTimeout(() => setCopiedAppUrl(false), 2500);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold hover:border-[var(--color-accent)] cursor-pointer"
+                      >
+                        {copiedAppUrl ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3 text-[var(--color-accent)]" />
+                        )}
+                        {copiedAppUrl ? "Copied URL!" : "Copy App URL"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProvider("cloud_link")}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold hover:brightness-95 cursor-pointer"
+                      >
+                        <Link2 className="w-3 h-3" />
+                        Use Cloud Link Plug-In
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="py-5 px-4 space-y-4">
@@ -894,20 +933,57 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
                 </div>
 
                 {odStatus?.configured ? (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      disabled={authBusy}
-                      onClick={handleOneDriveSignIn}
-                      className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#0078D4] hover:bg-[#106EBE] text-white text-sm font-medium shadow-xs disabled:opacity-50 cursor-pointer"
-                    >
-                      {authBusy ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Cloud className="w-4 h-4" />
-                      )}
-                      <span>Sign in with Microsoft OneDrive</span>
-                    </button>
+                  <div className="space-y-3">
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        disabled={authBusy}
+                        onClick={handleOneDriveSignIn}
+                        className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-[#0078D4] hover:bg-[#106EBE] text-white text-sm font-medium shadow-xs disabled:opacity-50 cursor-pointer"
+                      >
+                        {authBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Cloud className="w-4 h-4" />
+                        )}
+                        <span>Sign in with Microsoft OneDrive</span>
+                      </button>
+                    </div>
+                    {isEmbeddedIframe && (
+                      <div className="max-w-md mx-auto rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 text-left space-y-2">
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                          If Microsoft OAuth popup is blocked inside an embedded preview, copy this URL to a standalone browser tab or switch to the Cloud Link Plug-In tab.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (typeof navigator !== "undefined" && navigator.clipboard) {
+                                void navigator.clipboard.writeText(window.location.href);
+                                setCopiedAppUrl(true);
+                                window.setTimeout(() => setCopiedAppUrl(false), 2500);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold hover:border-[var(--color-accent)] cursor-pointer"
+                          >
+                            {copiedAppUrl ? (
+                              <Check className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-[var(--color-accent)]" />
+                            )}
+                            {copiedAppUrl ? "Copied URL!" : "Copy App URL"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setProvider("cloud_link")}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold hover:brightness-95 cursor-pointer"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            Use Cloud Link Plug-In
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">

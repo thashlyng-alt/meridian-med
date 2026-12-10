@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  BookmarkPlus,
   CheckCircle2,
+  Download,
   Eye,
   Flame,
   History,
@@ -37,6 +39,11 @@ interface SmartStudyTabProps {
   weakSpots: WeakSpotTopic[];
   onLogWeakSpot: (topic: string, source: WeakSpotTopic["source"], detail: string) => void;
   onQueueAskLater?: (item: Omit<AskLaterItem, "id" | "queuedAt" | "status">) => void;
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{ front: string; back: string; clinicalPearl: string; highYieldTag: string }>
+  ) => void;
   requestedSet?: SmartStudySet | null;
 }
 
@@ -113,6 +120,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   weakSpots,
   onLogWeakSpot,
   onQueueAskLater,
+  onSaveCardsToRecall,
   requestedSet,
 }) => {
   const [topic, setTopic] = useState("");
@@ -120,6 +128,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   const [itemCount, setItemCount] = useState(8);
   const [isGenerating, setIsGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [pushedMsg, setPushedMsg] = useState<string | null>(null);
 
   const allSets = useMemo(
     () => (smartStudySets.length > 0 ? smartStudySets : [DEFAULT_SMART_SET]),
@@ -317,6 +326,69 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   };
 
   const isComplete = queueIds.length === 0 && activeSet.items.length > 0;
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!activeItem || isComplete) return;
+
+      if (e.key === "Enter" && revealedFeedback) {
+        e.preventDefault();
+        handleNextCard();
+        return;
+      }
+      if (practiceMode === "choice" && !revealedFeedback && ["1", "2", "3", "4"].includes(e.key)) {
+        const idx = Number(e.key) - 1;
+        const opt = choiceOptions[idx];
+        if (opt) {
+          e.preventDefault();
+          evaluateResult(normalizeAnswer(opt) === normalizeAnswer(activeItem.answer), opt);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [activeItem, isComplete, revealedFeedback, practiceMode, choiceOptions]);
+
+  const handleExportSetMarkdown = () => {
+    const lines = [
+      `# ${activeSet.title}`,
+      `Topic: ${activeSet.topic} | Items: ${activeSet.items.length}`,
+      "",
+      ...activeSet.items.flatMap((it, idx) => [
+        `## ${idx + 1}. ${it.topicTag}`,
+        `- **Prompt:** ${it.promptWithBlank}`,
+        `- **Answer:** ${it.answer}`,
+        it.hint ? `- **Hint:** ${it.hint}` : "",
+        it.explanation ? `- **Rationale:** ${it.explanation}` : "",
+        "",
+      ]),
+    ].filter((line, i, arr) => line !== "" || arr[i - 1] !== "");
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeSet.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePushSetToRecall = () => {
+    if (!onSaveCardsToRecall || activeSet.items.length === 0) return;
+    onSaveCardsToRecall(
+      `${activeSet.title}`,
+      activeSet.topic,
+      activeSet.items.map((it) => ({
+        front: it.promptWithBlank,
+        back: `${it.answer}\n\n${it.explanation}`,
+        clinicalPearl: it.hint || it.explanation,
+        highYieldTag: it.topicTag || activeSet.topic,
+      }))
+    );
+    setPushedMsg(`Saved ${activeSet.items.length} cards to Active Recall!`);
+    window.setTimeout(() => setPushedMsg(null), 2600);
+  };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -521,6 +593,26 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
 
             <button
               type="button"
+              onClick={handleExportSetMarkdown}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              Export .md
+            </button>
+
+            {onSaveCardsToRecall && (
+              <button
+                type="button"
+                onClick={handlePushSetToRecall}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" />
+                To Recall
+              </button>
+            )}
+
+            <button
+              type="button"
               onClick={() => resetSessionForSet(activeSet)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] text-xs font-medium hover:bg-[var(--bg-elevated)] whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -529,6 +621,12 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
             </button>
           </div>
         </div>
+
+        {pushedMsg && (
+          <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            {pushedMsg}
+          </p>
+        )}
 
         {/* Mastery Meter */}
         <div className="space-y-1.5">

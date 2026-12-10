@@ -5,10 +5,12 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  BookmarkPlus,
   Box,
   CheckCircle2,
   Circle,
   Cloud,
+  Download,
   FolderKanban,
   Globe,
   Languages,
@@ -17,11 +19,13 @@ import {
   MessageSquare,
   Plus,
   Scale,
+  Search,
   Send,
   Sparkles,
   Stethoscope,
   Trash2,
   Volume2,
+  X,
 } from "lucide-react";
 import {
   CloudDrivePicker,
@@ -57,7 +61,8 @@ interface CoursesHubProps {
   uploads: CourseUpload[];
   cases: ClinicalCase[];
   onAddUpload: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
-  onDeleteUpload: (id: string) => void;
+  onRenameUpload?: (id: string, newTitle: string) => void;
+  onDeleteUpload: (id: string, removeEverywhere?: boolean) => void;
   onAddCases: (newCases: ClinicalCase[]) => void;
   onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
   onOpenInAtlas: (payload: {
@@ -139,6 +144,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   uploads,
   cases,
   onAddUpload,
+  onRenameUpload,
   onDeleteUpload,
   onAddCases,
   onOpenCaseInNotebook,
@@ -147,7 +153,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   onImportCourseUploads,
   onOpenUploadInNotebook,
 }) => {
-  const [activeCourse, setActiveCourse] = useState<CourseId>("ihs");
+  const [activeCourse, setActiveCourse] = useState<CourseId>("biomedical");
   const [termFilter, setTermFilter] = useState<TermPeriod>("all");
   const [kindFilter, setKindFilter] = useState<CourseResourceKind | "all">(
     "all"
@@ -155,6 +161,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [deselectedIds, setDeselectedIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [editingUploadId, setEditingUploadId] = useState<string | null>(null);
+  const [editingUploadTitle, setEditingUploadTitle] = useState("");
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [courseSearch, setCourseSearch] = useState("");
 
   // Upload form & Cloud Picker
   const [showUploadBox, setShowUploadBox] = useState(false);
@@ -173,6 +183,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     CourseQuizResult | CourseBriefResult | null
   >(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
+  const [studioActionMsg, setStudioActionMsg] = useState<string | null>(null);
   const [studioError, setStudioError] = useState<string | null>(null);
 
   // IHS Biostatistics & Journal Club Evidence Appraisal State
@@ -215,14 +226,22 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   );
 
   const courseUploads = useMemo(() => {
+    const q = courseSearch.trim().toLowerCase();
     return allUploadsForCourse.filter((u) => {
       const uTerm = u.termPeriod || "term1";
       const uKind = u.kind || "lecture_notes";
       if (termFilter !== "all" && uTerm !== termFilter) return false;
       if (kindFilter !== "all" && uKind !== kindFilter) return false;
+      if (
+        q &&
+        !u.title.toLowerCase().includes(q) &&
+        !u.content.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [allUploadsForCourse, termFilter, kindFilter]);
+  }, [allUploadsForCourse, termFilter, kindFilter, courseSearch]);
 
   const activeCourseUploads = useMemo(
     () => courseUploads.filter((u) => !deselectedIds[u.id]),
@@ -357,6 +376,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           .join("\n\n");
         setUpContent(combined.slice(0, 24000));
       }
+    } catch (err) {
+      setStudioError(
+        err instanceof Error ? err.message : "Could not extract text from uploaded file."
+      );
     } finally {
       setFileReading(false);
     }
@@ -437,13 +460,18 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         }),
       });
       const data = await resp.json();
-      if (resp.ok && Array.isArray(data.cards)) {
-        onSaveCardsToRecall(
-          data.deckTitle || `${courseMeta.shortTitle} Recall`,
-          courseMeta.shortTitle,
-          data.cards
-        );
+      if (!resp.ok || !Array.isArray(data.cards)) {
+        throw new Error(data?.error || "Unable to generate flashcards from course notes.");
       }
+      onSaveCardsToRecall(
+        data.deckTitle || `${courseMeta.shortTitle} Recall`,
+        courseMeta.shortTitle,
+        data.cards
+      );
+    } catch (err) {
+      setStudioError(
+        err instanceof Error ? err.message : "Unable to generate flashcards right now."
+      );
     } finally {
       setStudioLoading(false);
     }
@@ -657,6 +685,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       : allCourses.map((c) => c.id);
 
   const renderCourseIcon = (cid: CourseId) => {
+    if (cid === "biomedical") return <BookOpen className="w-4 h-4" />;
     if (cid === "ihs") return <BarChart3 className="w-4 h-4" />;
     if (cid === "badr_core") return <Scale className="w-4 h-4" />;
     if (cid === "badr_clinical") return <Stethoscope className="w-4 h-4" />;
@@ -692,7 +721,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           </div>
 
           {/* All Main Courses in One Clean Row/Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
             {courseOrder.map((cid) => {
               const meta = getCourseMeta(cid, profile);
               const active = activeCourse === cid;
@@ -844,6 +873,29 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 ))}
               </div>
 
+              {allUploadsForCourse.length > 0 && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={courseSearch}
+                    onChange={(e) => setCourseSearch(e.target.value)}
+                    placeholder={`Search ${courseMeta.shortTitle} notes or keywords...`}
+                    className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs outline-none focus:border-[var(--color-accent)]"
+                  />
+                  {courseSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCourseSearch("")}
+                      aria-label="Clear course search"
+                      className="absolute right-2 top-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               {showUploadBox && (
                 <form
                   onSubmit={handleSaveUpload}
@@ -958,37 +1010,73 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                             )}
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <p className="text-xs font-semibold truncate flex-1">
-                                  {u.title}
-                                </p>
-                                <button
-                                  type="button"
-                                  title="Rename title"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const nextTitle = prompt("Enter new title for this resource / learning objective:", u.title);
-                                    if (nextTitle && nextTitle.trim()) {
-                                      // Update upload title
-                                      const updated = uploads.map((item) =>
-                                        item.id === u.id ? { ...item, title: nextTitle.trim() } : item
-                                      );
-                                      // trigger update via parent handler or replace
-                                      onDeleteUpload(u.id);
-                                      onAddUpload({
-                                        courseId: u.courseId,
-                                        kind: u.kind,
-                                        termPeriod: u.termPeriod,
-                                        title: nextTitle.trim(),
-                                        content: u.content,
-                                      });
-                                    }
-                                  }}
-                                  className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                              {editingUploadId === u.id ? (
+                                <div
+                                  className="flex items-center gap-1.5"
+                                  onClick={(e) => e.stopPropagation()}
                                 >
-                                  Rename
-                                </button>
-                              </div>
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={editingUploadTitle}
+                                    onChange={(e) => setEditingUploadTitle(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        const trimmed = editingUploadTitle.trim();
+                                        if (trimmed && onRenameUpload) {
+                                          onRenameUpload(u.id, trimmed);
+                                        }
+                                        setEditingUploadId(null);
+                                      } else if (e.key === "Escape") {
+                                        setEditingUploadId(null);
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 px-2 py-0.5 rounded border border-[var(--color-accent)] bg-[var(--bg-surface)] text-xs outline-none"
+                                    aria-label="Edit resource title"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const trimmed = editingUploadTitle.trim();
+                                      if (trimmed && onRenameUpload) {
+                                        onRenameUpload(u.id, trimmed);
+                                      }
+                                      setEditingUploadId(null);
+                                    }}
+                                    className="text-[10px] px-2 py-0.5 rounded bg-[var(--color-accent)] text-white font-semibold cursor-pointer"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingUploadId(null)}
+                                    className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-dim)] text-[var(--text-muted)] cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs font-semibold truncate flex-1">
+                                    {u.title}
+                                  </p>
+                                  {onRenameUpload && (
+                                    <button
+                                      type="button"
+                                      title="Rename title"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setEditingUploadId(u.id);
+                                        setEditingUploadTitle(u.title);
+                                      }}
+                                      className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                    >
+                                      Rename
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                               <p className="text-[11px] text-[var(--text-muted)]">
                                 {kindLabel(u.kind)} · {termLabel(u.termPeriod)} ·{" "}
                                 <span className="font-mono">{u.content.length}c</span>
@@ -999,13 +1087,54 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onDeleteUpload(u.id);
+                              setConfirmingDeleteId((cur) => (cur === u.id ? null : u.id));
                             }}
-                            className="opacity-0 group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0"
+                            aria-label={`Delete ${u.title}`}
+                            className="opacity-65 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
+
+                        {confirmingDeleteId === u.id && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-900 text-[10.5px]"
+                          >
+                            <span className="font-medium text-red-700 dark:text-red-300">
+                              Delete note?
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmingDeleteId(null);
+                                  onDeleteUpload(u.id, false);
+                                }}
+                                className="px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] font-medium text-[var(--text-primary)] cursor-pointer"
+                              >
+                                Course only
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmingDeleteId(null);
+                                  onDeleteUpload(u.id, true);
+                                }}
+                                className="px-2 py-0.5 rounded bg-red-600 text-white font-semibold cursor-pointer"
+                              >
+                                Remove everywhere
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingDeleteId(null)}
+                                className="px-1.5 py-0.5 text-[var(--text-muted)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         <div
                           className="flex items-center gap-2 pl-6"
@@ -1035,6 +1164,20 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               Study in Notebook
                             </button>
                           )}
+                          <button
+                            type="button"
+                            disabled={studioLoading}
+                            onClick={() =>
+                              void handleRunCourseStudio(
+                                "quiz",
+                                `### ${u.title}\n${u.content}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            Quiz Note
+                          </button>
                         </div>
                       </div>
                     );
@@ -1101,9 +1244,51 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   <p className="text-xs text-red-600">{studioError}</p>
                 ) : studioResult?.mode === "quiz" ? (
                   <div className="space-y-3">
-                    <h3 className="font-display text-sm font-semibold">
-                      {studioResult.title}
-                    </h3>
+                    {(() => {
+                      const totalQ = studioResult.questions.length;
+                      const answeredQ = Object.keys(quizAnswers).length;
+                      const correctQ = studioResult.questions.filter(
+                        (q, i) => quizAnswers[i] === q.correctIndex
+                      ).length;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                          <div>
+                            <h3 className="font-display text-sm font-semibold">
+                              {studioResult.title}
+                            </h3>
+                            <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                              {answeredQ}/{totalQ} answered · {correctQ} correct
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveCardsToRecall(
+                                `${courseMeta.shortTitle} Quiz Pearls`,
+                                courseMeta.title,
+                                studioResult.questions.map((q) => ({
+                                  front: `${courseMeta.shortTitle} Quiz: ${q.stem}`,
+                                  back: `Answer: ${q.options[q.correctIndex] || ""}\n\n${q.explanation}`,
+                                  clinicalPearl: q.explanation,
+                                  highYieldTag: `${courseMeta.shortTitle} Practice`,
+                                }))
+                              );
+                              setStudioActionMsg(`Saved ${totalQ} quiz cards to Recall!`);
+                              window.setTimeout(() => setStudioActionMsg(null), 2600);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap"
+                          >
+                            <BookmarkPlus className="w-3.5 h-3.5" />
+                            Save Quiz to Recall
+                          </button>
+                        </div>
+                      );
+                    })()}
+                    {studioActionMsg && (
+                      <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        {studioActionMsg}
+                      </p>
+                    )}
                     {studioResult.questions.map((q, qIdx) => {
                       const chosen = quizAnswers[qIdx];
                       return (
@@ -1155,9 +1340,80 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   </div>
                 ) : studioResult?.mode === "brief" ? (
                   <div className="space-y-3">
-                    <h3 className="font-display text-sm font-semibold">
-                      {studioResult.title}
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-semibold">
+                        {studioResult.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const md = [
+                              `# ${studioResult.title}`,
+                              "",
+                              studioResult.summary,
+                              "",
+                              "## Key Examiner Checkpoints",
+                              ...studioResult.keyCheckpoints.map((k) => `- ${k}`),
+                              "",
+                              "## Practical / Clinic Tips",
+                              ...studioResult.practicalTips.map((t) => `- ${t}`),
+                            ].join("\n");
+                            const blob = new Blob([md], {
+                              type: "text/markdown;charset=utf-8",
+                            });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `${studioResult.title
+                              .toLowerCase()
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .slice(0, 40)}.md`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                          Download .md
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const content = [
+                              studioResult.summary,
+                              "",
+                              "Key Examiner Checkpoints:",
+                              ...studioResult.keyCheckpoints.map((k) => `- ${k}`),
+                              "",
+                              "Practical / Clinic Tips:",
+                              ...studioResult.practicalTips.map((t) => `- ${t}`),
+                            ].join("\n");
+                            onAddUpload({
+                              courseId: activeCourse,
+                              kind: "lecture_notes",
+                              termPeriod:
+                                termFilter === "all"
+                                  ? upTerm
+                                  : (termFilter as SpecificTermPeriod),
+                              title: `Prep Brief: ${studioResult.title}`,
+                              content,
+                            });
+                            setStudioActionMsg("Saved brief into Course Notes!");
+                            window.setTimeout(() => setStudioActionMsg(null), 2600);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Save as Note
+                        </button>
+                      </div>
+                    </div>
+                    {studioActionMsg && (
+                      <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        {studioActionMsg}
+                      </p>
+                    )}
                     <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                       {studioResult.summary}
                     </p>

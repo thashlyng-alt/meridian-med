@@ -18,6 +18,8 @@ import {
   HelpCircle,
   Info,
   AlertOctagon,
+  Layers,
+  MessageSquarePlus,
   Pause,
   Pill,
   Play,
@@ -34,12 +36,28 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import type { UserProfile } from "../types";
+import type { UserProfile, WeakSpotTopic } from "../types";
 import { FileDropzone } from "./FileDropzone";
 import { extractAnyFile } from "../utils/fileVault";
 
 interface ClinicalDiagnosticsLabProps {
   profile: UserProfile;
+  onSaveCardsToRecall?: (
+    title: string,
+    specialty: string,
+    cards: Array<{
+      front: string;
+      back: string;
+      clinicalPearl: string;
+      highYieldTag: string;
+    }>
+  ) => void;
+  onAskTutor?: (prompt: string) => void;
+  onLogWeakSpot?: (
+    topic: string,
+    source: WeakSpotTopic["source"],
+    detail: string
+  ) => void;
 }
 
 type LabModule = "ecg" | "differential" | "rx_advisor" | "abg" | "cxr" | "resus";
@@ -745,8 +763,19 @@ const HS_AND_TS = [
   { id: "thrombosis_cor", title: "Thrombosis (Coronary STEMI)", category: "T", clue: "Chest pain preceding arrest, post-ROSC ST elevations", intervention: "Post-ROSC 12-lead ECG, immediate cath lab activation for primary PCI" },
 ];
 
-export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ profile }) => {
+export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
+  profile,
+  onSaveCardsToRecall,
+  onAskTutor,
+  onLogWeakSpot,
+}) => {
   const [activeTab, setActiveTab] = useState<LabModule>("ecg");
+  const [labToast, setLabToast] = useState<string | null>(null);
+
+  const showLabToast = (msg: string) => {
+    setLabToast(msg);
+    window.setTimeout(() => setLabToast(null), 2600);
+  };
 
   // Resuscitation & Acute Care State
   const [selectedResus, setSelectedResus] = useState<
@@ -1198,6 +1227,11 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 ✓ {droppedFeedback}
               </p>
             )}
+            {labToast && (
+              <p className="text-[11px] font-semibold text-[var(--color-accent)] text-center pt-2">
+                ✓ {labToast}
+              </p>
+            )}
           </div>
         </div>
 
@@ -1247,14 +1281,61 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={() => setShowEcgAnswer((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>{showEcgAnswer ? "Hide Interpretation" : "Reveal Answer & Management"}</span>
                   </button>
+                  {onSaveCardsToRecall && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveCardsToRecall("Diagnostics & ECG Pearls", "ECG Interpretation", [
+                          {
+                            front: `12-Lead ECG (${selectedEcg.rateBpm} bpm · ${selectedEcg.leadsAffected}): ${selectedEcg.rhythm}`,
+                            back: `${selectedEcg.name} — ${selectedEcg.initialManagementSA}`,
+                            clinicalPearl: selectedEcg.clinicalTrap,
+                            highYieldTag: "ECG",
+                          },
+                        ]);
+                        showLabToast(`Saved "${selectedEcg.name}" to Active Recall`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      + Flashcard
+                    </button>
+                  )}
+                  {onAskTutor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAskTutor(
+                          `Walk me through this ECG step-by-step: ${selectedEcg.name} (${selectedEcg.rateBpm} bpm, ${selectedEcg.rhythm}). Explain pathophysiology (${selectedEcg.pathophysiology}), SA STG management, and this trap: ${selectedEcg.clinicalTrap}`
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Discuss
+                    </button>
+                  )}
+                  {onLogWeakSpot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onLogWeakSpot(selectedEcg.name, "quiz", selectedEcg.clinicalTrap);
+                        showLabToast(`Flagged "${selectedEcg.name}" in Weak Spots`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/30 text-xs font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap cursor-pointer"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      Flag Weak Spot
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1418,12 +1499,55 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 ))}
               </div>
 
-              <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs flex items-center gap-2">
-                <Info className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-                <span>
-                  <strong>Clinical Vignette: </strong>
-                  {selectedDiffPreset.demographicHint}
-                </span>
+              <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Info className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                  <span>
+                    <strong>Clinical Vignette: </strong>
+                    {selectedDiffPreset.demographicHint}
+                  </span>
+                </div>
+                {(onSaveCardsToRecall || onAskTutor) && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {onSaveCardsToRecall && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mustNotMiss = selectedDiffPreset.cantMissEmergencies
+                            .map((e) => e.name)
+                            .join(", ");
+                          onSaveCardsToRecall("Diagnostics & ECG Pearls", "Differential Diagnosis", [
+                            {
+                              front: `Presentation: ${selectedDiffPreset.chiefComplaint} (${selectedDiffPreset.demographicHint}) — Top Must-Not-Miss Emergencies?`,
+                              back: mustNotMiss || selectedDiffPreset.mostLikely.map((m) => m.name).join(", "),
+                              clinicalPearl: `Watch for traps: ${selectedDiffPreset.lookAlikesTraps.map((t) => t.name).slice(0, 3).join(", ")}`,
+                              highYieldTag: selectedDiffPreset.chiefComplaint,
+                            },
+                          ]);
+                          showLabToast(`Saved "${selectedDiffPreset.chiefComplaint}" matrix card`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3" />
+                        + Flashcard
+                      </button>
+                    )}
+                    {onAskTutor && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAskTutor(
+                            `Run a focused Socratic diagnostic approach to ${selectedDiffPreset.chiefComplaint} (${selectedDiffPreset.demographicHint}), comparing the must-not-miss emergencies (${selectedDiffPreset.cantMissEmergencies.map((e) => e.name).join(", ")}) and bedside rule-out investigations.`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                      >
+                        <MessageSquarePlus className="w-3 h-3 text-[var(--color-accent)]" />
+                        Discuss
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2384,17 +2508,53 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                         {abgResult.primaryDisorder}
                       </h3>
                     </div>
-                    <span
-                      className={`text-xs font-semibold self-start sm:self-auto ${
-                        abgPh < 7.35
-                          ? "text-rose-600 dark:text-rose-400"
-                          : abgPh > 7.45
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-emerald-600 dark:text-emerald-400"
-                      }`}
-                    >
-                      {abgResult.phStatus}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-xs font-semibold ${
+                          abgPh < 7.35
+                            ? "text-rose-600 dark:text-rose-400"
+                            : abgPh > 7.45
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        {abgResult.phStatus}
+                      </span>
+                      {onSaveCardsToRecall && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveCardsToRecall("Diagnostics & ECG Pearls", "Acid-Base & ABG", [
+                              {
+                                front: `ABG Panel: pH ${abgPh}, PaCO₂ ${abgPco2}, HCO₃⁻ ${abgHco3}, Anion Gap ${anionGap} — Primary Disorder & Compensation?`,
+                                back: `${abgResult.primaryDisorder}. ${abgResult.compensationNote || ""} ${abgResult.deltaNote || ""}`.trim(),
+                                clinicalPearl: selectedAbgPreset.managementSA,
+                                highYieldTag: "ABG",
+                              },
+                            ]);
+                            showLabToast("Saved ABG interpretation card to Active Recall");
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                        >
+                          <Layers className="w-3 h-3" />
+                          + Card
+                        </button>
+                      )}
+                      {onAskTutor && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAskTutor(
+                              `Explain this ABG step-by-step: pH ${abgPh}, PaCO2 ${abgPco2} mmHg, HCO3 ${abgHco3} mmol/L, Anion Gap ${anionGap}, Delta ratio ${deltaRatio}. Primary diagnosis: ${abgResult.primaryDisorder}. Discuss Winter's/compensation check and SA STG treatment.`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3 h-3 text-[var(--color-accent)]" />
+                          Discuss
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* 3 Metric Summary Cards */}
@@ -2828,7 +2988,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
               <div className="lg:col-span-6 space-y-5">
                 {/* Active ABCDE Step Finding Card */}
                 <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center font-bold text-xs uppercase">
                         {activeAbcdeStep[0]}
@@ -2840,6 +3000,44 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                         </span>
                       </div>
                     </div>
+                    {(onSaveCardsToRecall || onAskTutor) && (
+                      <div className="flex items-center gap-1.5">
+                        {onSaveCardsToRecall && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveCardsToRecall("Diagnostics & ECG Pearls", "Chest Radiology", [
+                                {
+                                  front: `CXR Diagnosis: ${selectedCxr.title} (${selectedCxr.clinicalPresentation}) — Key Radiographic Signs & Management?`,
+                                  back: `${selectedCxr.keyFindings.join(" · ")}\n\nSA STG: ${selectedCxr.saStgManagement}`,
+                                  clinicalPearl: selectedCxr.classicSilhouetteSign,
+                                  highYieldTag: "CXR",
+                                },
+                              ]);
+                              showLabToast(`Saved "${selectedCxr.title}" card to Active Recall`);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                          >
+                            <Layers className="w-3 h-3" />
+                            + Flashcard
+                          </button>
+                        )}
+                        {onAskTutor && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAskTutor(
+                                `Explain the CXR ABCDE findings and silhouette sign for ${selectedCxr.title}: ${selectedCxr.keyFindings.join("; ")}. How do we confirm and manage this per SA STG (${selectedCxr.saStgManagement})?`
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                          >
+                            <MessageSquarePlus className="w-3 h-3 text-[var(--color-accent)]" />
+                            Discuss
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Finding Text */}
@@ -2914,11 +3112,59 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({ 
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {onSaveCardsToRecall && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const protoMeta: Record<typeof selectedResus, { title: string; back: string; pearl: string }> = {
+                        acls_arrest: {
+                          title: "ACLS Cardiac Arrest: Shockable vs Non-Shockable Sequence",
+                          back: "Shockable (VF/pVT): Defib 200J q2min + Adrenaline 1mg IV after 2nd shock + Amiodarone 300mg IV after 3rd. Non-shockable (PEA/Asystole): CPR + Adrenaline 1mg IV stat & treat 5 H's & 5 T's.",
+                          pearl: "High-quality CPR 100–120/min, 5–6cm depth, minimize interruptions.",
+                        },
+                        anaphylaxis: {
+                          title: "Acute Anaphylaxis First-Line Resuscitation",
+                          back: "Adrenaline 1:1000 0.5 mg IM anterolateral mid-thigh (0.01 mg/kg pediatric max 0.5 mg) repeat q5–15min + supine legs elevated + high-flow O2 + 1–2 L 0.9% NaCl.",
+                          pearl: "Never delay IM adrenaline for antihistamines or hydrocortisone.",
+                        },
+                        sepsis6: {
+                          title: "Sepsis-6 / Hour-1 Resuscitation Bundle",
+                          back: "Give 3: High-flow O2, Broad-spectrum IV antibiotics, 30 mL/kg crystalloid bolus. Take 3: 2x blood cultures BEFORE antibiotics, Lactate, Hourly urine output (>= 0.5 mL/kg/h).",
+                          pearl: "Start Noradrenaline if MAP < 65 mmHg after 30 mL/kg fluid bolus.",
+                        },
+                        status_epilepticus: {
+                          title: "Status Epilepticus Stepwise Protocol (> 5 min)",
+                          back: "0–5m: ABC + Glucose check. 5–10m: Lorazepam 4 mg IV (or Midazolam 10 mg IM/buccal). 10–20m: Levetiracetam 60 mg/kg IV or Valproate 40 mg/kg IV or Phenytoin 20 mg/kg IV.",
+                          pearl: "Escalate to RSI + Propofol/Midazolam infusion if refractory > 20–30 mins.",
+                        },
+                        hyperkalemia: {
+                          title: "Severe Hyperkalemia (C-BIG-K-Drop) Protocol",
+                          back: "1. Calcium Gluconate 10% 10–30 mL IV (stabilizes myocardium). 2. Salbutamol 10–20mg neb + 10U Actrapid Insulin in 50mL 50% Dextrose (shifts K+). 3. Furosemide / binder / Dialysis.",
+                          pearl: "Calcium gluconate does NOT lower serum potassium.",
+                        },
+                      };
+                      const p = protoMeta[selectedResus];
+                      onSaveCardsToRecall("Diagnostics & ECG Pearls", "Resuscitation", [
+                        {
+                          front: p.title,
+                          back: p.back,
+                          clinicalPearl: p.pearl,
+                          highYieldTag: "Resus",
+                        },
+                      ]);
+                      showLabToast("Saved resuscitation card to Active Recall");
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--color-accent)] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>+ Protocol Card</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyResusNote}
-                  className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   {copiedResusNote ? (
                     <>

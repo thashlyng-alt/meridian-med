@@ -24,6 +24,7 @@ import {
   Activity,
   FlaskConical,
   BookOpen,
+  Search,
 } from "lucide-react";
 import type { AskLaterItem, NotebookSource, SavedQuiz, StudyStats } from "../types";
 import { FileDropzone } from "./FileDropzone";
@@ -166,6 +167,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
   const [quizQuestionIdx, setQuizQuestionIdx] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizCompleted, setQuizCompleted] = useState(false);
+  const [retryQuestionIds, setRetryQuestionIds] = useState<string[] | null>(null);
 
   // Offline Queue / Note Composer state
   const [composerTab, setComposerTab] = useState<"queue" | "note">("queue");
@@ -178,6 +180,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
 
   // Offline Clinical Reference Drawer state
   const [refTab, setRefTab] = useState<"emergencies" | "labs" | "gcs">("emergencies");
+  const [refSearch, setRefSearch] = useState("");
 
   const refreshAtlasCacheInfo = () => {
     void getOfflineAtlasCacheSummary().then(setAtlasCacheInfo).catch(() => {});
@@ -276,10 +279,15 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
   };
 
   const activeQuiz = quizzes.find((q) => q.id === activeQuizId) || null;
-  const activeQuestion = activeQuiz?.questions[quizQuestionIdx] || null;
+  const activeQuizQuestions =
+    activeQuiz && retryQuestionIds && retryQuestionIds.length > 0
+      ? activeQuiz.questions.filter((q) => retryQuestionIds.includes(q.id))
+      : activeQuiz?.questions || [];
+  const activeQuestion = activeQuizQuestions[quizQuestionIdx] || null;
 
-  const startOfflineQuiz = (quiz: SavedQuiz) => {
+  const startOfflineQuiz = (quiz: SavedQuiz, subsetIds: string[] | null = null) => {
     setActiveQuizId(quiz.id);
+    setRetryQuestionIds(subsetIds);
     setQuizQuestionIdx(0);
     setQuizAnswers({});
     setQuizCompleted(false);
@@ -292,13 +300,13 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
 
   const handleFinishOfflineQuiz = () => {
     if (!activeQuiz) return;
-    const earned = activeQuiz.questions.reduce(
+    const earned = activeQuizQuestions.reduce(
       (sum, q) => sum + (quizAnswers[q.id] === q.correctIndex ? 1 : 0),
       0
     );
-    const total = activeQuiz.questions.length;
+    const total = activeQuizQuestions.length;
     const prevEarned = activeQuiz.bestScore?.earned ?? -1;
-    if (earned >= prevEarned) {
+    if (!retryQuestionIds && earned >= prevEarned) {
       onSaveQuiz({
         ...activeQuiz,
         bestScore: { earned, total, attemptedAt: Date.now() },
@@ -641,41 +649,66 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
               </div>
             )
           ) : quizCompleted ? (
-            <div className="p-6 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center space-y-3">
-              <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-              <h3 className="text-base font-bold">{activeQuiz.title} — Offline Block Complete</h3>
-              <p className="text-sm text-[var(--text-muted)]">
-                Score:{" "}
-                <strong className="text-[var(--text-primary)]">
-                  {activeQuiz.questions.reduce((s, q) => s + (quizAnswers[q.id] === q.correctIndex ? 1 : 0), 0)} / {activeQuiz.questions.length}
-                </strong>{" "}
-                saved locally to your device.
-              </p>
-              <div className="flex items-center justify-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => startOfflineQuiz(activeQuiz)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Retry Offline
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveQuizId(null)}
-                  className="px-4 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium cursor-pointer"
-                >
-                  Back to Quiz List
-                </button>
-              </div>
-            </div>
+            (() => {
+              const missedQs = activeQuizQuestions.filter(
+                (q) => quizAnswers[q.id] !== q.correctIndex
+              );
+              const scoreCount = activeQuizQuestions.length - missedQs.length;
+              return (
+                <div className="p-6 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center space-y-3">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                  <h3 className="text-base font-bold">
+                    {activeQuiz.title} — {retryQuestionIds ? "Missed Questions Review Complete" : "Offline Block Complete"}
+                  </h3>
+                  <p className="text-sm text-[var(--text-muted)]">
+                    Score:{" "}
+                    <strong className="text-[var(--text-primary)] tabular-nums">
+                      {scoreCount} / {activeQuizQuestions.length}
+                    </strong>{" "}
+                    saved locally to your device.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                    {missedQs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startOfflineQuiz(
+                            activeQuiz,
+                            missedQs.map((q) => q.id)
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Retry Incorrect ({missedQs.length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => startOfflineQuiz(activeQuiz, null)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Retry Full Quiz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveQuizId(null)}
+                      className="px-4 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium cursor-pointer"
+                    >
+                      Back to Quiz List
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
           ) : activeQuestion ? (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                <span className="font-semibold text-[var(--color-accent)]">
-                  Question {quizQuestionIdx + 1} of {activeQuiz.questions.length} · {activeQuestion.topicTag}
+                <span className="font-semibold text-[var(--color-accent)] tabular-nums">
+                  Question {quizQuestionIdx + 1} of {activeQuizQuestions.length} · {activeQuestion.topicTag}
                 </span>
-                <span>Offline Mode</span>
+                <span>{retryQuestionIds ? "Incorrect Drill · Offline" : "Offline Mode"}</span>
               </div>
 
               <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs sm:text-sm leading-relaxed">
@@ -729,7 +762,7 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
                 >
                   Previous
                 </button>
-                {quizQuestionIdx < activeQuiz.questions.length - 1 ? (
+                {quizQuestionIdx < activeQuizQuestions.length - 1 ? (
                   <button
                     type="button"
                     onClick={() => setQuizQuestionIdx((i) => i + 1)}
@@ -790,52 +823,98 @@ export const OfflineHubView: React.FC<OfflineHubViewProps> = ({
             </div>
           </div>
 
-          {refTab === "emergencies" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {OFFLINE_EMERGENCY_PROTOCOLS.map((prot) => (
-                <div
-                  key={prot.title}
-                  className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-bold text-[var(--color-accent)]">{prot.title}</h3>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
-                      {prot.badge}
-                    </span>
-                  </div>
-                  <ul className="space-y-1 text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    {prot.steps.map((s, i) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+          {refTab !== "gcs" && (
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={refSearch}
+                onChange={(e) => setRefSearch(e.target.value)}
+                placeholder={
+                  refTab === "emergencies"
+                    ? "Filter protocols (e.g. adrenaline, K+, insulin, lorazepam)..."
+                    : "Filter NHLS labs (e.g. creatinine, Winter's, potassium, INR)..."
+                }
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
+              />
             </div>
           )}
 
-          {refTab === "labs" && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-              {OFFLINE_NHLS_CUTOFFS.map((grp) => (
-                <div
-                  key={grp.group}
-                  className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5"
-                >
-                  <h3 className="text-xs font-bold text-[var(--color-accent)]">{grp.group}</h3>
-                  <div className="space-y-2">
-                    {grp.rows.map(([name, range, note]) => (
-                      <div key={name} className="text-[11px] border-b border-[var(--border-dim)] pb-1.5 last:border-b-0 last:pb-0">
-                        <div className="flex items-center justify-between gap-2 font-semibold">
-                          <span>{name}</span>
-                          <span className="font-mono text-emerald-700 dark:text-emerald-300">{range}</span>
-                        </div>
-                        <p className="text-[10.5px] text-[var(--text-muted)] mt-0.5">{note}</p>
-                      </div>
-                    ))}
+          {refTab === "emergencies" && (() => {
+            const q = refSearch.trim().toLowerCase();
+            const filtered = q
+              ? OFFLINE_EMERGENCY_PROTOCOLS.filter(
+                  (prot) =>
+                    prot.title.toLowerCase().includes(q) ||
+                    prot.steps.some((s) => s.toLowerCase().includes(q))
+                )
+              : OFFLINE_EMERGENCY_PROTOCOLS;
+            return filtered.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-4 text-center">
+                No emergency protocol matched &ldquo;{refSearch}&rdquo;.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {filtered.map((prot) => (
+                  <div
+                    key={prot.title}
+                    className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold text-[var(--color-accent)]">{prot.title}</h3>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                        {prot.badge}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      {prot.steps.map((s, i) => (
+                        <li key={i}>{s}</li>
+                      ))}
+                    </ul>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            );
+          })()}
+
+          {refTab === "labs" && (() => {
+            const q = refSearch.trim().toLowerCase();
+            const filteredGroups = OFFLINE_NHLS_CUTOFFS.map((grp) => ({
+              ...grp,
+              rows: q
+                ? grp.rows.filter(([name, range, note]) =>
+                    [name, range, note, grp.group].some((f) => f.toLowerCase().includes(q))
+                  )
+                : grp.rows,
+            })).filter((g) => g.rows.length > 0);
+            return filteredGroups.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)] py-4 text-center">
+                No NHLS range matched &ldquo;{refSearch}&rdquo;.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {filteredGroups.map((grp) => (
+                  <div
+                    key={grp.group}
+                    className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2.5"
+                  >
+                    <h3 className="text-xs font-bold text-[var(--color-accent)]">{grp.group}</h3>
+                    <div className="space-y-2">
+                      {grp.rows.map(([name, range, note]) => (
+                        <div key={name} className="text-[11px] border-b border-[var(--border-dim)] pb-1.5 last:border-b-0 last:pb-0">
+                          <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span>{name}</span>
+                            <span className="font-mono text-emerald-700 dark:text-emerald-300">{range}</span>
+                          </div>
+                          <p className="text-[10.5px] text-[var(--text-muted)] mt-0.5">{note}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
 
           {refTab === "gcs" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">

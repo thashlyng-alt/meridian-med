@@ -7,6 +7,9 @@ import {
   Stethoscope,
   Upload,
   Trash2,
+  RotateCcw,
+  BookmarkPlus,
+  XCircle,
 } from "lucide-react";
 import { parseClaudeMcqBank } from "../utils/mcqBankParser";
 import type { CustomUWorldBank, CustomUWorldQuestion } from "../types";
@@ -99,6 +102,8 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
   const [examSubmitted, setExamSubmitted] = useState(false);
   const [timeLeft, setTimeLeft] = useState(300);
   const [savedToast, setSavedToast] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<"all" | "incorrect">("incorrect");
+  const [retryQuestionIds, setRetryQuestionIds] = useState<string[] | null>(null);
 
   const [localCustomBanks, setLocalCustomBanks] = useState<CustomUWorldBank[]>(() => {
     try {
@@ -200,7 +205,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     ...customBanks.flatMap((b) => b.questions),
   ];
 
-  const filteredQuestions = allPoolQuestions.filter((q) => {
+  const baseFilteredQuestions = allPoolQuestions.filter((q) => {
     if (selectedSystem === "All") return true;
     if (selectedSystem.startsWith("Bank: ")) {
       const bankTitle = selectedSystem.replace("Bank: ", "");
@@ -209,6 +214,11 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     }
     return q.system === selectedSystem;
   });
+
+  const filteredQuestions =
+    retryQuestionIds && retryQuestionIds.length > 0
+      ? baseFilteredQuestions.filter((q) => retryQuestionIds.includes(q.id))
+      : baseFilteredQuestions;
 
   const currentQ = filteredQuestions[currentIndex] || filteredQuestions[0];
 
@@ -239,12 +249,11 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     setFlagged((prev) => ({ ...prev, [currentQ.id]: !prev[currentQ.id] }));
   };
 
-  const handleSaveToRecall = () => {
-    if (!currentQ) return;
-    const correctOpt = currentQ.options.find((o) => o.isCorrect);
-    const front = `UWorld Qbank (${currentQ.system}): ${currentQ.question}`;
-    const back = `Correct Answer: ${correctOpt?.text}\n\nExplanation: ${currentQ.explanation}`;
-    const pearl = currentQ.educationalObjective;
+  const saveSingleQuestionToRecall = (q: ExamQuestion) => {
+    const correctOpt = q.options.find((o) => o.isCorrect);
+    const front = `UWorld Qbank (${q.system}): ${q.question}`;
+    const back = `Correct Answer: ${correctOpt?.text || ""}\n\nExplanation: ${q.explanation}`;
+    const pearl = q.educationalObjective;
 
     if (onSaveCardsToRecall) {
       onSaveCardsToRecall(
@@ -300,9 +309,75 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     }
   };
 
-  const correctCount = filteredQuestions.filter(
-    (q) => userAnswers[q.id] === q.options.find((o) => o.isCorrect)?.id
-  ).length;
+  const missedQuestions = filteredQuestions.filter(
+    (q) => userAnswers[q.id] !== q.options.find((o) => o.isCorrect)?.id
+  );
+
+  const handleSaveAllMissedToRecall = () => {
+    if (missedQuestions.length === 0) return;
+    const cards = missedQuestions.map((q) => {
+      const correctOpt = q.options.find((o) => o.isCorrect);
+      return {
+        front: `UWorld Qbank (${q.system}): ${q.question}`,
+        back: `Correct Answer: ${correctOpt?.text || ""}\n\nExplanation: ${q.explanation}`,
+        clinicalPearl: q.educationalObjective,
+        highYieldTag: "UWorld Missed Review",
+      };
+    });
+
+    if (onSaveCardsToRecall) {
+      onSaveCardsToRecall("UWorld Qbank High-Yield Exam Review", "Board Exam Prep", cards);
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3500);
+      return;
+    }
+
+    try {
+      const raw = localStorage.getItem("meridian_med_decks_v2");
+      const decks = raw ? JSON.parse(raw) : [];
+      const targetDeck = decks.find(
+        (d: any) => d.title === "UWorld Qbank High-Yield Exam Review"
+      );
+      const newCards = cards.map((c, idx) => ({
+        id: `card-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        ...c,
+        intervalDays: 1,
+        easeFactor: 2.5,
+        reviews: 0,
+        nextReviewAt: Date.now(),
+      }));
+      if (targetDeck) {
+        targetDeck.cards.push(...newCards);
+      } else {
+        decks.unshift({
+          id: `deck-${Date.now()}`,
+          title: "UWorld Qbank High-Yield Exam Review",
+          specialty: "Board Exam Prep",
+          cards: newCards,
+        });
+      }
+      localStorage.setItem("meridian_med_decks_v2", JSON.stringify(decks));
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 3500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRetryIncorrect = () => {
+    if (missedQuestions.length === 0) return;
+    const ids = missedQuestions.map((q) => q.id);
+    setRetryQuestionIds(ids);
+    setUserAnswers({});
+    setFlagged({});
+    setStruckOut({});
+    setCurrentIndex(0);
+    setExamSubmitted(false);
+    setExamStarted(true);
+    setTimeLeft(Math.max(60, ids.length * 90));
+  };
+
+  const correctCount = filteredQuestions.length - missedQuestions.length;
 
   return (
     <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-8 text-[var(--text-primary)]">
@@ -449,50 +524,193 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
 
             <button
               onClick={() => {
+                setRetryQuestionIds(null);
                 setExamStarted(true);
                 setCurrentIndex(0);
                 setUserAnswers({});
                 setFlagged({});
                 setStruckOut({});
                 setExamSubmitted(false);
-                setTimeLeft(Math.max(60, filteredQuestions.length * 90));
+                setTimeLeft(Math.max(60, baseFilteredQuestions.length * 90));
               }}
-              disabled={filteredQuestions.length === 0}
+              disabled={baseFilteredQuestions.length === 0}
               className="w-full py-3.5 bg-[var(--color-accent)] text-white rounded-xl font-bold text-sm hover:opacity-90 transition-opacity shadow-xs disabled:opacity-50 tabular-nums"
             >
-              Start Practice Block ({filteredQuestions.length} Questions)
+              Start Practice Block ({baseFilteredQuestions.length} Questions)
             </button>
           </div>
         </div>
       ) : examSubmitted ? (
-        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 sm:p-8 shadow-xs space-y-6 max-w-2xl mx-auto text-center">
-          <div className="w-16 h-16 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8" />
+        <div className="space-y-6 max-w-4xl mx-auto">
+          <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-6 sm:p-8 shadow-xs space-y-5 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-display text-2xl font-bold text-[var(--text-primary)]">
+                Exam Session Completed
+              </h2>
+              <div className="text-3xl font-extrabold text-[var(--color-accent)] tabular-nums">
+                {correctCount} / {filteredQuestions.length} Correct (
+                {filteredQuestions.length > 0
+                  ? Math.round((correctCount / filteredQuestions.length) * 100)
+                  : 0}
+                %)
+              </div>
+              <p className="text-sm text-[var(--text-muted)] max-w-lg mx-auto">
+                Review every missed vignette below, re-test your incorrect questions, or batch-save them straight into Active Recall.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {missedQuestions.length > 0 && (
+                <>
+                  <button
+                    onClick={handleRetryIncorrect}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 text-white font-semibold text-sm hover:opacity-90 transition-opacity whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    Retry Incorrect ({missedQuestions.length})
+                  </button>
+                  <button
+                    onClick={handleSaveAllMissedToRecall}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold text-sm hover:brightness-95 transition-all whitespace-nowrap"
+                  >
+                    <BookmarkPlus className="w-4 h-4" />
+                    Save Missed to Recall ({missedQuestions.length})
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => {
+                  setRetryQuestionIds(null);
+                  setExamStarted(false);
+                  setExamSubmitted(false);
+                  setUserAnswers({});
+                  setCurrentIndex(0);
+                }}
+                className="px-5 py-2.5 bg-[var(--color-accent)] text-white rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity shadow-xs whitespace-nowrap"
+              >
+                Create New Practice Block
+              </button>
+            </div>
           </div>
-          <h2 className="font-display text-2xl font-bold text-[var(--text-primary)]">
-            Exam Session Completed
-          </h2>
-          <div className="text-3xl font-extrabold text-[var(--color-accent)] tabular-nums">
-            {correctCount} / {filteredQuestions.length} Correct (
-            {filteredQuestions.length > 0
-              ? Math.round((correctCount / filteredQuestions.length) * 100)
-              : 0}
-            %)
+
+          <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[var(--text-primary)]">
+                  Question-by-Question Review
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Inspect explanations and save individual pearls to your flashcards.
+                </p>
+              </div>
+              <div className="inline-flex rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-0.5 text-xs">
+                <button
+                  onClick={() => setReviewFilter("incorrect")}
+                  className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap ${
+                    reviewFilter === "incorrect"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Incorrect ({missedQuestions.length})
+                </button>
+                <button
+                  onClick={() => setReviewFilter("all")}
+                  className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap ${
+                    reviewFilter === "all"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  All ({filteredQuestions.length})
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const itemsToReview =
+                reviewFilter === "incorrect" ? missedQuestions : filteredQuestions;
+              if (itemsToReview.length === 0) {
+                return (
+                  <p className="py-6 text-center text-sm text-[var(--text-muted)]">
+                    Zero missed questions in this block — clean sweep!
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  {itemsToReview.map((q, idx) => {
+                    const correctOpt = q.options.find((o) => o.isCorrect);
+                    const pickedId = userAnswers[q.id];
+                    const pickedOpt = q.options.find((o) => o.id === pickedId);
+                    const isCorrect = pickedId && pickedId === correctOpt?.id;
+                    return (
+                      <div
+                        key={q.id}
+                        className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-4 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold">
+                            {isCorrect ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            ) : (
+                              <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                            )}
+                            <span className="text-[var(--text-primary)]">
+                              #{idx + 1} · {q.system}
+                            </span>
+                            <span
+                              className={
+                                isCorrect
+                                  ? "text-emerald-700 dark:text-emerald-300"
+                                  : "text-rose-700 dark:text-rose-300"
+                              }
+                            >
+                              {isCorrect
+                                ? "Correct"
+                                : pickedOpt
+                                ? `Answered ${pickedOpt.id}`
+                                : "Unanswered"}
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => saveSingleQuestionToRecall(q)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" /> Save Card
+                          </button>
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                          {q.vignette}
+                        </p>
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">
+                          {q.question}
+                        </p>
+                        <div className="text-xs space-y-1">
+                          <p className="text-emerald-700 dark:text-emerald-300 font-medium">
+                            Correct: {correctOpt?.id}. {correctOpt?.text}
+                          </p>
+                          {!isCorrect && pickedOpt && (
+                            <p className="text-rose-700 dark:text-rose-300">
+                              Your choice: {pickedOpt.id}. {pickedOpt.text}
+                            </p>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--text-muted)] leading-relaxed pt-1 border-t border-[var(--border-dim)]">
+                          {q.explanation}
+                        </p>
+                        <p className="text-[11px] font-medium text-[var(--color-accent)]">
+                          Educational Objective: {q.educationalObjective}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
-          <p className="text-sm text-[var(--text-muted)] max-w-md mx-auto">
-            Review your incorrect answers and save high-yield vignettes to your Active Recall deck for long-term retention.
-          </p>
-          <button
-            onClick={() => {
-              setExamStarted(false);
-              setExamSubmitted(false);
-              setUserAnswers({});
-              setCurrentIndex(0);
-            }}
-            className="px-6 py-3 bg-[var(--color-accent)] text-white rounded-xl font-semibold text-sm hover:opacity-90 transition-opacity shadow-xs"
-          >
-            Create New Practice Block
-          </button>
         </div>
       ) : currentQ ? (
         <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-8 space-y-5 sm:space-y-6 shadow-xs">
@@ -525,7 +743,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 {flagged[currentQ.id] ? "Flagged" : "Flag"}
               </button>
               <button
-                onClick={handleSaveToRecall}
+                onClick={() => saveSingleQuestionToRecall(currentQ)}
                 className="px-2.5 py-1.5 bg-[var(--color-accent)] hover:opacity-90 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-opacity shadow-xs whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" /> Save Recall

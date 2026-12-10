@@ -10,6 +10,7 @@ import type {
   LanguagePhrase,
   NotebookSource,
   OsceChecklistStation,
+  ResourceVaultItem,
   SpecificTermPeriod,
   StudyTask,
   TutorMode,
@@ -46,6 +47,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
 
   defaultView: "notebook",
   courseOrder: [
+    "biomedical",
     "ihs",
     "badr_core",
     "badr_clinical",
@@ -345,6 +347,12 @@ export const COURSE_META: Record<
   CourseId,
   { title: string; shortTitle: string; subtitle: string; code: string }
 > = {
+  biomedical: {
+    title: "Biomedical Sciences & PBL Cases",
+    shortTitle: "Biomedical / PBL",
+    subtitle: "UCT PBL Cases 14–22 · Pathology, Physiology & Clinical Pharmacology",
+    code: "HUB · Biomed",
+  },
   ihs: {
     title: "Integrated Health Systems",
     shortTitle: "IHS",
@@ -432,6 +440,214 @@ export function getTermMeta(termId: string, profile?: UserProfile): { short: str
 }
 
 export const INITIAL_COURSE_UPLOADS: CourseUpload[] = [
+  {
+    id: "cu-biomed-c14-slides",
+    courseId: "biomedical",
+    kind: "lecture_notes",
+    termPeriod: "sem5",
+    title: "Case 14: Anaemia (Microcytic, Macrocytic & Normocytic) — Complete Lecture Notes & Slide Breakdown",
+    addedAt: Date.now() - 86400000 * 4,
+    content: `UCT MBChB Semester 5 · Case 14 Lecture Notes: Comprehensive Anaemia Breakdown
+Course: Biomedical Sciences / Clinical Medicine (HUB3006F / PRAC3000)
+
+=========================================
+SLIDE-BY-SLIDE LECTURE BREAKDOWN & MECHANISMS
+=========================================
+
+[Slide 1: Definition, Epidemiology & Diagnostic Criteria]
+- WHO & South African NHLS Haemoglobin (Hb) thresholds:
+  * Non-pregnant females: Hb < 12.0 g/dL (Hct < 36%)
+  * Adult males: Hb < 13.0 g/dL (Hct < 41%)
+  * Pregnant females: 1st trimester < 11.0 g/dL; 2nd trimester < 10.5 g/dL (physiological hydraemia / plasma expansion); 3rd trimester < 11.0 g/dL.
+- In South Africa: High burden of nutritional iron deficiency compounded by infectious diseases (TB, HIV) and anaemia of chronic inflammation.
+
+[Slide 2: Bone Marrow Erythropoiesis & Reticulocyte Dynamics]
+- Erythropoietin (EPO) produced by peritubular interstitial cells of renal cortex in response to tissue hypoxia (HIF-1alpha stabilization).
+- Normal Reticulocyte count: 0.5% – 2.0% of circulating RBCs.
+- Corrected Reticulocyte Count = Patient Retic % x (Patient Hct / Normal Hct of 45).
+- Reticulocyte Production Index (RPI) = Corrected Retic % / Maturation Correction Factor (1.0 for Hct 45%, 1.5 for Hct 35%, 2.0 for Hct 25%, 2.5 for Hct 15%).
+  * RPI < 2.0: Hypoproliferative / marrow failure / nutrient deficiency (IDA, ACD, aplasia).
+  * RPI > 2.5: Hyperproliferative / adequate marrow response to peripheral destruction or acute loss (haemolysis or acute haemorrhage).
+
+[Slide 3: Morphological Classification Based on Mean Corpuscular Volume (MCV)]
+A. Microcytic Anaemia (MCV < 80 fL) — "TAILS" Differential:
+   1. Thalassaemia (Alpha & Beta trait)
+   2. Anaemia of Chronic Disease (ACD / Inflammation)
+   3. Iron Deficiency Anaemia (IDA — most common globally)
+   4. Lead Poisoning (Plumbism)
+   5. Sideroblastic Anaemia (X-linked or acquired/myelodysplastic)
+
+B. Normocytic Anaemia (MCV 80 – 100 fL):
+   1. Acute blood loss (before iron depletion develops)
+   2. Early nutritional deficiency (mixed B12/Folate + Iron)
+   3. Anaemia of Chronic Kidney Disease (CKD — EPO deficit)
+   4. Haemolytic anaemias (Immune Coombs+, Membranopathies, Enzymopathies)
+   5. Bone marrow infiltration or Aplastic Anaemia
+
+C. Macrocytic Anaemia (MCV > 100 fL):
+   1. Megaloblastic (Impaired DNA synthesis): Vitamin B12 deficiency (pernicious anaemia, ileal resection), Folate deficiency (malnutrition, pregnancy, methotrexate). Characterized by hypersegmented neutrophils (>= 5 lobes) and macro-ovalocytes.
+   2. Non-Megaloblastic (Membrane lipid alterations or reticulocytosis): Chronic alcohol use, Liver disease / cirrhosis, Hypothyroidism (myxoedema), Myelodysplastic syndromes (MDS), Marked reticulocytosis.
+
+[Slide 4: Iron Homeostasis & Molecular Physiology]
+- Daily requirement: 1–2 mg/day absorbed; dietary intake needed is 10–20 mg/day (only 10% absorbed).
+- Absorption site: Duodenum and upper jejunum.
+- Molecular mechanism:
+  1. Ferric iron (Fe3+) reduced to Ferrous iron (Fe2+) by Duodenal Cytochrome b (Dcytb) brush-border ferrireductase.
+  2. Transported across apical membrane via Divalent Metal Transporter 1 (DMT-1).
+  3. Intracellular storage as Ferritin or export across basolateral membrane via Ferroportin (Fpn).
+  4. Oxidized back to Fe3+ by Hephaestin / Ceruloplasmin and loaded onto Transferrin for transport in plasma.
+- Hepcidin (25-amino-acid peptide produced by hepatocytes):
+  * Master negative regulator of systemic iron flow.
+  * Binds to ferroportin, inducing its endocytosis and lysosomal degradation.
+  * High Hepcidin: Locks iron inside macrophages and enterocytes (seen in inflammation/IL-6).
+  * Low Hepcidin: Opens ferroportin for maximal iron release (seen in IDA and hypoxia).
+
+[Slide 5: Laboratory Differential of Microcytic Anaemias (NHLS Standard Iron Panel)]
+- Iron Deficiency (IDA): Serum Ferritin LOW (<30 mcg/L, single most sensitive/specific test), Serum Iron LOW (<10 umol/L), TIBC HIGH (>70 umol/L), Transferrin Saturation LOW (<16%), RDW HIGH (>15%), Mentzer Index > 13.
+- Anaemia of Chronic Disease (ACD): Serum Ferritin NORMAL/HIGH (>100 mcg/L), Serum Iron LOW, TIBC LOW (<45 umol/L), Transferrin Saturation normal/low, RDW normal/mild.
+- Beta-Thalassaemia Trait: Serum Ferritin NORMAL/HIGH, Serum Iron NORMAL, TIBC NORMAL, Transferrin Saturation NORMAL, Mentzer Index < 13 (pronounced microcytosis with normal/high RBC count).
+- Sideroblastic: Serum Ferritin HIGH, Transferrin Saturation HIGH (>50%), Ring sideroblasts on bone marrow Prussian blue stain.
+
+[Slide 6: Peripheral Blood Smear Key Findings]
+- Microcytic hypochromic cells with central pallor > 1/3 diameter.
+- Pencil / Cigar cells: Characteristic of severe iron deficiency.
+- Target cells (Codocytes): Excess membrane relative to Hb; seen in Thalassaemia, Haemoglobinopathies, and severe IDA.
+- Basophilic Stippling: Coarse ribosomal RNA precipitation seen in Lead Poisoning and Thalassaemia.
+- Howell-Jolly bodies: DNA nuclear remnants indicating hyposplenism / asplenia or severe megaloblastic anaemia.
+- Schistocytes (Helmet cells): Fragmented RBCs indicating Microangiopathic Haemolytic Anaemia (MAHA: TTP, HUS, DIC).
+
+[Slide 7: Clinical Assessment & Physical Examination Pearls]
+- Symptoms: Exertional dyspnoea, lethargy, lightheadedness, headache, palpitations, restless legs syndrome.
+- Signs: Conjunctival and palmar pallor, tachycardia, systolic flow murmur.
+- Tissue Iron Deficiency signs: Koilonychia (spoon nails), angular cheilitis, atrophic glossitis, pica (ice craving/pagophagia).
+- Adult Red Flag: In adult males and postmenopausal females, iron deficiency anaemia is occult gastrointestinal bleeding (colorectal carcinoma, gastric ulcer) until proven otherwise by bi-directional endoscopy.
+
+[Slide 8: Megaloblastic Anaemia & Neuro-Haematological Dissociation]
+- Vitamin B12 vs Folate: B12 stored in liver for 3–5 years; Folate for only 3–4 months.
+- B12 deficiency leads to Subacute Combined Degeneration (SCD) of the spinal cord (posterior columns: loss of vibration & proprioception; lateral corticospinal tracts: spasticity & extensor plantars).
+- Folate deficiency causes neural tube defects and megaloblastosis, but NO primary spinal cord demyelination.
+- THE DEADLY FOLATE TRAP: Never administer Folate alone in undiagnosed macrocytic anaemia! It corrects the blood smear while worsening irreversible neurological damage.
+
+[Slide 9: South African Standard Treatment Guidelines (SA STG / EML Management)]
+1. Oral Iron Therapy:
+   - First-line: Ferrous sulphate 200 mg (65 mg elemental iron) orally daily or alternate days.
+   - Alternate-day dosing (Mon-Wed-Fri): Proven to produce equal/superior iron absorption with less hepcidin surge and fewer GI side effects.
+   - Instructions: Take on empty stomach with water or Vitamin C; avoid tea, coffee, milk, or antacids within 2 hours.
+   - Response: Reticulocytosis peaks at day 7–10; Hb rises by ~1.0 – 2.0 g/dL every 2–3 weeks.
+   - Duration: Continue for 3 to 6 months AFTER haemoglobin normalizes to replenish marrow stores.
+2. Parenteral Iron (IV Iron Sucrose): Indications include malabsorption, severe intolerance, 3rd trimester pregnancy with severe anaemia, ongoing heavy bleeding.
+3. Restrictive Transfusion Policy: Transfuse packed red cells only if Hb < 7.0 g/dL (or < 8.0 g/dL with active ACS / symptomatic heart disease).
+
+[Slide 10: High-Yield UCT Exam Traps & Pearls]
+- Mentzer Index = MCV / RBC count. If < 13 -> Beta-Thalassaemia Trait. If > 13 -> Iron Deficiency Anaemia.
+- Serum Ferritin is an acute phase reactant: In patients with concurrent HIV or TB, ferritin can be falsely elevated. Transferrin saturation < 16% confirms functional iron deficiency.`,
+  },
+  {
+    id: "cu-biomed-c14-los",
+    courseId: "biomedical",
+    kind: "learning_objectives",
+    termPeriod: "sem5",
+    title: "Case 14: Anaemia — Core Learning Objectives & Clinical Competencies",
+    addedAt: Date.now() - 86400000 * 4,
+    content: `UCT MBChB Semester 5 · Case 14 Learning Outcomes & Objective Matrix
+Course: Biomedical Sciences / Clinical Medicine (Case 14: Anaemia)
+
+LEARNING OBJECTIVES (LOs) & COMPETENCIES:
+
+1. Classification & Diagnostic Logic:
+   - Define anaemia using age- and sex-adjusted WHO and SA NHLS thresholds.
+   - Classify anaemias pathophysiologically (decreased production vs increased destruction vs blood loss).
+   - Classify anaemias morphologically based on Mean Corpuscular Volume (MCV: microcytic <80 fL, normocytic 80-100 fL, macrocytic >100 fL) and RDW.
+
+2. Iron Metabolism & Homeostasis:
+   - Describe normal dietary iron intake, mucosal absorption in the duodenum, and plasma transport via transferrin.
+   - Explain the physiological role of Hepcidin in regulating ferroportin-mediated iron release from macrophages and enterocytes.
+   - Contrast the molecular mechanisms of Iron Deficiency Anaemia (iron depletion -> hepcidin suppression) with Anaemia of Chronic Disease (cytokine-driven hepcidin elevation).
+
+3. Laboratory & Diagnostic Competencies:
+   - Interpret a Full Blood Count (FBC) with differential and calculate red cell indices (MCV, MCH, MCHC, RDW).
+   - Accurately interpret the NHLS iron profile: Serum Iron, TIBC, Transferrin Saturation, and Serum Ferritin.
+   - Explain the Mentzer Index (MCV / RBC) and its clinical role in differentiating Beta-Thalassaemia Trait from Iron Deficiency.
+   - Recognize pathognomonic peripheral blood smear features: pencil/cigar cells (IDA), target cells (thalassaemia), hypersegmented neutrophils (megaloblastic), spherocytes (AIHA/HS), and schistocytes (MAHA).
+
+4. Macrocytic Anaemias & Megaloblastosis:
+   - Differentiate megaloblastic from non-megaloblastic macrocytic anaemias.
+   - Explain the biochemical roles of Vitamin B12 and Folate in one-carbon metabolism and thymidylate synthesis.
+   - Describe the clinical manifestations of Subacute Combined Degeneration of the spinal cord and explain why folate supplementation alone must never be given before confirming B12 status.
+
+5. Clinical Management & Prescribing (SA STG / EML):
+   - Outline the evidence-based oral iron therapy regimen (Ferrous sulphate 200 mg daily or alternate days) and patient counseling instructions (ascorbic acid, avoiding tannins/calcium).
+   - State the explicit clinical indications for intravenous iron administration (Iron sucrose / ferric carboxymaltose).
+   - Apply the national restrictive blood transfusion guidelines (Hb < 7 g/dL threshold) and describe potential complications of blood transfusion.
+   - Outline the clinical investigation pathway for occult gastrointestinal blood loss in adult males and post-menopausal females presenting with iron deficiency anaemia.`,
+  },
+  {
+    id: "cu-biomed-c15-slides",
+    courseId: "biomedical",
+    kind: "lecture_notes",
+    termPeriod: "sem5",
+    title: "Case 15: Leukaemias & Myeloproliferative Disorders — Full Slide Notes",
+    addedAt: Date.now() - 86400000 * 3,
+    content: `UCT MBChB Semester 5 · Case 15 Lecture Notes: Leukaemias & Myeloproliferative Disorders
+Course: Biomedical Sciences / Clinical Medicine (Case 15: Leukaemias)
+
+1. Acute vs Chronic Classification:
+- Acute Leukaemias: Block in cell differentiation leading to rapid accumulation of immature blast cells (>20% in bone marrow). Rapidly fatal without treatment.
+- Chronic Leukaemias: Uncontrolled proliferation of mature, differentiated cells with slower, insidious progression.
+
+2. Acute Myeloid Leukaemia (AML):
+- Presentation: Pancytopenia (anaemia, thrombocytopenia with petechiae/bleeding, neutropenia with severe infections).
+- Diagnostic Hallmark: Myeloblasts with delicate Auer rods (fused lysosomal granules containing myeloperoxidase [MPO]). MPO positive, Sudan Black positive.
+- Acute Promyelocytic Leukaemia (APL, FAB M3): Translocation t(15;17) PML-RARA fusion. Extreme risk of Disseminated Intravascular Coagulation (DIC). Emergency treatment: All-trans retinoic acid (ATRA) and Arsenic trioxide.
+
+3. Acute Lymphoblastic Leukaemia (ALL):
+- Most common cancer in children (peak age 2–5 years).
+- Blasts are Terminal deoxynucleotidyl transferase (TdT) positive. CALLA (CD10) positive in B-ALL.
+- CNS and testicular sanctuaries require prophylactic intrathecal chemotherapy (Methotrexate).
+
+4. Chronic Myeloid Leukaemia (CML):
+- Hallmark: Philadelphia Chromosome t(9;22)(q34;q11) creating the BCR-ABL1 constitutive receptor tyrosine kinase fusion oncoprotein.
+- Peripheral smear: Marked leukocytosis (>100 x 10^9/L) with entire spectrum of myeloid precursors (myelocytes, metamyelocytes, bands) and basophilia.
+- First-line Targeted Therapy: Tyrosine Kinase Inhibitors (TKIs: Imatinib, Dasatinib).
+
+5. Chronic Lymphocytic Leukaemia (CLL):
+- Most common leukaemia in elderly adults. Asymptomatic lymphocytosis on routine FBC.
+- Peripheral smear hallmark: Fragile, disrupted lymphocytes called "Smudge cells" or "Basket cells".
+
+6. Oncologic Emergency — Tumour Lysis Syndrome (TLS):
+- Massive lysis of tumour cells releases intracellular ions: Hyperkalaemia, Hyperphosphataemia, Hyperuricaemia, and secondary Hypocalcaemia.
+- Prevention & Treatment: Aggressive IV hydration (3 L/m^2/day), Rasburicase (urate oxidase) or Allopurinol.`,
+  },
+  {
+    id: "cu-biomed-c16-slides",
+    courseId: "biomedical",
+    kind: "lecture_notes",
+    termPeriod: "sem5",
+    title: "Case 16: Diabetes Mellitus Type 1 & DKA — Clinical Protocols & Lecture Notes",
+    addedAt: Date.now() - 86400000 * 3,
+    content: `UCT MBChB Semester 5 · Case 16 Lecture Notes: Diabetes Mellitus Type 1 & Diabetic Ketoacidosis
+Course: Biomedical Sciences / Clinical Medicine (Case 16: DKA)
+
+1. Pathophysiology of Type 1 Diabetes:
+- Autoimmune destruction of pancreatic beta cells in islets of Langerhans by autoreactive CD4+ and CD8+ T-cells.
+- Autoantibodies: Anti-GAD65 (glutamic acid decarboxylase), Anti-IA2 (insulinoma-associated protein 2), Anti-ZnT8 (zinc transporter 8), and Islet Cell Antibodies (ICA).
+- Genetic predisposition: Strong HLA-DR3 and HLA-DR4 association.
+
+2. Diabetic Ketoacidosis (DKA) Triad:
+- Hyperglycaemia: Blood glucose > 11.0 mmol/L (or known DM).
+- Ketonaemia / Ketonuria: Blood beta-hydroxybutyrate >= 3.0 mmol/L or urine ketones >= 2+.
+- Metabolic Acidosis: Venous pH < 7.30 or serum bicarbonate < 15.0 mmol/L, with high anion gap (> 12 mmol/L).
+
+3. South African STG Management Protocol:
+- Step 1: Fluid Resuscitation FIRST. 0.9% Normal Saline 1000 mL in 1st hour.
+- Step 2: Potassium Rules (CRITICAL EXAM TRAP):
+  * If K+ < 3.5 mmol/L: HOLD insulin! Infuse potassium immediately to avoid fatal arrhythmias.
+  * If K+ 3.5 – 5.5 mmol/L: Add 20–40 mmol KCl per litre of IV fluid and start insulin.
+  * If K+ > 5.5 mmol/L: Do not add potassium, start insulin and monitor K+ hourly.
+- Step 3: Fixed-Rate Insulin Infusion (0.1 units/kg/hour). Never give IV insulin bolus in children/adolescents due to risk of cerebral oedema.
+- Step 4: When glucose falls < 14 mmol/L, add 5% or 10% Dextrose Saline to prevent hypoglycaemia while continuing insulin to clear ketones.
+- Resolution Criteria: Blood beta-hydroxybutyrate < 0.6 mmol/L, venous pH > 7.30, and patient able to eat/drink.`,
+  },
   {
     id: "cu-ihs-1",
     courseId: "ihs",
@@ -1010,6 +1226,75 @@ export const INITIAL_CASES: ClinicalCase[] = [
 
 export const INITIAL_NOTEBOOK_SOURCES: NotebookSource[] = [
   {
+    id: "src-c14-anaemia",
+    title: "Case 14: Anaemia (Microcytic, Macrocytic & Normocytic) — Complete UCT Lecture Notes & Slide Breakdown",
+    kind: "lecture_notes",
+    systemTag: "cardiovascular",
+    selected: true,
+    pinned: true,
+    addedAt: Date.now() - 86400000 * 2,
+    content: `UCT MBChB Semester 5 · Case 14 Lecture Notes: Comprehensive Anaemia Breakdown
+Course: Biomedical Sciences / Clinical Medicine (Case 14: Anaemia)
+
+SLIDE 1: DEFINITION & THRESHOLDS (WHO / SA NHLS)
+- Females: Hb < 12.0 g/dL (Hct < 36%)
+- Males: Hb < 13.0 g/dL (Hct < 41%)
+- Pregnancy: 1st/3rd trimester < 11.0 g/dL; 2nd trimester < 10.5 g/dL (physiological hydraemia).
+
+SLIDE 2: RETICULOCYTE DYNAMICS & RPI
+- Reticulocyte Production Index (RPI) = [Patient Retic % x (Patient Hct / 45)] / Maturation Factor.
+- RPI < 2.0 = Hypoproliferative (IDA, ACD, marrow failure).
+- RPI > 2.5 = Hyperproliferative / Haemolysis or acute haemorrhage.
+
+SLIDE 3: MORPHOLOGIC CLASSIFICATION (MCV)
+- Microcytic (MCV < 80 fL): "TAILS" -> Thalassaemia, ACD, Iron Deficiency, Lead, Sideroblastic.
+- Normocytic (MCV 80-100 fL): Acute blood loss, CKD (low EPO), mixed deficiencies, haemolysis.
+- Macrocytic (MCV > 100 fL): Megaloblastic (B12/Folate deficiency with hypersegmented neutrophils) vs Non-megaloblastic (Alcohol, Liver disease, Hypothyroidism, Reticulocytosis).
+
+SLIDE 4: IRON METABOLISM & HEPCIDIN
+- Dietary Fe3+ reduced to Fe2+ by Dcytb -> enters enterocyte via DMT-1.
+- Stored as Ferritin or exported by Ferroportin.
+- Hepcidin (liver): Master negative regulator. Degrades ferroportin -> traps iron in macrophages/enterocytes. Elevated in ACD (IL-6); low in IDA.
+
+SLIDE 5: NHLS IRON PANEL DIFFERENTIATION
+- IDA: Ferritin < 30 mcg/L (gold standard), Iron low, TIBC high, Transferrin Sat < 16%, Mentzer Index > 13.
+- ACD: Ferritin normal/high (>100 mcg/L), Iron low, TIBC low/normal, Transferrin Sat normal/low.
+- Thalassaemia Trait: Ferritin normal, Iron normal, TIBC normal, Mentzer Index < 13.
+
+SLIDE 6: PERIPHERAL SMEAR HALLMARKS
+- IDA: Microcytic hypochromic cells, pencil/cigar cells.
+- Megaloblastic: Macro-ovalocytes and hypersegmented neutrophils (>= 5 lobes).
+- Haemolysis: Spherocytes, schistocytes (MAHA: TTP/HUS/DIC).
+
+SLIDE 7: CLINICAL RED FLAGS
+- In adult men and post-menopausal women, iron deficiency anaemia is gastrointestinal malignancy until proven otherwise by bi-directional endoscopy.
+
+SLIDE 8: SOUTH AFRICAN STG MANAGEMENT
+- Oral iron: Ferrous sulphate 200 mg (65 mg elemental iron) daily or alternate days with Vitamin C. Avoid tea/calcium.
+- Reticulocyte response peak at 7-10 days; Hb rises ~1-2 g/dL every 2-3 weeks. Continue for 3-6 months AFTER normalisation to replete marrow.
+- IV iron (Iron sucrose): Malabsorption, severe oral intolerance, 2nd/3rd trimester pregnancy with severe anaemia.
+- Transfusion: Restrictive threshold Hb < 7.0 g/dL (or < 8.0 g/dL in ACS/cardiac symptoms).
+
+SLIDE 9: EXAM TRAPS & PEARLS
+- Never give Folate alone in B12 deficiency (precipitates Subacute Combined Degeneration of spinal cord).
+- Mentzer Index = MCV / RBC count (< 13 = Thalassaemia trait; > 13 = Iron deficiency).`,
+  },
+  {
+    id: "src-c14-los",
+    title: "Case 14: Anaemia — Core Learning Objectives & Clinical Competencies",
+    kind: "lecture_notes",
+    systemTag: "cardiovascular",
+    selected: true,
+    addedAt: Date.now() - 86400000 * 2,
+    content: `UCT MBChB Semester 5 · Case 14 Learning Objectives:
+1. Classify anaemias morphologically using MCV (<80 fL microcytic, 80-100 normocytic, >100 macrocytic) and pathophysiologically using RPI.
+2. Differentiate microcytic anaemias (TAILS: Thalassaemia, ACD, Iron Deficiency, Lead, Sideroblastic) using NHLS iron profile cutoffs.
+3. Outline the molecular regulation of iron absorption by Hepcidin and Ferroportin.
+4. Contrast Megaloblastic vs Non-megaloblastic macrocytic anaemias and identify subacute combined degeneration of the spinal cord (SCD) risk.
+5. Prescribe first-line oral iron per SA STG and explain indications for parenteral iron and restrictive red cell transfusion thresholds (Hb < 7 g/dL).
+6. Investigate adult iron deficiency anaemia with urgent endoscopy for gastrointestinal tract malignancy.`,
+  },
+  {
     id: "src-cardio-1",
     title: "UCT Cardio Lecture 04 — Cardiac Cycle, Murmurs & RHD",
     kind: "lecture_notes",
@@ -1222,3 +1507,46 @@ export const INITIAL_DECKS: FlashcardDeck[] = [
     ],
   },
 ];
+
+export const INITIAL_RESOURCE_VAULT: ResourceVaultItem[] = [
+  ...INITIAL_COURSE_UPLOADS.map((u) => ({
+    id: `rv-${u.id}`,
+    title: u.title,
+    fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim()}.md`,
+    mimeType: "text/markdown",
+    sizeBytes: new TextEncoder().encode(u.content).length,
+    category:
+      u.kind === "resource"
+        ? ("clinical_guideline" as const)
+        : u.courseId === "biomedical"
+        ? ("lecture_notes" as const)
+        : ("lecture_notes" as const),
+    subjectTag:
+      u.courseId === "biomedical"
+        ? "Basic Sciences (Integrated)"
+        : getCourseMeta(u.courseId).shortTitle,
+    previewText: u.content,
+    aiSummary: u.content.slice(0, 600),
+    addedAt: u.addedAt,
+  })),
+  ...INITIAL_NOTEBOOK_SOURCES.filter(
+    (s) => s.id !== "src-c14-anaemia" && s.id !== "src-c14-los"
+  ).map((s) => ({
+    id: `rv-${s.id}`,
+    title: s.title,
+    fileName: `${s.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim()}.md`,
+    mimeType: "text/markdown",
+    sizeBytes: new TextEncoder().encode(s.content).length,
+    category: "lecture_notes" as const,
+    subjectTag:
+      s.systemTag === "cardiovascular"
+        ? "Internal Medicine"
+        : s.systemTag === "renal"
+        ? "Physiology"
+        : "Basic Sciences (Integrated)",
+    previewText: s.content,
+    aiSummary: s.content.slice(0, 600),
+    addedAt: s.addedAt,
+  })),
+];
+

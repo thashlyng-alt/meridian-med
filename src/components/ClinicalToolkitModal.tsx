@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   Copy,
   Check,
+  Brain,
 } from "lucide-react";
 import type { FlashcardDeck, UserProfile } from "../types";
 
@@ -44,7 +45,7 @@ interface OSCEHistoryItem {
   translation?: string;
 }
 
-type CalcMode = "renal" | "dka" | "ca_curb" | "paeds" | "wells" | "hemodynamics";
+type CalcMode = "renal" | "dka" | "ca_curb" | "paeds" | "wells" | "hemodynamics" | "gcs_chads";
 
 export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
   isOpen,
@@ -200,6 +201,34 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
   const parkland24h = Math.round(4 * Math.max(0, hemoWeight) * Math.max(0, burnTbsa));
   const parklandFirst8hRate = Math.round(parkland24h / 16);
 
+  // ==========================================
+  // 1G. GLASGOW COMA SCALE & CHA2DS2-VASc
+  // ==========================================
+  const [gcsEye, setGcsEye] = useState(4);
+  const [gcsVerbal, setGcsVerbal] = useState(5);
+  const [gcsMotor, setGcsMotor] = useState(6);
+  const gcsTotal = gcsEye + gcsVerbal + gcsMotor;
+
+  const [chadsFlags, setChadsFlags] = useState<Record<string, boolean>>({});
+  const chadsCriteria = [
+    { id: "chf", label: "CHF / LV dysfunction", pts: 1 },
+    { id: "htn", label: "Hypertension", pts: 1 },
+    { id: "age75", label: "Age ≥ 75 years", pts: 2 },
+    { id: "dm", label: "Diabetes mellitus", pts: 1 },
+    { id: "stroke", label: "Prior Stroke / TIA / TE", pts: 2 },
+    { id: "vasc", label: "Vascular disease (prior MI, PAD, aortic plaque)", pts: 1 },
+    { id: "age65", label: "Age 65–74 years", pts: 1 },
+    { id: "female", label: "Sex category (Female)", pts: 1 },
+  ];
+  const chadsScore = useMemo(
+    () =>
+      chadsCriteria.reduce((acc, item) => {
+        if (item.id === "age65" && chadsFlags.age75) return acc;
+        return acc + (chadsFlags[item.id] ? item.pts : 0);
+      }, 0),
+    [chadsFlags]
+  );
+
   const copyCalcSummary = async () => {
     let summary = "";
     if (calcMode === "renal") {
@@ -224,6 +253,9 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
           ? ` · Parkland (${burnTbsa}% TBSA): ${parkland24h} mL/24h (First 8h: ${Math.round(parkland24h / 2)} mL @ ${parklandFirst8hRate} mL/hr)`
           : ""
       }`;
+    } else if (calcMode === "gcs_chads") {
+      const gcsNote = gcsTotal <= 8 ? "Severe TBI · Intubate / Airway Protection" : gcsTotal <= 12 ? "Moderate TBI" : "Mild TBI / Normal";
+      summary = `GCS: ${gcsTotal}/15 (E${gcsEye} V${gcsVerbal} M${gcsMotor} — ${gcsNote}) · CHA₂DS₂-VASc Score: ${chadsScore}/9`;
     }
 
     try {
@@ -542,7 +574,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
               {[
                 { id: "renal", label: "Renal eCrCl", icon: Droplets },
                 { id: "dka", label: "DKA & Acid-Base", icon: Activity },
@@ -550,6 +582,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
                 { id: "paeds", label: "Paeds 4-2-1", icon: Baby },
                 { id: "wells", label: "Wells DVT / PE", icon: ShieldAlert },
                 { id: "hemodynamics", label: "MAP & Shock", icon: HeartPulse },
+                { id: "gcs_chads", label: "GCS & CHA₂DS₂", icon: Brain },
               ].map((m) => {
                 const Icon = m.icon;
                 const active = calcMode === m.id;
@@ -966,6 +999,126 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {calcMode === "gcs_chads" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-semibold text-sm">Glasgow Coma Scale (GCS)</h3>
+                    <span className="text-sm font-bold text-[var(--color-accent)] tabular-nums">
+                      {gcsTotal} / 15 (E{gcsEye} V{gcsVerbal} M{gcsMotor})
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    <div>
+                      <label className="text-[var(--text-muted)] block mb-1">Eye Opening (E)</label>
+                      <select
+                        value={gcsEye}
+                        onChange={(e) => setGcsEye(Number(e.target.value))}
+                        className={inputCls}
+                      >
+                        <option value={4}>4 — Spontaneous</option>
+                        <option value={3}>3 — To speech / sound</option>
+                        <option value={2}>2 — To pressure / pain</option>
+                        <option value={1}>1 — None</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[var(--text-muted)] block mb-1">Verbal Response (V)</label>
+                      <select
+                        value={gcsVerbal}
+                        onChange={(e) => setGcsVerbal(Number(e.target.value))}
+                        className={inputCls}
+                      >
+                        <option value={5}>5 — Oriented</option>
+                        <option value={4}>4 — Confused conversation</option>
+                        <option value={3}>3 — Inappropriate words</option>
+                        <option value={2}>2 — Incomprehensible sounds</option>
+                        <option value={1}>1 — None</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[var(--text-muted)] block mb-1">Motor Response (M)</label>
+                      <select
+                        value={gcsMotor}
+                        onChange={(e) => setGcsMotor(Number(e.target.value))}
+                        className={inputCls}
+                      >
+                        <option value={6}>6 — Obeys commands</option>
+                        <option value={5}>5 — Localizes pain</option>
+                        <option value={4}>4 — Normal flexion (withdrawal)</option>
+                        <option value={3}>3 — Abnormal flexion (decorticate)</option>
+                        <option value={2}>2 — Extension (decerebrate)</option>
+                        <option value={1}>1 — None</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div
+                    className={`p-3 rounded-xl border ${
+                      gcsTotal <= 8
+                        ? "bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/40 text-rose-800 dark:text-rose-200"
+                        : "bg-[var(--color-accent-soft)] border-[var(--border-dim)] text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <div className="font-semibold">
+                      {gcsTotal <= 8
+                        ? "Severe (GCS ≤ 8): Intubate & protect airway"
+                        : gcsTotal <= 12
+                        ? "Moderate brain injury (GCS 9–12)"
+                        : "Mild / Intact consciousness (GCS 13–15)"}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-semibold text-sm">CHA₂DS₂-VASc (AF Stroke Risk)</h3>
+                    <span className="text-sm font-bold text-[var(--color-accent)] tabular-nums">
+                      Score: {chadsScore} / 9
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {chadsCriteria.map((c) => {
+                      const disabled = c.id === "age65" && Boolean(chadsFlags.age75);
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg hover:bg-[var(--bg-surface)] cursor-pointer ${
+                            disabled ? "opacity-45 pointer-events-none" : ""
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 text-[var(--text-primary)]">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(chadsFlags[c.id]) && !disabled}
+                              onChange={(e) =>
+                                setChadsFlags((prev) => ({
+                                  ...prev,
+                                  [c.id]: e.target.checked,
+                                }))
+                              }
+                            />
+                            {c.label}
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-[var(--color-accent)]">
+                            +{c.pts}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <div className="p-3 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--border-dim)]">
+                    <div className="font-semibold text-[var(--color-accent)]">
+                      {chadsScore >= 2
+                        ? "Oral Anticoagulation Recommended (DOAC / Warfarin)"
+                        : chadsScore === 1
+                        ? "Consider Anticoagulation (evaluate bleeding risk & sex)"
+                        : "Low Stroke Risk — Anticoagulation typically omitted"}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>

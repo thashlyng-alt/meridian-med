@@ -6,6 +6,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
   Activity,
   AlertTriangle,
+  BookmarkPlus,
   BookOpen,
   Box,
   Camera,
@@ -117,6 +118,16 @@ interface AnatomyAtlas3DProps {
     topic: string,
     source: WeakSpotTopic["source"],
     detail: string
+  ) => void;
+  onSaveCardsToRecall?: (
+    deckTitle: string,
+    specialty: string,
+    cards: Array<{
+      front: string;
+      back: string;
+      clinicalPearl: string;
+      highYieldTag: string;
+    }>
   ) => void;
 }
 
@@ -819,11 +830,13 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   profile,
   onAskStudyBuddy,
   onLogWeakSpot,
+  onSaveCardsToRecall,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const glbInputRef = useRef<HTMLInputElement>(null);
   const grays = useGraysIndex();
   const [viewerPage, setViewerPage] = useState<number | null>(null);
+  const [anatomyCardSaved, setAnatomyCardSaved] = useState(false);
 
   const [visibleSystems, setVisibleSystems] = useState<
     Record<ConcreteSystemId, boolean>
@@ -4833,11 +4846,58 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           `Focus strictly on ${activeDisplayTitle} (${activeMuscleDetail?.graysChapter || selectedStructure.graysChapter}). Surface Anatomy: ${activeMuscleDetail?.surfaceAnatomy || selectedStructure.surfaceAnatomy} Relations: ${activeMuscleDetail?.relations || selectedStructure.relations}`
                         );
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium whitespace-nowrap shrink-0"
                     >
                       <Scissors className="w-3.5 h-3.5" />
                       Dissection & Spotter
                     </button>
+                    {onSaveCardsToRecall && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const backLines = activeMuscleDetail
+                            ? [
+                                `Origin: ${activeMuscleDetail.origin}`,
+                                `Insertion: ${activeMuscleDetail.insertion}`,
+                                `Action: ${activeMuscleDetail.action}`,
+                                `Innervation: ${activeMuscleDetail.innervation}`,
+                                `Artery: ${activeMuscleDetail.bloodSupply}`,
+                              ]
+                            : [
+                                `Surface: ${selectedStructure.surfaceAnatomy}`,
+                                `Relations: ${selectedStructure.relations}`,
+                                `Neurovascular: ${selectedStructure.bloodSupply}`,
+                              ];
+                          onSaveCardsToRecall(
+                            "3D Anatomy Pearls",
+                            selectedStructure.systemLabel,
+                            [
+                              {
+                                front: `3D Atlas (${selectedStructure.systemLabel}): Identify origin/relations, innervation & key landmarks for ${activeDisplayTitle}.`,
+                                back: backLines.join("\n"),
+                                clinicalPearl:
+                                  activeMuscleDetail?.clinicalPearl ||
+                                  selectedStructure.clinicalPearl,
+                                highYieldTag:
+                                  activeMuscleDetail?.graysChapter ||
+                                  selectedStructure.graysChapter ||
+                                  "Anatomy Spotter",
+                              },
+                            ]
+                          );
+                          setAnatomyCardSaved(true);
+                          window.setTimeout(() => setAnatomyCardSaved(false), 2400);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap shrink-0"
+                      >
+                        {anatomyCardSaved ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                        )}
+                        {anatomyCardSaved ? "Saved" : "+ Flashcard"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => isolateSystem(selectedStructure.system)}

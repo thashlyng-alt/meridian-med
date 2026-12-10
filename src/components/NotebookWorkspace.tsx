@@ -49,6 +49,7 @@ import {
   Plus,
   Presentation,
   RotateCcw,
+  Search,
   Sparkles,
   Square,
   Table2,
@@ -103,6 +104,7 @@ interface NotebookWorkspaceProps {
   notebookLayout?: NotebookLayoutMode;
   onNotebookLayoutChange?: (layout: NotebookLayoutMode) => void;
   onToggleSource: (id: string) => void;
+  onBulkSelectSources?: (mode: "all" | "none" | "only_ids", ids?: string[]) => void;
   onAddSource: (src: Omit<NotebookSource, "id" | "addedAt">) => void;
   onDeleteSource: (id: string) => void;
   onTogglePinSource?: (id: string) => void;
@@ -139,6 +141,8 @@ interface NotebookWorkspaceProps {
   onSaveStudioLibrary?: (next: SavedStudioEntry[]) => void;
   courseUploads?: CourseUpload[];
   onImportCourseUploads?: (uploads: CourseUpload[]) => void;
+  onEnrichSource?: (sourceId: string) => void;
+  onRestoreAllLectureNotes?: () => void;
 }
 
 export interface SavedStudioEntry {
@@ -524,6 +528,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   notebookLayout = "three_pane",
   onNotebookLayoutChange,
   onToggleSource,
+  onBulkSelectSources,
   onAddSource,
   onDeleteSource,
   onTogglePinSource,
@@ -539,6 +544,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onSaveStudioLibrary,
   courseUploads = [],
   onImportCourseUploads,
+  onEnrichSource,
+  onRestoreAllLectureNotes,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -663,11 +670,24 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     }
   }, [studioLibrary, onSaveStudioLibrary]);
 
+  const [sourceSearch, setSourceSearch] = useState("");
+
   const orderedSources = useMemo(() => {
     const pinned = sources.filter((s) => s.pinned);
     const unpinned = sources.filter((s) => !s.pinned);
     return [...pinned, ...unpinned];
   }, [sources]);
+
+  const filteredOrderedSources = useMemo(() => {
+    const q = sourceSearch.trim().toLowerCase();
+    if (!q) return orderedSources;
+    return orderedSources.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.kind.toLowerCase().includes(q) ||
+        s.content.toLowerCase().includes(q)
+    );
+  }, [orderedSources, sourceSearch]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -788,10 +808,53 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   }, [studioOutput, videoSceneIndex, isPlayingVideo, studioExpanded]);
 
   const selectedSources = sources.filter((s) => s.selected);
+  const activeContextChars = selectedSources.reduce(
+    (acc, s) => acc + s.content.length,
+    0
+  );
+  const activeContextWords = selectedSources.reduce(
+    (acc, s) => acc + (s.content.trim() ? s.content.trim().split(/\s+/).length : 0),
+    0
+  );
+  const contextLoadPct = Math.min(
+    100,
+    Math.round((activeContextChars / 60000) * 100)
+  );
 
   const showToast = (msg: string) => {
     setNoticeBanner(msg);
     setTimeout(() => setNoticeBanner(null), 3200);
+  };
+
+  const handleExportChatMarkdown = () => {
+    if (messages.length === 0) return;
+    const lines: string[] = [
+      `# Meridian Med Study Session`,
+      `Date: ${new Date().toISOString().slice(0, 10)} | Track: ${getTrackLabel(track).short} | Active Sources: ${selectedSources.length}`,
+      "",
+    ];
+    if (selectedSources.length > 0) {
+      lines.push("## Grounded Sources");
+      selectedSources.forEach((s) => lines.push(`- ${s.title}`));
+      lines.push("");
+    }
+    messages.forEach((m) => {
+      if (m.role === "user") {
+        lines.push(`## Student Question`, "", m.content.trim(), "");
+      } else if (m.content.trim()) {
+        lines.push(`### AI Synthesis`, "", cleanMedicalMarkdown(m.content).trim(), "", "---", "");
+      }
+    });
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Meridian_Session_${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Exported study session as Markdown");
   };
 
   const handleConvertTextToFlashcards = (
@@ -2353,7 +2416,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 {selectedSources.length} of {sources.length} active · Pin/reorder
               </p>
             </div>
-          <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1">
+              {onRestoreAllLectureNotes && (
+                <button
+                  type="button"
+                  onClick={onRestoreAllLectureNotes}
+                  title="Sync all UCT lecture notes from Main Courses and Resources Vault into active Notebook sources"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-semibold text-[var(--text-primary)] transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 text-[var(--color-accent)]" />
+                  Sync
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowAddSource(true)}
@@ -2454,11 +2528,121 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             )}
 
             <div className="space-y-2">
-              <span className="px-1 text-xs font-medium text-[var(--text-muted)] block">
-                Notes, PDFs &amp; Saved Guides
-              </span>
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-medium text-[var(--text-muted)]">
+                  Notes, PDFs &amp; Saved Guides
+                </span>
+                {sourceSearch && (
+                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--color-accent)]">
+                    {filteredOrderedSources.length} match{filteredOrderedSources.length === 1 ? "" : "es"}
+                  </span>
+                )}
+              </div>
 
-              {orderedSources.map((src) => {
+              {sources.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={sourceSearch}
+                      onChange={(e) => setSourceSearch(e.target.value)}
+                      placeholder="Filter sources by topic or title..."
+                      className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    {sourceSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setSourceSearch("")}
+                        aria-label="Clear source filter"
+                        className="absolute right-2 top-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {onBulkSelectSources && (
+                    <div className="flex flex-wrap items-center justify-between gap-1 px-0.5 text-[10.5px]">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onBulkSelectSources("all")}
+                          className="font-semibold text-[var(--color-accent)] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          All On
+                        </button>
+                        <span className="text-[var(--text-muted)]">·</span>
+                        <button
+                          type="button"
+                          onClick={() => onBulkSelectSources("none")}
+                          className="font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer whitespace-nowrap"
+                        >
+                          All Off
+                        </button>
+                      </div>
+                      {sourceSearch.trim() && filteredOrderedSources.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onBulkSelectSources(
+                              "only_ids",
+                              filteredOrderedSources.map((s) => s.id)
+                            )
+                          }
+                          className="px-2 py-0.5 rounded-md bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-95 cursor-pointer whitespace-nowrap"
+                        >
+                          Only Matching ({filteredOrderedSources.length})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="px-2 py-1.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-dim)] space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                      <span className="text-[var(--text-muted)]">
+                        Context: ~{activeContextWords.toLocaleString()}w (
+                        {activeContextChars === 0
+                          ? "0 KB"
+                          : `${Math.max(1, Math.round(activeContextChars / 1024))} KB`}
+                        )
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          contextLoadPct > 85
+                            ? "text-rose-600 dark:text-rose-400"
+                            : contextLoadPct > 60
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        {contextLoadPct > 85
+                          ? "Dense"
+                          : contextLoadPct > 60
+                          ? "Moderate"
+                          : "Optimal"}
+                      </span>
+                    </div>
+                    <div className="h-1 rounded-full bg-[var(--border-dim)] overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          contextLoadPct > 85
+                            ? "bg-rose-500"
+                            : contextLoadPct > 60
+                            ? "bg-amber-500"
+                            : "bg-emerald-500"
+                        }`}
+                        style={{ width: `${Math.max(activeContextChars > 0 ? 6 : 0, contextLoadPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {filteredOrderedSources.length === 0 ? (
+                <div className="p-3 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-center text-[11px] text-[var(--text-muted)]">
+                  No sources match &ldquo;{sourceSearch}&rdquo;.
+                </div>
+              ) : (
+                filteredOrderedSources.map((src) => {
                 const guide = sourceGuides[src.id];
                 const isGuideOpen = activeGuideSourceId === src.id;
                 const isGuideLoading = guideLoadingId === src.id;
@@ -2527,6 +2711,22 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               )}
                               Guide
                             </button>
+                            {onEnrichSource &&
+                              (src.content.length < 350 ||
+                                /\[(?:File Archived|Archived|Scanned)/i.test(src.content)) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEnrichSource(src.id);
+                                  }}
+                                  title="Populate or enrich this stub source with full lecture notes"
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                                >
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  Enrich
+                                </button>
+                              )}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -2548,7 +2748,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       </div>
 
                       <div
-                        className="flex flex-col gap-0.5 opacity-0 group-hover:opacity-100 shrink-0"
+                        className="flex flex-col gap-0.5 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 shrink-0"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {onTogglePinSource && (
@@ -2651,7 +2851,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     )}
                   </div>
                 );
-              })}
+              }))}
             </div>
           </div>
         </section>
@@ -2701,6 +2901,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 {selectedSources.length} active sources grounded
               </span>
               <div className="flex items-center gap-1.5">
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleExportChatMarkdown}
+                    title="Export full chat session as Markdown study guide"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3 h-3" />
+                    Export Chat
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -3086,6 +3297,30 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     >
                                       <Download className="w-3.5 h-3.5" />
                                       Save .md
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const cleanBody = cleanMedicalMarkdown(msg.content).trim();
+                                        const firstLine =
+                                          cleanBody
+                                            .split("\n")
+                                            .map((l) => l.replace(/^#+\s*/, "").replace(/\*\*/g, "").trim())
+                                            .find((l) => l.length > 4) || "AI Synthesis Note";
+                                        onAddSource({
+                                          title: firstLine.slice(0, 56),
+                                          kind: "studio_saved",
+                                          systemTag: "all",
+                                          content: cleanBody,
+                                          selected: true,
+                                        });
+                                        showToast("Pinned AI explanation to Sources");
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      <BookmarkPlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                                      Pin to Sources
                                     </button>
 
                                     <button
