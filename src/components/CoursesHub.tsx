@@ -1730,14 +1730,14 @@ const handleCourseFilesSelected = async (files: File[]) => {
                         </p>
 
                         <div className="flex flex-wrap gap-1.5 pt-1">
-                          <button
+                         <button
                             onClick={() => onOpenCaseInNotebook(c)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110"
                           >
                             <BookOpen className="w-3 h-3" />
                             Study in Notebook
                           </button>
-                       <button
+                          <button
                             onClick={() =>
                               onOpenInAtlas({
                                 id: c.id,
