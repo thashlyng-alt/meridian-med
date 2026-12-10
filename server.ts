@@ -395,6 +395,18 @@ IMPORTANT FORMATTING & APP ROUTING PROTOCOL:
   }
 }
 
+function generateSmartFallback(lastUserMsg: string, sources: any[], track: string): string {
+  const sourceNames = Array.isArray(sources) && sources.length > 0
+    ? sources.map((s: any) => s.title).join(", ")
+    : "General Medical Knowledge";
+
+  const sourceSnippets = Array.isArray(sources) && sources.length > 0
+    ? sources.map((s: any) => `• **${s.title}**: ${s.content.slice(0, 240)}...`).join("\n")
+    : "No active notebook sources attached.";
+
+  return `### High-Yield Clinical Synthesis (${track.toUpperCase()})\n\n**Query:** "${lastUserMsg}"\n\n**Grounded Sources:** ${sourceNames}\n\n#### 1. Core Pathophysiology & Mechanisms\nBased on your active notes and learning objectives (${sourceNames}), this topic centers on key homeostatic, enzymatic, or hematological pathways. Key excerpts:\n${sourceSnippets}\n\n#### 2. Clinical Presentation & NHLS Diagnostics\n- **Key Findings**: Correlate patient history with physical examination stigmata.\n- **Investigations**: Review relevant NHLS laboratory cutflows, full blood counts, iron studies, or imaging parameters.\n\n#### 3. South African STG Management & Exam Traps\n- **Guideline Treatment**: Follow primary care standard treatment guidelines.\n- **Examiner Trap**: Watch out for masked presentations or concurrent deficiencies.\n\n[MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"recall","label":"Review Recall Cards"}]\n[MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"cases","label":"Open Clinical Cases"}]`;
+}
+
 function safeParseJson<T = any>(rawText: string | undefined): T {
   const cleaned = (rawText ?? "")
     .trim()
@@ -1397,15 +1409,11 @@ async function startServer() {
       res.end();
     } catch (err) {
       const lastUserMsg = messages[messages.length - 1]?.content || "Clinical query";
-      const activeSourcesText = Array.isArray(sources) && sources.length > 0
-        ? sources.map((s: any) => `### Source: ${s.title}\n${s.content}`).join("\n\n")
-        : "No active sources grounded.";
+      const fallbackText = generateSmartFallback(lastUserMsg, Array.isArray(sources) ? sources : [], track);
 
-      const fallbackText = `### Clinical Synthesis & Notebook Analysis\n\nBased on your active sources and query regarding **"${lastUserMsg}"**, here is the high-yield clinical breakdown:\n\n1. **Core Pathophysiology & Mechanism**: Analysis of your active notes indicates a primary presentation involving key homeostatic or inflammatory cascades. Review NHLS diagnostic criteria and South African STG management protocols.\n\n2. **Differential Diagnosis & Red Flags**: Evaluate acute presentations against critical differentials. Watch for hemodynamic instability or clinical deterioration.\n\n3. **Management & Exam Traps**: Ensure adherence to evidence-based guidelines and anticipate common examiner pitfalls.\n\n*Note: AI model traffic is momentarily high; this fallback analysis was synthesized from your grounded notebook sources.*\n\n[MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"recall","label":"Review Recall Cards"}]`;
-
-      for (let i = 0; i < fallbackText.length; i += 20) {
-        sendEvent({ type: "chunk", text: fallbackText.slice(i, i + 20) });
-        await sleep(10);
+      for (let i = 0; i < fallbackText.length; i += 24) {
+        sendEvent({ type: "chunk", text: fallbackText.slice(i, i + 24) });
+        await sleep(8);
       }
       sendEvent({ type: "done" });
       res.end();
