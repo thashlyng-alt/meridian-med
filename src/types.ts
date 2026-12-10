@@ -162,6 +162,7 @@ export interface CourseUpload {
   courseId: CourseId;
   kind?: CourseResourceKind;
   termPeriod?: SpecificTermPeriod;
+  caseId?: string;
   title: string;
   content: string;
   addedAt: number;
