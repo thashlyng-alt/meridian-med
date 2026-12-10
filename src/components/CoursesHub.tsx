@@ -62,6 +62,7 @@ interface CoursesHubProps {
   cases: ClinicalCase[];
   onAddUpload: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
   onRenameUpload?: (id: string, newTitle: string) => void;
+  onUpdateUpload?: (id: string, patch: Partial<CourseUpload>) => void;
   onDeleteUpload: (id: string, removeEverywhere?: boolean) => void;
   onAddCases: (newCases: ClinicalCase[]) => void;
   onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
@@ -145,6 +146,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   cases,
   onAddUpload,
   onRenameUpload,
+  onUpdateUpload,
   onDeleteUpload,
   onAddCases,
   onOpenCaseInNotebook,
@@ -161,18 +163,27 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [deselectedIds, setDeselectedIds] = useState<Record<string, boolean>>(
     {}
   );
+const [caseFilter, setCaseFilter] = useState<string>("all");
   const [editingUploadId, setEditingUploadId] = useState<string | null>(null);
   const [editingUploadTitle, setEditingUploadTitle] = useState("");
+  const [editingUploadCourse, setEditingUploadCourse] = useState<CourseId>("biomedical");
+  const [editingUploadTerm, setEditingUploadTerm] = useState<SpecificTermPeriod>("term1");
+  const [editingUploadKind, setEditingUploadKind] = useState<CourseResourceKind>("lecture_notes");
+  const [editingUploadCaseId, setEditingUploadCaseId] = useState<string>("");
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [courseSearch, setCourseSearch] = useState("");
 
   // Upload form & Cloud Picker
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
+  const [upCourse, setUpCourse] = useState<CourseId>("biomedical");
   const [upTitle, setUpTitle] = useState("");
   const [upKind, setUpKind] = useState<CourseResourceKind>("lecture_notes");
   const [upTerm, setUpTerm] = useState<SpecificTermPeriod>("term1");
+  const [upCaseId, setUpCaseId] = useState<string>("");
   const [upContent, setUpContent] = useState("");
+  const [queuedFiles, setQueuedFiles] = useState<Array<{ title: string; content: string }>>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [fileReading, setFileReading] = useState(false);
 
   // Course Studio AI (Quiz / Brief / Flashcards / Sort Into Cases)
@@ -225,13 +236,14 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     [uploads, activeCourse]
   );
 
-  const courseUploads = useMemo(() => {
+ const courseUploads = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
     return allUploadsForCourse.filter((u) => {
       const uTerm = u.termPeriod || "term1";
       const uKind = u.kind || "lecture_notes";
       if (termFilter !== "all" && uTerm !== termFilter) return false;
       if (kindFilter !== "all" && uKind !== kindFilter) return false;
+      if (caseFilter !== "all" && (u.caseId || "") !== caseFilter) return false;
       if (
         q &&
         !u.title.toLowerCase().includes(q) &&
@@ -241,7 +253,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       }
       return true;
     });
-  }, [allUploadsForCourse, termFilter, kindFilter, courseSearch]);
+  }, [allUploadsForCourse, termFilter, kindFilter, caseFilter, courseSearch]);
 
   const activeCourseUploads = useMemo(
     () => courseUploads.filter((u) => !deselectedIds[u.id]),
@@ -339,9 +351,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     visibleStations.find((s) => s.id === selectedStationId) ||
     visibleStations[0];
 
-  const handleCourseChange = (cid: CourseId) => {
+const handleCourseChange = (cid: CourseId) => {
     setActiveCourse(cid);
     setKindFilter("all");
+    setCaseFilter("all");
+    setUpCourse(cid);
+    setUpCaseId("");
     setStudioResult(null);
     setStudioError(null);
     setOsceHistory([]);
@@ -351,33 +366,36 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     const firstStation = INITIAL_OSCE_STATIONS.find((s) => s.courseId === cid);
     if (firstStation) setSelectedStationId(firstStation.id);
   };
-
   const handleToggleSelectUpload = (id: string) => {
     setDeselectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleCourseFilesSelected = async (files: File[]) => {
+const handleCourseFilesSelected = async (files: File[]) => {
     if (files.length === 0) return;
     setFileReading(true);
+    setUploadError(null);
     try {
-      const parsed = await Promise.all(
-        files.map((file) => extractAnyFile(file, { maxPdfPages: 50 }))
-      );
+      const parsed: Array<{ title: string; content: string }> = [];
+      for (const file of files) {
+        const res = await extractAnyFile(file, { maxPdfPages: 80 });
+        parsed.push({
+          title: res.title,
+          content: (res.fullText || res.previewText).slice(0, 24000),
+        });
+      }
       if (parsed.length === 1) {
+        setQueuedFiles([]);
         setUpTitle((prev) => prev.trim() || parsed[0].title);
-        setUpContent((parsed[0].fullText || parsed[0].previewText).slice(0, 24000));
+        setUpContent(parsed[0].content);
       } else {
-        setUpTitle(
-          (prev) =>
-            prev.trim() || `${parsed[0].title} (+${parsed.length - 1} files)`
+        setQueuedFiles(parsed);
+        setUpTitle(`${parsed.length} files queued`);
+        setUpContent(
+          parsed.map((p) => `• ${p.title} (${p.content.length} chars)`).join("\n")
         );
-        const combined = parsed
-          .map((item) => `=== ${item.fileName} ===\n${item.fullText || item.previewText}`)
-          .join("\n\n");
-        setUpContent(combined.slice(0, 24000));
       }
     } catch (err) {
-      setStudioError(
+      setUploadError(
         err instanceof Error ? err.message : "Could not extract text from uploaded file."
       );
     } finally {
@@ -387,11 +405,36 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
   const handleSaveUpload = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!upTitle.trim() || !upContent.trim()) return;
+    setUploadError(null);
+
+    if (queuedFiles.length > 0) {
+      for (const item of queuedFiles) {
+        onAddUpload({
+          courseId: upCourse,
+          kind: upKind,
+          termPeriod: upTerm,
+          caseId: upCaseId || undefined,
+          title: item.title,
+          content: item.content,
+        });
+      }
+      setQueuedFiles([]);
+      setUpTitle("");
+      setUpContent("");
+      setShowUploadBox(false);
+      return;
+    }
+
+    if (!upTitle.trim() || !upContent.trim()) {
+      setUploadError("Please select a file or enter both a title and content.");
+      return;
+    }
+
     onAddUpload({
-      courseId: activeCourse,
+      courseId: upCourse,
       kind: upKind,
       termPeriod: upTerm,
+      caseId: upCaseId || undefined,
       title: upTitle.trim(),
       content: upContent.trim(),
     });
@@ -399,7 +442,6 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     setUpContent("");
     setShowUploadBox(false);
   };
-
   const handleRunCourseStudio = async (
     mode: "quiz" | "brief",
     overrideText?: string
@@ -833,46 +875,88 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     <Cloud className="w-3.5 h-3.5" />
                     Cloud Drive
                   </button>
-                  <button
-                    onClick={() => {
-                      if (termFilter !== "all") setUpTerm(termFilter);
-                      setShowUploadBox((v) => !v);
-                    }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-xs font-medium text-white hover:brightness-110 whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Upload Notes / LOs
-                  </button>
-                </div>
-              </div>
-
-              {/* Resource Kind Sub-Filter */}
-              <div className="flex flex-wrap gap-1">
-                <button
-                  onClick={() => setKindFilter("all")}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
-                    kindFilter === "all"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
+                {showUploadBox && (
+                <form
+                  onSubmit={handleSaveUpload}
+                  className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
                 >
-                  All
-                </button>
-                {COURSE_RESOURCE_KINDS.map((rk) => (
-                  <button
-                    key={rk.id}
-                    onClick={() => setKindFilter(rk.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
-                      kindFilter === rk.id
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {rk.short}
-                  </button>
-                ))}
-              </div>
+                  <span className="text-xs font-semibold block">
+                    Save to {courseMeta.shortTitle}
+                  </span>
 
+                  <FileDropzone
+                    compact
+                    multiple
+                    isBusy={fileReading}
+                    busyLabel="Extracting uploaded file..."
+                    title="Drop any file here or click to upload (PDF, DOCX, PPTX, TXT, Images...)"
+                    onFilesSelected={handleCourseFilesSelected}
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label="Material type"
+                      value={upKind}
+                      onChange={(e) =>
+                        setUpKind(e.target.value as CourseResourceKind)
+                      }
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                    >
+                      {COURSE_RESOURCE_KINDS.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.short}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Term or Exam Period"
+                      value={upTerm}
+                      onChange={(e) =>
+                        setUpTerm(e.target.value as SpecificTermPeriod)
+                      }
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                    >
+                      {getAllTerms(profile).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.short}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    value={upTitle}
+                    onChange={(e) => setUpTitle(e.target.value)}
+                    placeholder="Title (e.g., Week 4 LOs or OSCE Guide)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
+                  />
+                  <textarea
+                    rows={4}
+                    required
+                    value={upContent}
+                    onChange={(e) => setUpContent(e.target.value)}
+                    placeholder={`Paste ${courseMeta.shortTitle} lecture notes, learning objectives, cases, or guidelines...`}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowUploadBox(false)}
+                      className="px-3 py-1 text-xs"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110"
+                    >
+                      Save to Vault
+                    </button>
+                  </div>
+                </form>
+              )}
               {allUploadsForCourse.length > 0 && (
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
