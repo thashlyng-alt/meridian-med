@@ -1737,8 +1737,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                             <BookOpen className="w-3 h-3" />
                             Study in Notebook
                           </button>
-                          <button
-                 <button
+                       <button
                             onClick={() =>
                               onOpenInAtlas({
                                 id: c.id,
