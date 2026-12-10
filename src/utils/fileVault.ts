@@ -480,10 +480,10 @@ export async function extractAnyFile(
   const mime = (file.type || "").toLowerCase();
   const baseTitle = file.name.replace(/\.[^/.]+$/, "") || file.name;
 
-  if (mime === "application/pdf" || ext === "pdf") {
+if (mime === "application/pdf" || ext === "pdf") {
     return extractPdfComplete(
       file,
-      Math.max(options?.maxPdfPages ?? DEFAULT_MAX_PDF_PAGES, DEFAULT_MAX_PDF_PAGES),
+      options?.maxPdfPages ?? DEFAULT_MAX_PDF_PAGES,
       options?.onProgress
     );
   }
