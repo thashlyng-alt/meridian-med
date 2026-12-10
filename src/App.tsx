@@ -37,6 +37,14 @@ import {
   Users,
   Scissors,
   Pill,
+  Scan,
+  Baby,
+  BookA,
+  Dna,
+  Microscope,
+  Heart,
+  Skull,
+  Brain,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -126,6 +134,21 @@ import { PeerDiscussionView } from "./components/PeerDiscussionView";
 import { SurgicalMasterclassView } from "./components/SurgicalMasterclassView";
 import { AtlsResusSimulatorView } from "./components/AtlsResusSimulatorView";
 import { PharmacologyMatrixView } from "./components/PharmacologyMatrixView";
+import { EcgLabView } from "./components/EcgLabView";
+import { RadiologyPacsView } from "./components/RadiologyPacsView";
+import { PediatricPalsView } from "./components/PediatricPalsView";
+import { AbgAcidBaseView } from "./components/AbgAcidBaseView";
+import { WardLexiconView } from "./components/WardLexiconView";
+import { BiochemPathwaysView } from "./components/BiochemPathwaysView";
+import { HistologyAtlasView } from "./components/HistologyAtlasView";
+import { PhysiologyAutonomicsView } from "./components/PhysiologyAutonomicsView";
+import { ObstetricsCtgView } from "./components/ObstetricsCtgView";
+import { AntimicrobialGuideView } from "./components/AntimicrobialGuideView";
+import { NeuroLocalizerView } from "./components/NeuroLocalizerView";
+import { ToxicologyAntidotesView } from "./components/ToxicologyAntidotesView";
+import { MedicalGeneticsView } from "./components/MedicalGeneticsView";
+import { ImmunologyLabView } from "./components/ImmunologyLabView";
+import { RenalPhysiologyView } from "./components/RenalPhysiologyView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
@@ -329,6 +352,21 @@ const V7_NEW_VIEWS: WorkspaceView[] = [
   "surgical_masterclass",
   "atls_resus",
   "pharmacology_matrix",
+  "ecg_lab",
+  "radiology_pacs",
+  "pediatric_pals",
+  "abg_wizard",
+  "ward_lexicon",
+  "biochem_pathways",
+  "histology_atlas",
+  "physiology_autonomics",
+  "obgyn_ctg",
+  "antimicrobial_guide",
+  "neuro_localizer",
+  "toxicology_antidotes",
+  "medical_genetics",
+  "immunology_lab",
+  "renal_physiology",
 ];
 
 
@@ -397,6 +435,21 @@ const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   surgical_masterclass: "Surgical Masterclass",
   atls_resus: "ATLS Trauma Resus",
   pharmacology_matrix: "Pharmacology Matrix",
+  ecg_lab: "ECG Rhythm Lab",
+  radiology_pacs: "Radiology PACS Viewer",
+  pediatric_pals: "Pediatrics & PALS Toolkit",
+  abg_wizard: "ABG & Acid-Base Wizard",
+  ward_lexicon: "Ward Acronyms Lexicon",
+  biochem_pathways: "Biochemistry & Metabolism",
+  histology_atlas: "Histology & Pathology Slides",
+  physiology_autonomics: "Physiology & Autonomics",
+  obgyn_ctg: "Obstetrics & CTG Lab",
+  antimicrobial_guide: "Antimicrobial Compass",
+  neuro_localizer: "Neurology Localizer",
+  toxicology_antidotes: "Toxicology & Antidotes",
+  medical_genetics: "Medical Genetics & Chromosomes",
+  immunology_lab: "Immunology & Hypersensitivity Lab",
+  renal_physiology: "Renal Physiology & Diuretics",
 };
 
 function processMeridianAction(
@@ -2683,6 +2736,96 @@ export default function App() {
         shortLabel: "Pharm",
         icon: Pill,
       },
+      ecg_lab: {
+        id: "ecg_lab",
+        label: "ECG Rhythm Lab",
+        shortLabel: "ECG Lab",
+        icon: Activity,
+      },
+      radiology_pacs: {
+        id: "radiology_pacs",
+        label: "Radiology PACS",
+        shortLabel: "Radiology",
+        icon: Scan,
+      },
+      pediatric_pals: {
+        id: "pediatric_pals",
+        label: "Pediatrics & PALS",
+        shortLabel: "Peds & PALS",
+        icon: Baby,
+      },
+      abg_wizard: {
+        id: "abg_wizard",
+        label: "ABG & Acid-Base",
+        shortLabel: "ABG Wizard",
+        icon: Activity,
+      },
+      ward_lexicon: {
+        id: "ward_lexicon",
+        label: "Ward Acronyms Lexicon",
+        shortLabel: "Lexicon",
+        icon: BookA,
+      },
+      biochem_pathways: {
+        id: "biochem_pathways",
+        label: "Biochemistry & Metabolism",
+        shortLabel: "Biochem",
+        icon: Dna,
+      },
+      histology_atlas: {
+        id: "histology_atlas",
+        label: "Histology & Pathology Slides",
+        shortLabel: "Histology",
+        icon: Microscope,
+      },
+      physiology_autonomics: {
+        id: "physiology_autonomics",
+        label: "Physiology & Autonomics",
+        shortLabel: "Physiology",
+        icon: Heart,
+      },
+      obgyn_ctg: {
+        id: "obgyn_ctg",
+        label: "Obstetrics & CTG Lab",
+        shortLabel: "OBGYN & CTG",
+        icon: Baby,
+      },
+      antimicrobial_guide: {
+        id: "antimicrobial_guide",
+        label: "Antimicrobial Compass",
+        shortLabel: "Antibiotics",
+        icon: Pill,
+      },
+      neuro_localizer: {
+        id: "neuro_localizer",
+        label: "Neurology Localizer",
+        shortLabel: "Neuro Localizer",
+        icon: Brain,
+      },
+      toxicology_antidotes: {
+        id: "toxicology_antidotes",
+        label: "Toxicology & Antidotes",
+        shortLabel: "Toxicology",
+        icon: Skull,
+      },
+      medical_genetics: {
+        id: "medical_genetics",
+        label: "Medical Genetics & Chromosomes",
+        shortLabel: "Genetics",
+        icon: Dna,
+      },
+      immunology_lab: {
+        id: "immunology_lab",
+        label: "Immunology & Hypersensitivity",
+        shortLabel: "Immunology",
+        icon: ShieldAlert,
+      },
+      renal_physiology: {
+        id: "renal_physiology",
+        label: "Renal Physiology & Diuretics",
+        shortLabel: "Renal Phys",
+        icon: Activity,
+      },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
   }, [
@@ -3520,6 +3663,276 @@ export default function App() {
                 handleSaveCardsToRecall(
                   "Pharmacology Flashcard",
                   "Clinical Therapeutics",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "ecg_lab" && (
+            <EcgLabView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "ECG Flashcard",
+                  "Cardiology Diagnostics",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "radiology_pacs" && (
+            <RadiologyPacsView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Radiology Flashcard",
+                  "Diagnostic Imaging",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "pediatric_pals" && (
+            <PediatricPalsView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Pediatrics & PALS Card",
+                  "Pediatric Medicine",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "abg_wizard" && (
+            <AbgAcidBaseView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "ABG Diagnostic Card",
+                  "Critical Care & Physiology",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "ward_lexicon" && (
+            <WardLexiconView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Ward Lexicon Card",
+                  "Clinical Practice",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "biochem_pathways" && (
+            <BiochemPathwaysView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Biochemistry Flashcard",
+                  "Metabolism & Basic Sciences",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "histology_atlas" && (
+            <HistologyAtlasView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Histopathology Flashcard",
+                  "Microscopic Pathology",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "physiology_autonomics" && (
+            <PhysiologyAutonomicsView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Physiology Flashcard",
+                  "Organ Systems Physiology",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "obgyn_ctg" && (
+            <ObstetricsCtgView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Obstetrics Flashcard",
+                  "Maternal & Fetal Medicine",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "antimicrobial_guide" && (
+            <AntimicrobialGuideView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Antimicrobial Flashcard",
+                  "Infectious Diseases",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "neuro_localizer" && (
+            <NeuroLocalizerView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Neurology Flashcard",
+                  "Neuroanatomy & Localization",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "toxicology_antidotes" && (
+            <ToxicologyAntidotesView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Toxicology Flashcard",
+                  "Clinical Toxicology",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "medical_genetics" && (
+            <MedicalGeneticsView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Genetics Flashcard",
+                  "Medical Genetics",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "immunology_lab" && (
+            <ImmunologyLabView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Immunology Flashcard",
+                  "Basic Immunology",
+                  [{
+                    front: card.front,
+                    back: card.back,
+                    clinicalPearl: card.clinicalPearl,
+                    highYieldTag: card.highYieldTag,
+                  }],
+                  true
+                );
+              }}
+            />
+          )}
+
+          {activeView === "renal_physiology" && (
+            <RenalPhysiologyView
+              onSaveToRecall={(card) => {
+                handleSaveCardsToRecall(
+                  "Renal Physiology Card",
+                  "Renal Physiology",
                   [{
                     front: card.front,
                     back: card.back,

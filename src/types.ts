@@ -18,7 +18,22 @@ export type WorkspaceView =
   | "peer_discussion"
   | "surgical_masterclass"
   | "atls_resus"
-  | "pharmacology_matrix";
+  | "pharmacology_matrix"
+  | "ecg_lab"
+  | "radiology_pacs"
+  | "pediatric_pals"
+  | "abg_wizard"
+  | "ward_lexicon"
+  | "biochem_pathways"
+  | "histology_atlas"
+  | "physiology_autonomics"
+  | "obgyn_ctg"
+  | "antimicrobial_guide"
+  | "neuro_localizer"
+  | "toxicology_antidotes"
+  | "medical_genetics"
+  | "immunology_lab"
+  | "renal_physiology";
 
 
 
