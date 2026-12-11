@@ -4523,7 +4523,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       </>
                     )}
                     <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      Gray's Atlas Regions & Structures
+                      Atlas Regions &amp; Structures
                     </div>
                     {searchResults.map((s) => (
                       <button
@@ -5472,7 +5472,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] text-xs font-semibold text-[var(--text-primary)] shadow-sm hover:border-[var(--color-accent)]"
           >
             <BookOpen className="w-4 h-4 text-[var(--color-accent)]" />
-            <span className="hidden sm:inline">Gray's PDF & Dissection Lab</span>
+            <span className="hidden sm:inline">Textbook PDF &amp; Dissection Lab</span>
             <span className="sm:hidden">Lab</span>
           </button>
 
@@ -5481,10 +5481,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
                 <div>
                   <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                    Dissection Lab & PDF Examiner
+                    Dissection Lab &amp; PDF Examiner
                   </h3>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Load your Gray's PDF, map lecture LOs, or test real .glb meshes
+                    Load your Anatomy PDF, map lecture LOs, or test real .glb meshes
                   </p>
                 </div>
                 <button

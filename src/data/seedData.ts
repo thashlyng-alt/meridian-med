@@ -27,7 +27,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   yearLabel: "MBChB Clinical & Pre-Clinical",
   tutorPersona: "study_buddy",
   customInstructions:
-    "Align teaching with UCT PBL cases, Integrated Health Systems, BaDR OSCEs, South African Standard Treatment Guidelines / Essential Medicines List (STG/EML), and AMBOSS-level pathophysiology precision.",
+    "Align teaching with UCT PBL cases, Integrated Health Systems, BaDR OSCEs, South African Standard Treatment Guidelines / Essential Medicines List (STG/EML), and board-level pathophysiology precision.",
   accentTheme: "gemini",
   visibleViews: [
     "notebook",
@@ -60,9 +60,9 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   quickPrompts: [
     {
       id: "qp-amboss",
-      label: "AMBOSS-style breakdown",
+      label: "Clinical board breakdown",
       prompt:
-        "Give me an AMBOSS-style structured summary (Etiology, Pathophysiology, Clinical Features, Diagnostics, First-line SA/UCT Management, Exam Traps) for what I'm currently studying.",
+        "Give me a structured high-yield clinical summary (Etiology, Pathophysiology, Clinical Features, Diagnostics, First-line SA/UCT Management, Exam Traps) for what I'm currently studying.",
     },
     {
       id: "qp-trap",
@@ -164,7 +164,7 @@ export const PERSONA_META: Record<
       "Warm, encouraging study partner who breaks tough UCT blocks into memorable steps",
   },
   amboss_attending: {
-    label: "AMBOSS Clinical Educator",
+    label: "Senior Clinical Educator",
     description:
       "Razor-sharp, structured, evidence-backed pathophysiology & next-best-step precision",
   },
@@ -197,8 +197,8 @@ export const TRACK_LABELS: Record<
     full: "UCT Final MBChB & OSCE Readiness",
   },
   amboss_intl: {
-    short: "AMBOSS / Boards",
-    full: "AMBOSS & International Board Benchmark",
+    short: "Int'l Boards",
+    full: "International Board Benchmark",
   },
 };
 
@@ -216,7 +216,7 @@ export const MODE_META: Record<
   synthesis: {
     label: "Deep Synthesis",
     description:
-      "AMBOSS-grade mechanisms + citations across your uploaded slides and notes",
+      "Board-grade mechanisms + citations across your uploaded slides and notes",
     shortHint: "Synthesize slides & mechanisms",
   },
   socratic: {
@@ -1348,11 +1348,11 @@ Murmur Maneuvers & UCT RHD Focus:
 export const STARTER_PROMPTS = [
   {
     id: "nb-synth",
-    title: "Synthesize my slides into an AMBOSS briefing",
+    title: "Synthesize my slides into a clinical briefing",
     subtitle: "Mechanisms, SA/UCT context & exam traps",
     mode: "synthesis" as TutorMode,
     prompt:
-      "Using my selected notebook sources, give me an AMBOSS-grade clinical synthesis connecting core pathophysiology, South African/UCT clinical relevance, and a high-yield comparison table.",
+      "Using my selected notebook sources, give me a high-yield board-grade clinical synthesis connecting core pathophysiology, South African/UCT clinical relevance, and a clear comparison table.",
   },
   {
     id: "nb-socratic",
@@ -1421,7 +1421,7 @@ export const INITIAL_STUDY_TASKS: StudyTask[] = [
   },
   {
     id: "task-2",
-    title: "Inspect Heart chambers & posterior LA relations in Gray's 3D Atlas",
+    title: "Inspect Heart chambers & posterior LA relations in 3D Atlas",
     category: "anatomy_lab",
     dayLabel: "Today",
     suggestedTime: "17:15",

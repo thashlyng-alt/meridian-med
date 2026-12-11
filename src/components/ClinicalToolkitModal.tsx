@@ -467,7 +467,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${deck.title.replace(/\s+/g, "_")}_anki.txt`;
+    link.download = `${deck.title.replace(/\s+/g, "_")}_flashcards.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -524,7 +524,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
             { id: "calc", label: "Ward Calculators", icon: Calculator },
             { id: "voice", label: "Voice OSCE", icon: Mic },
             { id: "stg", label: "SA STG Search", icon: Search },
-            { id: "anki", label: "Anki Export", icon: Download },
+            { id: "anki", label: "Deck Export", icon: Download },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1385,11 +1385,11 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
           </div>
         )}
 
-        {/* TAB 4: ANKI EXPORT */}
+        {/* TAB 4: DECK EXPORT */}
         {activeTab === "anki" && (
           <div className="space-y-3">
             <p className="text-xs text-[var(--text-muted)]">
-              Export your Active Recall decks into Anki-compatible <code>.txt</code> files.
+              Export your Active Recall decks into tab-delimited flashcard <code>.txt</code> files.
             </p>
             <div className="space-y-2">
               {decks.length === 0 ? (

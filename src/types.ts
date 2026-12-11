@@ -242,6 +242,22 @@ export interface MeridianUiAction {
   executed?: boolean;
 }
 
+export interface TokenUsageSnapshot {
+  promptTokens?: number;
+  outputTokens?: number;
+  thoughtTokens?: number;
+  totalTokens?: number;
+}
+
+export interface AiQuotaSnapshot {
+  dayLimit: number;
+  dayRemaining: number;
+  minuteLimit: number;
+  minuteRemaining: number;
+  contextWindowTokens?: number;
+  model?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -250,6 +266,7 @@ export interface ChatMessage {
   thinkingStartedAt?: number;
   thinkingDurationMs?: number;
   isReasoningComplete?: boolean;
+  usage?: TokenUsageSnapshot;
   mode?: TutorMode;
   createdAt: number;
   attachment?: AttachmentPayload;

@@ -416,7 +416,7 @@ async function extractPdfComplete(
     sizeBytes: file.size,
     previewText: fullText.slice(0, 14000),
     // NOTE: fullText is capped for AI prompts. pageTexts below is NOT capped and is
-    // what the Gray's index is built from.
+    // what the textbook index is built from.
     fullText: fullText.slice(0, 400000),
     numPages,
     bookmarks,
@@ -425,12 +425,17 @@ async function extractPdfComplete(
   };
 }
 
-async function extractOfficeXml(file: File, ext: string): Promise<ExtractedFileResult> {
+async function extractOfficeXml(
+  file: File,
+  ext: string,
+  onProgress?: (done: number, total: number) => void
+): Promise<ExtractedFileResult> {
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
   const parts: string[] = [];
 
   if (ext === "docx") {
+    onProgress?.(1, 1);
     const docXml = await zip.file("word/document.xml")?.async("string");
     if (docXml) parts.push(stripXmlTags(docXml));
   } else if (ext === "pptx") {
@@ -441,15 +446,22 @@ async function extractOfficeXml(file: File, ext: string): Promise<ExtractedFileR
         const nb = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
         return na - nb;
       });
-    for (const slideName of slideNames) {
+    const totalSlides = Math.max(1, slideNames.length);
+    for (let i = 0; i < slideNames.length; i++) {
+      const slideName = slideNames[i];
       const xml = await zip.file(slideName)?.async("string");
       if (xml) {
         const num = slideName.match(/slide(\d+)\.xml/i)?.[1] || "";
         const txt = stripXmlTags(xml);
         if (txt) parts.push(`[Slide ${num}]\n${txt}`);
       }
+      if (onProgress && ((i + 1) % 5 === 0 || i === slideNames.length - 1)) {
+        onProgress(i + 1, totalSlides);
+      }
+      if ((i + 1) % 15 === 0) await yieldToUi();
     }
   } else if (ext === "xlsx") {
+    onProgress?.(1, 1);
     const shared = await zip.file("xl/sharedStrings.xml")?.async("string");
     if (shared) parts.push(stripXmlTags(shared));
   }
@@ -490,7 +502,7 @@ if (mime === "application/pdf" || ext === "pdf") {
 
   if (ext === "docx" || ext === "pptx" || ext === "xlsx") {
     try {
-      return await extractOfficeXml(file, ext);
+      return await extractOfficeXml(file, ext, options?.onProgress);
     } catch {
       return {
         title: baseTitle,

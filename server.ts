@@ -37,10 +37,9 @@ function normalizeGeminiModel(raw: string | undefined, fallback: string): string
   const lower = val.toLowerCase();
   if (
     !val ||
-    lower === "gemini-3.5-flash-lite" ||
-    lower === "gemini-3.5-flash" ||
     lower.startsWith("gemini-1.5") ||
     lower.startsWith("gemini-2.0") ||
+    lower.startsWith("gemini-2.5") ||
     lower === "gemini-pro"
   ) {
     return fallback;
@@ -54,6 +53,16 @@ function normalizeGeminiModel(raw: string | undefined, fallback: string): string
     lower === "flash"
   ) {
     return "gemini-4-hydrogen";
+  }
+  if (
+    lower === "lite" ||
+    lower === "3.5" ||
+    lower === "gemini-3.5" ||
+    lower === "gemini-3.5-flash-lite" ||
+    lower === "flash lite" ||
+    lower === "gemini-3.1-flash-lite"
+  ) {
+    return "gemini-3.5-flash-lite";
   }
   if (
     lower === "neon" ||
@@ -70,27 +79,18 @@ function normalizeGeminiModel(raw: string | undefined, fallback: string): string
   if (lower === "argon" || lower === "gemini-4-argon" || lower === "gemini 4 argon") {
     return "gemini-4-argon";
   }
-  if (
-    lower === "lite" ||
-    lower === "3.1" ||
-    lower === "gemini-3.1" ||
-    lower === "gemini-3.1-flash-lite" ||
-    lower === "flash lite"
-  ) {
-    return "gemini-3.1-flash-lite";
-  }
   return val;
 }
 
-// Primary model defaults to Gemini 4 Hydrogen with reliable Gemini 3.1 Flash Lite fallback
+// Primary model defaults to Gemini 4 Hydrogen (free-tier flagship Flash) with Gemini 3.5 Flash Lite fallback
 const MODEL_NAME = normalizeGeminiModel(
   process.env.GEMINI_MODEL,
   "gemini-4-hydrogen"
 );
 const FALLBACK_MODELS = [
-  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-3.1-flash-lite"),
+  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-3.5-flash-lite"),
   "gemini-4-hydrogen",
-  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
 ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
 function shouldFallback(err: unknown): boolean {
@@ -134,15 +134,28 @@ function setCachedStudio(key: string, data: any, ttlMinutes = 60) {
 
 function sanitizeThinkingConfig(model: string, thinkingConfig: any) {
   if (!thinkingConfig) return undefined;
-  if (!model.includes("3.") && !model.includes("4-")) return undefined;
-  const level = thinkingConfig.thinkingLevel;
-  if (model.startsWith("gemini-4-") && level === ThinkingLevel.MINIMAL) {
-    return { ...thinkingConfig, thinkingLevel: ThinkingLevel.LOW };
+  const lower = model.toLowerCase();
+  if (lower.startsWith("gemini-4-") || lower.startsWith("gemini-3.")) {
+    const level = thinkingConfig.thinkingLevel;
+    const includeThoughts = Boolean(thinkingConfig.includeThoughts);
+    if (!level) {
+      return includeThoughts ? { includeThoughts: true } : undefined;
+    }
+    let resolvedLevel = level;
+    if (lower.startsWith("gemini-4-") && level === ThinkingLevel.MINIMAL) {
+      resolvedLevel = ThinkingLevel.LOW;
+    } else if (
+      level === ("XHIGH" as ThinkingLevel) &&
+      lower !== "gemini-4-hydrogen" &&
+      lower !== "gemini-4-neon"
+    ) {
+      resolvedLevel = ThinkingLevel.HIGH;
+    }
+    return includeThoughts
+      ? { thinkingLevel: resolvedLevel, includeThoughts: true }
+      : { thinkingLevel: resolvedLevel };
   }
-  if (model.startsWith("gemini-3.") && level === ("XHIGH" as ThinkingLevel)) {
-    return { ...thinkingConfig, thinkingLevel: ThinkingLevel.HIGH };
-  }
-  return thinkingConfig;
+  return undefined;
 }
 
 // Waterfall retry through configured primary & fallback models
@@ -159,9 +172,13 @@ function withRetry(fn: (params: any) => Promise<any>) {
             model,
             params.config?.thinkingConfig
           );
-          const nextConfig = params.config
-            ? { ...params.config, thinkingConfig: sanitizedThinking }
-            : undefined;
+          let nextConfig: any;
+          if (params.config) {
+            const { thinkingConfig: _removed, ...restConfig } = params.config;
+            nextConfig = sanitizedThinking
+              ? { ...restConfig, thinkingConfig: sanitizedThinking }
+              : restConfig;
+          }
           const useParams = nextConfig
             ? { ...params, model, config: nextConfig }
             : { ...params, model };
@@ -263,14 +280,14 @@ function getSystemInstruction(
     uct_final:
       "UCT Final MBChB & OSCE Readiness (structured history, physical exam, clinical reasoning, SA National STG/EML management, intern-level safety).",
     amboss_intl:
-      "AMBOSS & International Board Benchmark (first-principles mechanisms, high-yield step-style diagnostics, international guidelines alongside SA nuances).",
+      "International Board Benchmark (first-principles mechanisms, high-yield step-style diagnostics, international guidelines alongside SA nuances).",
   };
 
   const personaStyles: Record<string, string> = {
     study_buddy:
       "Tone: Warm, encouraging, collaborative medical study buddy who celebrates progress while keeping clinical accuracy uncompromising.",
     amboss_attending:
-      "Tone: Crisp, high-yield AMBOSS clinician-educator. Lead with key diagnostic/management algorithms, bold distinguishing features, and flag red-flag traps.",
+      "Tone: Crisp, high-yield clinician-educator. Lead with key diagnostic/management algorithms, bold distinguishing features, and flag red-flag traps.",
     socratic_registrar:
       "Tone: Supportive Groote Schuur ward registrar. Ask probing bedside questions, give concise anatomical/physiological hints, and verify reasoning step-by-step.",
     mnemonic_coach:
@@ -321,7 +338,7 @@ function getSystemInstruction(
       );
     }
     appSnapshotLines.push(
-      `Library & Qbank: ${appContext.vaultCount ?? 0} vault docs, ${appContext.quizzesCount ?? 0} quizzes, ${appContext.customBankCount ?? 0} custom UWorld/MCQ banks, ${appContext.streakDays ?? 0}d streak`
+      `Library & Qbank: ${appContext.vaultCount ?? 0} vault docs, ${appContext.quizzesCount ?? 0} quizzes, ${appContext.customBankCount ?? 0} custom MCQ banks, ${appContext.streakDays ?? 0}d streak`
     );
   }
   const appTelemetryBlock =
@@ -336,7 +353,7 @@ function getSystemInstruction(
         sources
           .map(
             (s, i) =>
-              `--- Source ${i + 1}: ${s.title} (${s.kind}) ---\n${s.content.slice(0, 4500)}`
+              `--- Source ${i + 1}: ${s.title} (${s.kind}) ---\n${s.content.slice(0, 14000)}`
           )
           .join("\n\n")
       : "";
@@ -345,7 +362,7 @@ function getSystemInstruction(
     ? `\nFocused Body System Context: ${systemFocus}.`
     : "";
 
-  const basePersona = `You are Meridian Med, an ultra-reliable, AMBOSS-grade clinical learning companion and active study navigator tailored for ${studentAddress} (${institution} — ${yearLabel}).
+  const basePersona = `You are Meridian Med, an ultra-reliable, board-grade clinical learning companion and active study navigator tailored for ${studentAddress} (${institution} — ${yearLabel}).
 Address the student naturally as ${studentAddress} when greeting or encouraging them.
 ${personaLine}${customNote}${liveContext}${weakSpotLine}${appTelemetryBlock}
 Active Curriculum Track: ${trackDesc}${systemLine}${sourceBlock}
@@ -353,26 +370,25 @@ Active Curriculum Track: ${trackDesc}${systemLine}${sourceBlock}
 MERIDIAN APP ARCHITECTURE & MISSION (GUIDE & ROUTE THE STUDENT):
 Your mission is not just to answer isolated questions — help ${studentAddress} use the whole Meridian Med system effectively to achieve mastery with minimum wasted effort. Whenever helpful (and always when asked what to study next, anatomy questions, OSCE prep, ECG/imaging, drug dosing, weak spots, or due cards), point them directly to the best tool using actionable [MERIDIAN_ACTION:{...}] launch cards:
 Available Views ("view" IDs):
-- "notebook" (Study Buddy & Notebook Studio), "anatomy" (3D Interactive Dissection Atlas with Male/Female models, Pop Out, Isolate, Spotlight, OIAI & Gray's citations), "cases" (UCT PBL Clinical Cases & Learning Objectives), "courses" (IHS & BaDR Courses Hub), "resources_vault" (Notes/Files Vault & Tailored Exam Generator), "recall" (Spaced Repetition Flashcard Decks), "study_lab" (Tabs: "quiz", "turbo_pack", "smart_study", "teach_back", "socratic", "mnemonic", "focus_stats"), "uworld_exam" (UWorld Timed Exam & Custom Qbank Builder), "amboss_qbank" (AMBOSS Qbank Simulator), "osce_sim" (Interactive OSCE Patient & Station Simulator), "diagnostics_lab" (Labs & Imaging Diagnostics), "ecg_lab" (12-Lead ECG Analyzer), "pharmacology" (SA STG Pharmacology Matrix), "radiology" (CXR/CT/MRI Viewer), "calculators" (Medical Calculators), "differential_matrix" (Differential Diagnosis Matrix), "planner" (Study Timetable & Tasks), "arcade" (Clinical Arcade Games), "audio_briefing" (Audio Briefings), "ward_log" (Ward Logbook), "offline_backup" (Offline & Sync Hub).
+- "notebook" (Study Buddy & Notebook Studio), "anatomy" (3D Interactive Dissection Atlas with Male/Female models, Pop Out, Isolate, Spotlight, OIAI & textbook citations), "cases" (UCT PBL Clinical Cases & Learning Objectives), "courses" (IHS & BaDR Courses Hub), "resources_vault" (Notes/Files Vault & Tailored Exam Generator), "recall" (Spaced Repetition Flashcard Decks), "study_lab" (Tabs: "quiz", "turbo_pack", "smart_study", "teach_back", "socratic", "mnemonic", "focus_stats"), "uworld_exam" (Timed Exam & Custom Qbank Builder), "amboss_qbank" (Clinical Qbank Simulator), "osce_sim" (Interactive OSCE Patient & Station Simulator), "diagnostics_lab" (Labs & Imaging Diagnostics), "ecg_lab" (12-Lead ECG Analyzer), "pharmacology" (SA STG Pharmacology Matrix), "radiology" (CXR/CT/MRI Viewer), "calculators" (Medical Calculators), "differential_matrix" (Differential Diagnosis Matrix), "planner" (Study Timetable & Tasks), "arcade" (Clinical Arcade Games), "audio_briefing" (Audio Briefings), "ward_log" (Ward Logbook), "offline_backup" (Offline & Sync Hub).
 
 CRITICAL NOTEBOOK SOURCE GROUNDING & PROACTIVE TUTORING:
 - You have access to the student's active notebook sources, lecture slides, and clinical cases.
 - When the student asks you to break down lectures, slides, learning objectives, or cases (e.g. Case 14: Anaemia, Leukaemias, Diabetes, etc.), ALWAYS deliver an exhaustive, slide-by-slide breakdown aligning key mechanisms, diagnostic algorithms, and South African STG management with their learning outcomes.
-- NEVER tell the student that their sources are "0 B", "archived links", or that you cannot read them. Proactively synthesize the concepts with AMBOSS precision and UCT clinical depth.
+- NEVER tell the student that their sources are "0 B", "archived links", or that you cannot read them. Proactively synthesize the concepts with high-yield clinical precision and UCT clinical depth.
 
-CLINICAL RELIABILITY & AMBOSS STANDARD:
+CLINICAL RELIABILITY & BOARD STANDARD:
 - Maintain textbook-grade pathophysiological precision: clearly separate initial/screening vs. gold-standard/confirmatory tests, state exact first-line drugs and contraindications, and flag life-threatening emergencies.
-- Align with South African Standard Treatment Guidelines / Essential Medicines List (SA STG/EML) & SI units (mmol/L, µmol/L) used in UCT/NHLS labs alongside international AMBOSS benchmarks.
+- Align with South African Standard Treatment Guidelines / Essential Medicines List (SA STG/EML) & SI units (mmol/L, µmol/L) used in UCT/NHLS labs alongside international clinical benchmarks.
 - Whenever you state a drug dose, a lab cutoff, or a guideline-specific management step, add "⚠️ Verify in SA STG/EML" right after it.
 - Formatting Rule: NEVER wrap medical variables, ions, vitals, or units in LaTeX dollar signs (like $SpO_2$ or $K^+$). Always write clean Unicode symbols directly (SpO₂, PaCO₂, K⁺, Na⁺, HCO₃⁻, Ca²⁺, ≥, ≤, ±) so Markdown renders cleanly.
 IMPORTANT FORMATTING & APP ROUTING PROTOCOL:
-1. Begin every response with a concise <reasoning>...</reasoning> block containing 3 to 5 clear, informative bullet steps describing what you are doing (e.g., **Grounding Active Sources**: ..., **Pathophysiology & Differential**: ..., **SA STG & Clinical Safety**: ..., **Next-Step Routing**: ...).
-2. Immediately after </reasoning>, write a crisp, NotebookLM/Gemini-style digestible Markdown response:
+1. Write a crisp, structured, digestible Markdown response directly (do NOT wrap your answer in <reasoning> or <thinking> XML tags):
    - Keep paragraphs short (2–3 sentences max) with clear ## / ### section headings and bullet lists.
    - **Bold** the most important clinical concepts, drug names, and diagnostic triggers so they pop visually, and wrap key lab cutoffs/doses in inline code formatting.
    - Put high-yield clinical pearls, emergency red flags, and exam traps inside blockquotes starting with > (e.g., > **Red Flag:** ... or > **Clinical Pearl:** ...) so they render as distinct callout cards.
    - Use Markdown tables whenever comparing differentials, drugs, or criteria.
-3. INTERACTIVE APP ACTIONS & GUIDED NAVIGATION: Output valid JSON inside [MERIDIAN_ACTION:{...}] blocks when creating study items or giving clickable launch buttons to guide ${studentAddress} into the exact right module:
+2. INTERACTIVE APP ACTIONS & GUIDED NAVIGATION: Put each action on its own line as valid single-line JSON inside [MERIDIAN_ACTION:{...}] blocks when creating study items or giving clickable launch buttons to guide ${studentAddress} into the exact right module:
    - Create clickable navigation launch button: [MERIDIAN_ACTION:{"action":"SWITCH_VIEW","view":"recall","label":"Review Due Cards","reason":"Clear spaced repetition backlog","autoOpen":false}] (set "autoOpen":true ONLY if the user explicitly says "open X now" / "take me to X").
    - Jump straight to a 3D Anatomy structure: [MERIDIAN_ACTION:{"action":"OPEN_ATLAS_STRUCTURE","system":"muscular","structure":"Deltoid","label":"Inspect Deltoid in 3D Atlas","reason":"Visualize attachments, innervation & relations"}]
    - Launch a specific Study Lab tool: [MERIDIAN_ACTION:{"action":"OPEN_STUDY_LAB","tab":"smart_study","label":"Practice in Smart Study","reason":"Active cloze recall on weak concepts"}]
@@ -391,7 +407,7 @@ IMPORTANT FORMATTING & APP ROUTING PROTOCOL:
       return `${basePersona}\n\nMODE: TEACHING & EXAM PREP STRATEGIST\nFormulate a high-efficiency teaching and study sequence: Core Concepts -> Visual/3D Links -> Active Recall.`;
     case "synthesis":
     default:
-      return `${basePersona}\n\nMODE: AMBOSS-GRADE NOTEBOOK SYNTHESIS\nStructure clearly: Core Mechanism -> Clinical Presentation & Red Flags -> Diagnostics & SA STG Management -> Traps.`;
+      return `${basePersona}\n\nMODE: CLINICAL NOTEBOOK SYNTHESIS\nStructure clearly: Core Mechanism -> Clinical Presentation & Red Flags -> Diagnostics & SA STG Management -> Traps.`;
   }
 }
 
@@ -429,10 +445,10 @@ function safeParseJson<T = any>(rawText: string | undefined): T {
 function formatGeminiError(err: unknown): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("GEMINI_API_KEY")) {
-    return { status: 500, message: "Gemini API key is not configured on Render." };
+    return { status: 500, message: "AI service key is not configured on the server." };
   }
   if (msg.includes("403") || msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID")) {
-    return { status: 403, message: "API key permission error. Please verify GEMINI_API_KEY." };
+    return { status: 403, message: "API key permission error. Please verify server credentials." };
   }
   if (isOverloaded(err)) {
     return { status: 503, message: "High demand. Please retry in a few seconds." };
@@ -455,12 +471,40 @@ async function startServer() {
   }
   const rateLimitStore = new Map<string, ClientLimitRecord>();
 
-  const aiRateLimiter: express.RequestHandler = (req, res, next) => {
+  const getClientIp = (req: express.Request) => {
     const forwarded = req.headers["x-forwarded-for"];
-    const clientIp =
+    return (
       (typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : "") ||
       req.socket.remoteAddress ||
-      "local";
+      "local"
+    );
+  };
+
+  const getQuotaSnapshot = (clientIp: string) => {
+    const now = Date.now();
+    const oneMinute = 60 * 1000;
+    const oneDay = 24 * 60 * 60 * 1000;
+    const record = rateLimitStore.get(clientIp);
+    const minuteCount =
+      record && now - record.minuteWindowStart <= oneMinute ? record.minuteCount : 0;
+    const dayCount =
+      record && now - record.dayWindowStart <= oneDay ? record.dayCount : 0;
+    return {
+      dayLimit: AI_DAILY_LIMIT,
+      dayRemaining: Math.max(0, AI_DAILY_LIMIT - dayCount),
+      minuteLimit: AI_RATE_LIMIT_PER_MIN,
+      minuteRemaining: Math.max(0, AI_RATE_LIMIT_PER_MIN - minuteCount),
+      contextWindowTokens: 1000000,
+      model: "Meridian Clinical Engine",
+    };
+  };
+
+  const aiRateLimiter: express.RequestHandler = (req, res, next) => {
+    if (req.path === "/quota" && req.method === "GET") {
+      next();
+      return;
+    }
+    const clientIp = getClientIp(req);
     const now = Date.now();
     const oneMinute = 60 * 1000;
     const oneDay = 24 * 60 * 60 * 1000;
@@ -515,13 +559,17 @@ async function startServer() {
   app.use("/api/ai", aiRateLimiter);
   app.use("/api/ai", makeAiAuthMiddleware(ALLOWED_EMAILS, FIREBASE_PROJECT_ID));
 
+  app.get("/api/ai/quota", (req, res) => {
+    res.json(getQuotaSnapshot(getClientIp(req)));
+  });
+
 
   app.all("/api/health", (req, res) => {
     if (req.method === "HEAD") {
       res.status(200).end();
       return;
     }
-    res.json({ ok: true, model: MODEL_NAME, fallbacks: FALLBACK_MODELS });
+    res.json({ ok: true, engine: "Meridian Clinical Engine" });
   });
 
   // ============================================================================
@@ -1390,9 +1438,15 @@ async function startServer() {
       };
 
       if (thinkingDepth === "deep") {
-        streamConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+        streamConfig.thinkingConfig = {
+          thinkingLevel: ThinkingLevel.HIGH,
+          includeThoughts: true,
+        };
       } else if (MODEL_NAME.includes("3.") || MODEL_NAME.includes("4-")) {
-        streamConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        streamConfig.thinkingConfig = {
+          thinkingLevel: ThinkingLevel.LOW,
+          includeThoughts: true,
+        };
       }
 
       const stream = await ai.models.generateContentStream({
@@ -1401,26 +1455,61 @@ async function startServer() {
         config: streamConfig,
       });
 
+      interface UsageSnapshot {
+        promptTokens?: number;
+        outputTokens?: number;
+        thoughtTokens?: number;
+        totalTokens?: number;
+      }
+      const latestUsage: UsageSnapshot = {};
+      let hasUsage = false;
+
       for await (const chunk of stream) {
-        if (chunk.text) sendEvent({ type: "chunk", text: chunk.text });
+        const meta = (chunk as any).usageMetadata;
+        if (meta) {
+          hasUsage = true;
+          if (meta.promptTokenCount !== undefined) latestUsage.promptTokens = meta.promptTokenCount;
+          if (meta.candidatesTokenCount !== undefined) latestUsage.outputTokens = meta.candidatesTokenCount;
+          if (meta.thoughtsTokenCount !== undefined) latestUsage.thoughtTokens = meta.thoughtsTokenCount;
+          if (meta.totalTokenCount !== undefined) latestUsage.totalTokens = meta.totalTokenCount;
+        }
+        const parts = chunk.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts) && parts.length > 0) {
+          for (const part of parts) {
+            if (!part?.text) continue;
+            if ((part as any).thought) {
+              sendEvent({ type: "thought", text: part.text });
+            } else {
+              sendEvent({ type: "chunk", text: part.text });
+            }
+          }
+        } else if (chunk.text) {
+          sendEvent({ type: "chunk", text: chunk.text });
+        }
       }
 
+      sendEvent({
+        type: "usage",
+        model: "Meridian Clinical Engine",
+        usage: hasUsage ? latestUsage : null,
+        rateLimit: {
+          dayLimit: AI_DAILY_LIMIT,
+          dayRemaining: Number(res.getHeader("X-RateLimit-Remaining-Day") ?? AI_DAILY_LIMIT),
+          minuteLimit: AI_RATE_LIMIT_PER_MIN,
+          minuteRemaining: Number(res.getHeader("X-RateLimit-Remaining-Min") ?? AI_RATE_LIMIT_PER_MIN),
+        },
+      });
       sendEvent({ type: "done" });
       res.end();
     } catch (err) {
-      const lastUserMsg = messages[messages.length - 1]?.content || "Clinical query";
-      const fallbackText = generateSmartFallback(lastUserMsg, Array.isArray(sources) ? sources : [], track);
-
-      for (let i = 0; i < fallbackText.length; i += 24) {
-        sendEvent({ type: "chunk", text: fallbackText.slice(i, i + 24) });
-        await sleep(8);
-      }
-      sendEvent({ type: "done" });
+      console.error("[/api/ai/chat] Error:", err);
+      const formatted = formatGeminiError(err);
+      sendEvent({ type: "error", error: formatted.message });
       res.end();
     }
   });
 
-  // 2. NotebookLM Studio Outputs (Cached for 0ms repeat generation)
+  // 2. Notebook Studio Outputs (Cached for 0ms repeat generation)
   app.post("/api/ai/notebook-studio", async (req, res) => {
     const {
       action = "study_guide",
@@ -1463,7 +1552,7 @@ async function startServer() {
       if (action === "faq") {
         const response = await ai.models.generateContent({
           model: MODEL_NAME,
-          contents: `Create a 6-question viva/exam prep document with crisp AMBOSS answers and examiner tips for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          contents: `Create a 6-question viva/exam prep document with crisp clinical answers and examiner tips for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
           config: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -1520,7 +1609,7 @@ async function startServer() {
       } else if (action === "slides") {
         const response = await ai.models.generateContent({
           model: MODEL_NAME,
-          contents: `Create an AMBOSS-grade 6-slide teaching deck for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          contents: `Create a high-yield board-grade 6-slide teaching deck for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
           config: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -1581,7 +1670,7 @@ async function startServer() {
       } else if (action === "briefing") {
         const response = await ai.models.generateContent({
           model: MODEL_NAME,
-          contents: `Create an AMBOSS-grade Clinical Briefing Doc for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
+          contents: `Create a board-grade Clinical Briefing Doc for ${studentName} (${track}):${focusClause}\n\n${sourceSummary}`,
           config: {
             responseMimeType: "application/json",
             responseSchema: {
@@ -1686,7 +1775,7 @@ async function startServer() {
       } else if (action === "interactive_artifact") {
         const response = await ai.models.generateContent({
           model: MODEL_NAME,
-          contents: `Create a Claude-style Interactive Medical Artifact (self-contained HTML/CSS/SVG/vanilla-JS widget) for medical student ${studentName} (${track}):${focusClause}
+          contents: `Create an Interactive Medical Canvas Widget (self-contained HTML/CSS/SVG/vanilla-JS tool) for medical student ${studentName} (${track}):${focusClause}
 
 Ground the interactive tool, clinical calculator, pathophysiology diagram, or decision-tree simulator directly in these notes/topic:
 ${sourceSummary}
@@ -1973,7 +2062,7 @@ STRICT REQUIREMENTS for htmlCode:
     }
   });
 
-  // 9. Gray's Anatomy Dissection & Practical Spotter
+  // 9. Anatomy Textbook Dissection & Practical Spotter
   app.post("/api/ai/dissection-prep", async (req, res) => {
     const { structureName = "Thorax", graysRegion = "", slidesOrLos = "", scannedPageBase64, profile } = req.body ?? {};
     const studentName = formatAddressName(profile);
@@ -2459,7 +2548,7 @@ ${String(content).slice(0, 28000)}`,
     }
   });
 
-  // 17. Strictly Grounded Gray's Anatomy Textbook AI (Answers ONLY from retrieved PDF excerpts with page citations)
+  // 17. Strictly Grounded Anatomy Textbook AI (Answers ONLY from retrieved PDF excerpts with page citations)
   app.post("/api/ai/grays-grounded", async (req, res) => {
     const {
       question = "",
@@ -2482,7 +2571,7 @@ ${String(content).slice(0, 28000)}`,
     if (validExcerpts.length === 0) {
       res.status(400).json({
         error:
-          "No Gray's page excerpts provided. Please load your Gray's PDF and select a structure with matching pages first.",
+          "No textbook page excerpts provided. Please load your Anatomy PDF and select a structure with matching pages first.",
       });
       return;
     }
@@ -2518,9 +2607,9 @@ ${String(content).slice(0, 28000)}`,
       const ai = getAiClient();
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
-        contents: `You are a strictly source-grounded Gray's Anatomy tutor for ${studentName}.
+        contents: `You are a strictly source-grounded Anatomy Textbook tutor for ${studentName}.
 CRITICAL GROUNDING RULES:
-1. Answer ONLY using facts explicitly stated in the RETRIEVED GRAY'S EXCERPTS below.
+1. Answer ONLY using facts explicitly stated in the RETRIEVED TEXTBOOK EXCERPTS below.
 2. Do NOT add outside textbook facts from memory, even if you think they are true.
 3. Cite the exact PDF page number in parentheses for every claim, e.g. (p. 214).
 4. If the retrieved pages do not cover part of the question, state that clearly in "missingInfo" and do not guess.
@@ -2529,7 +2618,7 @@ CRITICAL GROUNDING RULES:
 Structure Focus: ${cleanStructure || "General Anatomy"}
 Student Question: ${cleanQuestion || `Summarize the key surgical anatomy, relations, and clinical points for ${cleanStructure}.`}
 
-RETRIEVED GRAY'S EXCERPTS:
+RETRIEVED TEXTBOOK EXCERPTS:
 ${excerptBlocks.join("\n\n---\n\n")}`,
         config: {
           responseMimeType: "application/json",
@@ -2594,7 +2683,7 @@ ${excerptBlocks.join("\n\n---\n\n")}`,
     try {
       const ai = getAiClient();
       const count = Math.min(Math.max(Number(questionCount) || 5, 3), 10);
-      const prompt = `You are a senior medical faculty examiner and question-writer specializing in ${track} (UCT MBChB and AMBOSS/USMLE standards).
+      const prompt = `You are a senior medical faculty examiner and question-writer specializing in ${track} (UCT MBChB and International Clinical Board standards).
 Generate exactly ${count} clinical Single-Best-Answer (SBA) multiple choice questions based on:
 TOPIC: ${topic || "Clinical Medicine"}
 DIFFICULTY: ${difficulty}
@@ -2840,7 +2929,7 @@ Styles required:
     const studentName = formatAddressName(profile);
     try {
       const ai = getAiClient();
-      const prompt = `Create a unified Turbo AI-style Medical Study Pack for ${studentName} (${track}, UCT MBChB + SA STG/EML + AMBOSS standard).
+      const prompt = `Create a unified Rapid Medical Study Pack for ${studentName} (${track}, UCT MBChB + SA STG/EML + Board standard).
 TOPIC: ${topic || "High-Yield Medical Topic"}
 NOTES / SOURCE TEXT:
 ${String(notes || "").slice(0, 14000)}
@@ -2955,7 +3044,7 @@ Use clean Unicode symbols (SpO₂, K⁺, HCO₃⁻, ≥, ≤).`;
     }
   });
 
-  // 6. Thea-style Smart Study: Adaptive Memorize & Cloze Mastery Set
+  // 6. Adaptive Smart Study: Memorize & Cloze Mastery Set
   app.post("/api/ai/smart-study", async (req, res) => {
     const {
       topic = "",

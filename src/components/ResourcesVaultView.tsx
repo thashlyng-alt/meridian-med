@@ -1534,7 +1534,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   >
                     <option value="Basic Sciences Bible (Ashraaf Level)">Basic Sciences (Ashraaf Level)</option>
                     <option value="UCT MBChB Standard Exam">UCT MBChB Standard Exam</option>
-                    <option value="AMBOSS / Distinction Challenge">AMBOSS / Distinction Challenge</option>
+                    <option value="Distinction / Board Challenge">Distinction / Board Challenge</option>
                   </select>
                 </div>
               </div>

@@ -462,12 +462,12 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     const baseName = (targetDeck?.title || "due_cards")
       .replace(/[^a-z0-9]+/gi, "_")
       .toLowerCase();
-    a.download = `${baseName}_anki.tsv`;
+    a.download = `${baseName}_flashcards.tsv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    setRecallToast(`Exported ${exportCards.length} cards to Anki (.tsv)`);
+    setRecallToast(`Exported ${exportCards.length} cards to Spaced Repetition (.tsv)`);
     window.setTimeout(() => setRecallToast(null), 3200);
   };
 
@@ -1255,11 +1255,11 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                       <button
                         type="button"
                         onClick={handleExportAnkiTsv}
-                        title="Export this deck for Anki (.tsv)"
+                        title="Export this deck as tab-separated flashcards (.tsv)"
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3 h-3 text-[var(--color-accent)]" />
-                        Anki .tsv
+                        Export .tsv
                       </button>
                       {onUpdateCard && (
                         <button

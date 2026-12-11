@@ -27,7 +27,7 @@ export const GeminiPromptBar: React.FC<Props> = ({ onSend, activeSources, onTogg
 
   return (
     <div className="sticky bottom-5 w-full max-w-3xl mx-auto px-4 z-30">
-      {/* Gemini Suggestion Chips */}
+      {/* Quick Suggestion Chips */}
       <div className="flex items-center gap-1.5 mb-2 overflow-x-auto no-scrollbar py-1">
         {QUICK_PROMPTS.map((prompt) => (
           <button
@@ -45,7 +45,7 @@ export const GeminiPromptBar: React.FC<Props> = ({ onSend, activeSources, onTogg
         onSubmit={handleSubmit}
         className="flex flex-col p-2 rounded-2xl sm:rounded-3xl bg-[var(--bg-surface)]/85 backdrop-blur-2xl border border-[var(--border-bright)] shadow-[0_12px_40px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-[var(--color-accent)] transition-all"
       >
-        {/* NotebookLM Active Source Pill */}
+        {/* Active Source Pill */}
         <div className="flex items-center justify-between px-3 pt-1 pb-1 text-xs">
           <button
             type="button"

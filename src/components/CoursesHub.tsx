@@ -11,12 +11,15 @@ import {
   Circle,
   Cloud,
   Download,
+  FileText,
   FolderKanban,
   Globe,
   Languages,
   Layers,
   Loader2,
   MessageSquare,
+  Paperclip,
+  Pencil,
   Plus,
   Scale,
   Search,
@@ -62,7 +65,12 @@ interface CoursesHubProps {
   cases: ClinicalCase[];
   onAddUpload: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
   onRenameUpload?: (id: string, newTitle: string) => void;
-  onUpdateUpload?: (id: string, patch: Partial<CourseUpload>) => void;
+  onUpdateUpload?: (
+    id: string,
+    patch: Partial<
+      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId">
+    >
+  ) => void;
   onDeleteUpload: (id: string, removeEverywhere?: boolean) => void;
   onAddCases: (newCases: ClinicalCase[]) => void;
   onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
@@ -84,6 +92,19 @@ interface CoursesHubProps {
   ) => void;
   onImportCourseUploads?: (uploads: CourseUpload[]) => void;
   onOpenUploadInNotebook?: (upload: CourseUpload) => void;
+}
+
+interface QueuedCourseFile {
+  localId: string;
+  fileName: string;
+  sizeBytes: number;
+  title: string;
+  content: string;
+  kind: CourseResourceKind;
+  status: "pending" | "extracting" | "ready" | "error";
+  progressDone?: number;
+  progressTotal?: number;
+  error?: string;
 }
 
 interface CourseQuizResult {
@@ -163,7 +184,6 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [deselectedIds, setDeselectedIds] = useState<Record<string, boolean>>(
     {}
   );
-const [caseFilter, setCaseFilter] = useState<string>("all");
   const [editingUploadId, setEditingUploadId] = useState<string | null>(null);
   const [editingUploadTitle, setEditingUploadTitle] = useState("");
   const [editingUploadCourse, setEditingUploadCourse] = useState<CourseId>("biomedical");
@@ -174,6 +194,7 @@ const [caseFilter, setCaseFilter] = useState<string>("all");
   const [courseSearch, setCourseSearch] = useState("");
 
   // Upload form & Cloud Picker
+  const uploadFormRef = React.useRef<HTMLFormElement | null>(null);
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
   const [upCourse, setUpCourse] = useState<CourseId>("biomedical");
@@ -182,8 +203,7 @@ const [caseFilter, setCaseFilter] = useState<string>("all");
   const [upTerm, setUpTerm] = useState<SpecificTermPeriod>("term1");
   const [upCaseId, setUpCaseId] = useState<string>("");
   const [upContent, setUpContent] = useState("");
-  const [queuedFiles, setQueuedFiles] = useState<Array<{ title: string; content: string }>>([]);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [queuedFiles, setQueuedFiles] = useState<QueuedCourseFile[]>([]);
   const [fileReading, setFileReading] = useState(false);
 
   // Course Studio AI (Quiz / Brief / Flashcards / Sort Into Cases)
@@ -236,14 +256,13 @@ const [caseFilter, setCaseFilter] = useState<string>("all");
     [uploads, activeCourse]
   );
 
- const courseUploads = useMemo(() => {
+  const courseUploads = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
     return allUploadsForCourse.filter((u) => {
       const uTerm = u.termPeriod || "term1";
       const uKind = u.kind || "lecture_notes";
       if (termFilter !== "all" && uTerm !== termFilter) return false;
       if (kindFilter !== "all" && uKind !== kindFilter) return false;
-      if (caseFilter !== "all" && (u.caseId || "") !== caseFilter) return false;
       if (
         q &&
         !u.title.toLowerCase().includes(q) &&
@@ -253,7 +272,7 @@ const [caseFilter, setCaseFilter] = useState<string>("all");
       }
       return true;
     });
-  }, [allUploadsForCourse, termFilter, kindFilter, caseFilter, courseSearch]);
+  }, [allUploadsForCourse, termFilter, kindFilter, courseSearch]);
 
   const activeCourseUploads = useMemo(
     () => courseUploads.filter((u) => !deselectedIds[u.id]),
@@ -351,12 +370,11 @@ const [caseFilter, setCaseFilter] = useState<string>("all");
     visibleStations.find((s) => s.id === selectedStationId) ||
     visibleStations[0];
 
-const handleCourseChange = (cid: CourseId) => {
+  const handleCourseChange = (cid: CourseId) => {
     setActiveCourse(cid);
-    setKindFilter("all");
-    setCaseFilter("all");
     setUpCourse(cid);
     setUpCaseId("");
+    setKindFilter("all");
     setStudioResult(null);
     setStudioError(null);
     setOsceHistory([]);
@@ -366,38 +384,100 @@ const handleCourseChange = (cid: CourseId) => {
     const firstStation = INITIAL_OSCE_STATIONS.find((s) => s.courseId === cid);
     if (firstStation) setSelectedStationId(firstStation.id);
   };
+
   const handleToggleSelectUpload = (id: string) => {
     setDeselectedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-const handleCourseFilesSelected = async (files: File[]) => {
+  const guessKindFromName = (name: string, fallbackKind: CourseResourceKind): CourseResourceKind => {
+    const low = name.toLowerCase();
+    if (low.includes("objective") || /\blo[s]?\b/.test(low)) return "learning_objectives";
+    if (low.includes("case") || low.includes("pbl") || low.includes("tutorial")) return "case_notes";
+    if (
+      low.includes("guideline") ||
+      low.includes("stg") ||
+      low.includes("past") ||
+      low.includes("paper") ||
+      low.includes("exam")
+    ) {
+      return "resource";
+    }
+    return fallbackKind;
+  };
+
+  const handleCourseFilesSelected = async (files: File[]) => {
     if (files.length === 0) return;
+    setStudioError(null);
     setFileReading(true);
-    setUploadError(null);
+
+    const baseId = Date.now();
+    const initialEntries: QueuedCourseFile[] = files.map((file, idx) => ({
+      localId: `qf-${baseId}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      fileName: file.name,
+      sizeBytes: file.size,
+      title: file.name.replace(/\.[^/.]+$/, "") || file.name,
+      content: "",
+      kind: guessKindFromName(file.name, upKind),
+      status: "pending",
+    }));
+
+    setQueuedFiles((prev) => [...prev, ...initialEntries]);
+
     try {
-      const parsed: Array<{ title: string; content: string }> = [];
-      for (const file of files) {
-        const res = await extractAnyFile(file, { maxPdfPages: 80 });
-        parsed.push({
-          title: res.title,
-          content: (res.fullText || res.previewText).slice(0, 24000),
-        });
-      }
-      if (parsed.length === 1) {
-        setQueuedFiles([]);
-        setUpTitle((prev) => prev.trim() || parsed[0].title);
-        setUpContent(parsed[0].content);
-      } else {
-        setQueuedFiles(parsed);
-        setUpTitle(`${parsed.length} files queued`);
-        setUpContent(
-          parsed.map((p) => `• ${p.title} (${p.content.length} chars)`).join("\n")
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const entry = initialEntries[i];
+        setQueuedFiles((prev) =>
+          prev.map((q) =>
+            q.localId === entry.localId ? { ...q, status: "extracting" } : q
+          )
         );
+
+        try {
+          const parsed = await extractAnyFile(file, {
+            maxPdfPages: 60,
+            onProgress: (done, total) => {
+              setQueuedFiles((prev) =>
+                prev.map((q) =>
+                  q.localId === entry.localId
+                    ? { ...q, progressDone: done, progressTotal: total }
+                    : q
+                )
+              );
+            },
+          });
+          const extractedText = (parsed.fullText || parsed.previewText || "").slice(0, 40000);
+          setQueuedFiles((prev) =>
+            prev.map((q) =>
+              q.localId === entry.localId
+                ? {
+                    ...q,
+                    title: parsed.title || q.title,
+                    content: extractedText,
+                    status: "ready",
+                    progressDone: parsed.numPages || q.progressTotal || 1,
+                    progressTotal: parsed.numPages || q.progressTotal || 1,
+                  }
+                : q
+            )
+          );
+        } catch (fileErr) {
+          setQueuedFiles((prev) =>
+            prev.map((q) =>
+              q.localId === entry.localId
+                ? {
+                    ...q,
+                    status: "error",
+                    error:
+                      fileErr instanceof Error
+                        ? fileErr.message
+                        : "Failed to extract text.",
+                  }
+                : q
+            )
+          );
+        }
       }
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "Could not extract text from uploaded file."
-      );
     } finally {
       setFileReading(false);
     }
@@ -405,43 +485,54 @@ const handleCourseFilesSelected = async (files: File[]) => {
 
   const handleSaveUpload = (e: React.FormEvent) => {
     e.preventDefault();
-    setUploadError(null);
+    const readyQueued = queuedFiles.filter(
+      (q) => q.status === "ready" && q.title.trim() && q.content.trim()
+    );
 
-    if (queuedFiles.length > 0) {
-      for (const item of queuedFiles) {
+    if (readyQueued.length > 0) {
+      readyQueued.forEach((item) => {
+        onAddUpload({
+          courseId: upCourse,
+          kind: item.kind,
+          termPeriod: upTerm,
+          caseId: upCaseId || undefined,
+          title: item.title.trim(),
+          content: item.content.trim().slice(0, 40000),
+        });
+      });
+      if (upTitle.trim() && upContent.trim()) {
         onAddUpload({
           courseId: upCourse,
           kind: upKind,
           termPeriod: upTerm,
           caseId: upCaseId || undefined,
-          title: item.title,
-          content: item.content,
+          title: upTitle.trim(),
+          content: upContent.trim().slice(0, 40000),
         });
       }
-      setQueuedFiles([]);
+      setQueuedFiles((prev) => prev.filter((q) => q.status !== "ready"));
       setUpTitle("");
       setUpContent("");
-      setShowUploadBox(false);
+      if (queuedFiles.every((q) => q.status === "ready")) {
+        setShowUploadBox(false);
+      }
       return;
     }
 
-    if (!upTitle.trim() || !upContent.trim()) {
-      setUploadError("Please select a file or enter both a title and content.");
-      return;
-    }
-
+    if (!upTitle.trim() || !upContent.trim()) return;
     onAddUpload({
       courseId: upCourse,
       kind: upKind,
       termPeriod: upTerm,
       caseId: upCaseId || undefined,
       title: upTitle.trim(),
-      content: upContent.trim(),
+      content: upContent.trim().slice(0, 40000),
     });
     setUpTitle("");
     setUpContent("");
     setShowUploadBox(false);
   };
+
   const handleRunCourseStudio = async (
     mode: "quiz" | "brief",
     overrideText?: string
@@ -763,7 +854,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
           </div>
 
           {/* All Main Courses in One Clean Row/Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
             {courseOrder.map((cid) => {
               const meta = getCourseMeta(cid, profile);
               const active = activeCourse === cid;
@@ -773,25 +864,21 @@ const handleCourseFilesSelected = async (files: File[]) => {
                 <button
                   key={cid}
                   onClick={() => handleCourseChange(cid)}
-                  className={`text-left p-3 rounded-2xl border transition-colors space-y-1.5 ${
+                  className={`text-left p-2.5 rounded-xl border transition-colors space-y-1.5 cursor-pointer ${
                     active
-                      ? "bg-[var(--color-accent)] border-transparent text-white shadow-xs"
-                      : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                      ? "bg-[var(--bg-elevated)] border-[var(--color-accent)] text-[var(--text-primary)]"
+                      : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:border-[var(--border-bright)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    {renderCourseIcon(cid)}
-                    <span
-                      className={`text-[10px] font-mono tabular-nums ${
-                        active
-                          ? "text-white/85"
-                          : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {upCount} files · {caseCount} cases
+                    <span className={active ? "text-[var(--color-accent)]" : ""}>
+                      {renderCourseIcon(cid)}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
+                      {upCount}f · {caseCount}c
                     </span>
                   </div>
-                  <p className="font-display text-xs font-semibold leading-tight truncate">
+                  <p className="font-display text-xs font-semibold leading-tight truncate text-[var(--text-primary)]">
                     {meta.shortTitle}
                   </p>
                 </button>
@@ -807,10 +894,10 @@ const handleCourseFilesSelected = async (files: File[]) => {
               </span>
               <button
                 onClick={() => setTermFilter("all")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   termFilter === "all"
-                    ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                    : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                    : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 All Terms
@@ -819,10 +906,10 @@ const handleCourseFilesSelected = async (files: File[]) => {
                 <button
                   key={tpItem.id}
                   onClick={() => setTermFilter(tpItem.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     termFilter === tpItem.id
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                      : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                      : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {tpItem.short}
@@ -833,23 +920,23 @@ const handleCourseFilesSelected = async (files: File[]) => {
         </div>
 
         {/* Main Two-Column Hub */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT 5 cols: Organized Course Vault + AI Prep / Auto-Sorter */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
+            <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold">
                     {courseMeta.shortTitle} Resource Vault
                   </h2>
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                     {activeCourseUploads.length} of {courseUploads.length} selected
                     {termFilter !== "all"
                       ? ` · ${getTermMeta(termFilter, profile).short}`
                       : ""}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   {onImportCourseUploads && courseUploads.length > 0 && (
                     <button
                       type="button"
@@ -860,30 +947,33 @@ const handleCourseFilesSelected = async (files: File[]) => {
                           onOpenUploadInNotebook(toSend[0]);
                         }
                       }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 whitespace-nowrap cursor-pointer shadow-2xs"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer transition-colors"
                       title="Send these notes directly into the Notebook as active sources for the AI"
                     >
-                      <BookOpen className="w-3.5 h-3.5" />
+                      <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       Send to Notebook
                     </button>
                   )}
-                 <button
-                    type="button"
-                    onClick={() => setShowCloudPicker(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)] whitespace-nowrap"
-                  >
-                    <Cloud className="w-3.5 h-3.5" />
-                    Cloud Drive
-                  </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setUpCourse(activeCourse);
                       if (termFilter !== "all") setUpTerm(termFilter);
-                      if (caseFilter !== "all") setUpCaseId(caseFilter);
-                      setUploadError(null);
+                      setShowCloudPicker(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-bright)] whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Cloud className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                    Cloud Drive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpCourse(activeCourse);
+                      if (termFilter !== "all") setUpTerm(termFilter);
                       setShowUploadBox((v) => !v);
                     }}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-xs font-medium text-white hover:brightness-110 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] text-xs font-medium text-white hover:brightness-110 whitespace-nowrap cursor-pointer transition-all"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Upload Notes / LOs
@@ -918,24 +1008,6 @@ const handleCourseFilesSelected = async (files: File[]) => {
                 ))}
               </div>
 
-              {cases.filter((c) => c.courseId === activeCourse).length > 0 && (
-                <select
-                  aria-label="Filter by case"
-                  value={caseFilter}
-                  onChange={(e) => setCaseFilter(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px]"
-                >
-                  <option value="all">All Cases ({allUploadsForCourse.length})</option>
-                  {cases
-                    .filter((c) => c.courseId === activeCourse)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        Case: {c.title}
-                      </option>
-                    ))}
-                </select>
-              )}
-
               {allUploadsForCourse.length > 0 && (
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-2.5" />
@@ -961,140 +1033,241 @@ const handleCourseFilesSelected = async (files: File[]) => {
 
               {showUploadBox && (
                 <form
+                  ref={uploadFormRef}
                   onSubmit={handleSaveUpload}
                   className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
                 >
-                  <span className="text-xs font-semibold block">
-                    Save to {getCourseMeta(upCourse, profile).shortTitle}
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold block">
+                      Organize &amp; Upload Files (DOCX, PPTX, PDF, Notes)
+                    </span>
+                    {queuedFiles.length > 0 && (
+                      <span className="text-[10.5px] font-mono text-[var(--color-accent)]">
+                        {queuedFiles.filter((q) => q.status === "ready").length}/{queuedFiles.length} ready
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Destination Selectors: Course, Term, Material Type, Clinical Case */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-0.5">
+                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                        Course
+                      </label>
+                      <select
+                        aria-label="Destination course"
+                        value={upCourse}
+                        onChange={(e) => {
+                          const nextC = e.target.value as CourseId;
+                          setUpCourse(nextC);
+                          setUpCaseId("");
+                        }}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                      >
+                        {allCourses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.shortTitle}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                        Term / Exam Period
+                      </label>
+                      <select
+                        aria-label="Term or Exam Period"
+                        value={upTerm}
+                        onChange={(e) =>
+                          setUpTerm(e.target.value as SpecificTermPeriod)
+                        }
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                      >
+                        {getAllTerms(profile).map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.short}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                        Material Type
+                      </label>
+                      <select
+                        aria-label="Material type"
+                        value={upKind}
+                        onChange={(e) =>
+                          setUpKind(e.target.value as CourseResourceKind)
+                        }
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                      >
+                        {COURSE_RESOURCE_KINDS.map((k) => (
+                          <option key={k.id} value={k.id}>
+                            {k.short}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                        Clinical Case (Optional)
+                      </label>
+                      <select
+                        aria-label="Clinical Case"
+                        value={upCaseId}
+                        onChange={(e) => setUpCaseId(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                      >
+                        <option value="">No specific case</option>
+                        {cases.some((c) => !c.courseId || c.courseId === upCourse) && (
+                          <optgroup label={`${getCourseMeta(upCourse, profile).shortTitle} Cases`}>
+                            {cases
+                              .filter((c) => !c.courseId || c.courseId === upCourse)
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.title}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                        {cases.some((c) => c.courseId && c.courseId !== upCourse) && (
+                          <optgroup label="Other Courses' Cases">
+                            {cases
+                              .filter((c) => c.courseId && c.courseId !== upCourse)
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    </div>
+                  </div>
 
                   <FileDropzone
                     compact
                     multiple
                     isBusy={fileReading}
-                    busyLabel="Extracting uploaded file..."
-                    title="Drop any file here or click to upload (PDF, DOCX, PPTX, TXT, Images...)"
+                    busyLabel="Extracting queued file(s)..."
+                    title="Drop multiple PDF, DOCX, PPTX, TXT, or Image files here"
                     onFilesSelected={handleCourseFilesSelected}
                   />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      aria-label="Course"
-                      value={upCourse}
-                      onChange={(e) => {
-                        setUpCourse(e.target.value as CourseId);
-                        setUpCaseId("");
-                      }}
-                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                    >
-                      {allCourses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Course: {c.shortTitle}
-                        </option>
+                  {queuedFiles.length > 0 && (
+                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                      {queuedFiles.map((qf) => (
+                        <div
+                          key={qf.localId}
+                          className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              <FileText className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                              <input
+                                type="text"
+                                value={qf.title}
+                                onChange={(e) =>
+                                  setQueuedFiles((prev) =>
+                                    prev.map((item) =>
+                                      item.localId === qf.localId
+                                        ? { ...item, title: e.target.value }
+                                        : item
+                                    )
+                                  )
+                                }
+                                className="flex-1 min-w-0 px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium"
+                                aria-label={`Title for ${qf.fileName}`}
+                              />
+                            </div>
+                            <select
+                              aria-label={`Material type for ${qf.fileName}`}
+                              value={qf.kind}
+                              onChange={(e) =>
+                                setQueuedFiles((prev) =>
+                                  prev.map((item) =>
+                                    item.localId === qf.localId
+                                      ? {
+                                          ...item,
+                                          kind: e.target.value as CourseResourceKind,
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px]"
+                            >
+                              {COURSE_RESOURCE_KINDS.map((k) => (
+                                <option key={k.id} value={k.id}>
+                                  {k.short}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQueuedFiles((prev) =>
+                                  prev.filter((item) => item.localId !== qf.localId)
+                                )
+                              }
+                              aria-label={`Remove ${qf.fileName}`}
+                              className="p-0.5 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
+                            <span className="truncate">{qf.fileName}</span>
+                            {qf.status === "extracting" ? (
+                              <span className="inline-flex items-center gap-1 text-[var(--color-accent)] font-medium shrink-0">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                {qf.progressTotal
+                                  ? `Extracting ${qf.progressDone || 0}/${qf.progressTotal}`
+                                  : "Extracting..."}
+                              </span>
+                            ) : qf.status === "ready" ? (
+                              <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
+                                Ready · {qf.content.length.toLocaleString()}c
+                              </span>
+                            ) : qf.status === "error" ? (
+                              <span className="text-red-600 shrink-0">
+                                {qf.error || "Extraction failed"}
+                              </span>
+                            ) : (
+                              <span className="shrink-0">Queued...</span>
+                            )}
+                          </div>
+                        </div>
                       ))}
-                    </select>
-
-                    <select
-                      aria-label="Term or Exam Period"
-                      value={upTerm}
-                      onChange={(e) =>
-                        setUpTerm(e.target.value as SpecificTermPeriod)
-                      }
-                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                    >
-                      {getAllTerms(profile).map((t) => (
-                        <option key={t.id} value={t.id}>
-                          Term: {t.short}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      aria-label="Material type"
-                      value={upKind}
-                      onChange={(e) =>
-                        setUpKind(e.target.value as CourseResourceKind)
-                      }
-                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                    >
-                      {COURSE_RESOURCE_KINDS.map((k) => (
-                        <option key={k.id} value={k.id}>
-                          {k.short}
-                        </option>
-                      ))}
-                    </select>
-
-                    <select
-                      aria-label="Clinical Case"
-                      value={upCaseId}
-                      onChange={(e) => setUpCaseId(e.target.value)}
-                      className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                    >
-                      <option value="">General (No specific case)</option>
-                      {cases
-                        .filter((c) => c.courseId === upCourse)
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.title} ({termLabel(c.termPeriod)})
-                          </option>
-                        ))}
-                      {cases.some((c) => c.courseId !== upCourse) && (
-                        <optgroup label="Other Courses' Cases">
-                          {cases
-                            .filter((c) => c.courseId !== upCourse)
-                            .map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.title}
-                              </option>
-                            ))}
-                        </optgroup>
-                      )}
-                    </select>
-                  </div>
-
-                  {uploadError && (
-                    <p className="text-[11px] text-red-600 dark:text-red-400">
-                      {uploadError}
-                    </p>
+                    </div>
                   )}
 
-                  <input
-                    type="text"
-                    required={queuedFiles.length === 0}
-                    readOnly={queuedFiles.length > 0}
-                    value={upTitle}
-                    onChange={(e) => setUpTitle(e.target.value)}
-                    placeholder="Title (e.g., Week 4 LOs or OSCE Guide)"
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
-                  />
-                  <textarea
-                    rows={4}
-                    required={queuedFiles.length === 0}
-                    readOnly={queuedFiles.length > 0}
-                    value={upContent}
-                    onChange={(e) => setUpContent(e.target.value)}
-                    placeholder={`Paste ${getCourseMeta(upCourse, profile).shortTitle} lecture notes, learning objectives, cases, or guidelines...`}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
-                  />
+                  {queuedFiles.length === 0 && (
+                    <>
+                      <input
+                        type="text"
+                        required
+                        value={upTitle}
+                        onChange={(e) => setUpTitle(e.target.value)}
+                        placeholder="Title (e.g., Week 4 LOs or OSCE Guide)"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
+                      />
+                      <textarea
+                        rows={4}
+                        required
+                        value={upContent}
+                        onChange={(e) => setUpContent(e.target.value)}
+                        placeholder={`Paste ${getCourseMeta(upCourse, profile).shortTitle} lecture notes, learning objectives, cases, or guidelines...`}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
+                      />
+                    </>
+                  )}
                   <div className="flex justify-end gap-2">
-                    {queuedFiles.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQueuedFiles([]);
-                          setUpTitle("");
-                          setUpContent("");
-                        }}
-                        className="px-3 py-1 text-xs text-[var(--text-muted)] mr-auto"
-                      >
-                        Clear Queue
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => {
                         setQueuedFiles([]);
-                        setUploadError(null);
                         setShowUploadBox(false);
                       }}
                       className="px-3 py-1 text-xs"
@@ -1103,18 +1276,26 @@ const handleCourseFilesSelected = async (files: File[]) => {
                     </button>
                     <button
                       type="submit"
-                      disabled={fileReading}
-                      className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 disabled:opacity-60"
+                      disabled={
+                        fileReading ||
+                        (queuedFiles.length > 0 &&
+                          !queuedFiles.some((q) => q.status === "ready"))
+                      }
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 disabled:opacity-50"
                     >
-                      {queuedFiles.length > 1
-                        ? `Save ${queuedFiles.length} Files`
+                      {queuedFiles.length > 0
+                        ? `Save ${queuedFiles.filter((q) => q.status === "ready").length} Queued File${
+                            queuedFiles.filter((q) => q.status === "ready").length === 1
+                              ? ""
+                              : "s"
+                          }`
                         : "Save to Vault"}
                     </button>
                   </div>
                 </form>
               )}
 
-              <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {courseUploads.length === 0 ? (
                   <p className="text-xs text-[var(--text-muted)] py-3">
                     No {kindFilter === "all" ? "materials" : kindLabel(kindFilter)} found for{" "}
@@ -1125,7 +1306,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                     . Click Upload Notes / LOs above to add yours!
                   </p>
                 ) : (
-                 courseUploads.map((u) => {
+                  courseUploads.map((u) => {
                     const isSelected = !deselectedIds[u.id];
                     const linkedCase = u.caseId
                       ? cases.find((c) => c.id === u.caseId)
@@ -1134,10 +1315,10 @@ const handleCourseFilesSelected = async (files: File[]) => {
                       <div
                         key={u.id}
                         onClick={() => handleToggleSelectUpload(u.id)}
-                        className={`group p-3 rounded-xl border cursor-pointer transition-colors space-y-1.5 ${
+                        className={`group p-3 rounded-lg border cursor-pointer transition-colors space-y-1.5 ${
                           isSelected
-                            ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
-                            : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75"
+                            ? "bg-[var(--bg-elevated)] border-[var(--border-bright)]"
+                            : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-70 hover:opacity-100"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -1148,42 +1329,120 @@ const handleCourseFilesSelected = async (files: File[]) => {
                               <Circle className="w-4 h-4 text-[var(--text-muted)] shrink-0 mt-0.5" />
                             )}
                             <div className="min-w-0 flex-1">
-                            {editingUploadId === u.id ? (
+                              {editingUploadId === u.id ? (
                                 <div
-                                  className="space-y-1.5"
+                                  className="space-y-1.5 p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--color-accent)]/50"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <div className="flex items-center gap-1.5">
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      value={editingUploadTitle}
-                                      onChange={(e) => setEditingUploadTitle(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
-                                          const trimmed = editingUploadTitle.trim();
-                                          if (trimmed) {
-                                            if (onUpdateUpload) {
-                                              onUpdateUpload(u.id, {
-                                                title: trimmed,
-                                                courseId: editingUploadCourse,
-                                                termPeriod: editingUploadTerm,
-                                                kind: editingUploadKind,
-                                                caseId: editingUploadCaseId || undefined,
-                                              });
-                                            } else if (onRenameUpload) {
-                                              onRenameUpload(u.id, trimmed);
-                                            }
-                                          }
-                                          setEditingUploadId(null);
-                                        } else if (e.key === "Escape") {
-                                          setEditingUploadId(null);
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={editingUploadTitle}
+                                    onChange={(e) => setEditingUploadTitle(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Escape") {
+                                        setEditingUploadId(null);
+                                      }
+                                    }}
+                                    className="w-full px-2 py-1 rounded border border-[var(--color-accent)] bg-[var(--bg-elevated)] text-xs outline-none"
+                                    aria-label="Edit resource title"
+                                  />
+                                  <div className="grid grid-cols-2 gap-1.5">
+                                    <select
+                                      aria-label="Move to course"
+                                      value={editingUploadCourse}
+                                      onChange={(e) => {
+                                        setEditingUploadCourse(e.target.value as CourseId);
+                                      }}
+                                      className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
+                                    >
+                                      {allCourses.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.shortTitle}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label="Move to term"
+                                      value={editingUploadTerm}
+                                      onChange={(e) =>
+                                        setEditingUploadTerm(
+                                          e.target.value as SpecificTermPeriod
+                                        )
+                                      }
+                                      className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
+                                    >
+                                      {getAllTerms(profile).map((t) => (
+                                        <option key={t.id} value={t.id}>
+                                          {t.short}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label="Change material type"
+                                      value={editingUploadKind}
+                                      onChange={(e) =>
+                                        setEditingUploadKind(
+                                          e.target.value as CourseResourceKind
+                                        )
+                                      }
+                                      className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
+                                    >
+                                      {COURSE_RESOURCE_KINDS.map((k) => (
+                                        <option key={k.id} value={k.id}>
+                                          {k.short}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select
+                                      aria-label="Assign to clinical case"
+                                      value={editingUploadCaseId}
+                                      onChange={(e) => {
+                                        const nextCaseId = e.target.value;
+                                        setEditingUploadCaseId(nextCaseId);
+                                        const pickedCase = cases.find((c) => c.id === nextCaseId);
+                                        if (pickedCase?.courseId) {
+                                          setEditingUploadCourse(pickedCase.courseId);
+                                        }
+                                        if (pickedCase?.termPeriod) {
+                                          setEditingUploadTerm(pickedCase.termPeriod);
                                         }
                                       }}
-                                      className="flex-1 min-w-0 px-2 py-0.5 rounded border border-[var(--color-accent)] bg-[var(--bg-surface)] text-xs outline-none"
-                                      aria-label="Edit resource title"
-                                    />
+                                      className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
+                                    >
+                                      <option value="">No specific case</option>
+                                      {cases.some((c) => !c.courseId || c.courseId === editingUploadCourse) && (
+                                        <optgroup label={`${getCourseMeta(editingUploadCourse, profile).shortTitle} Cases`}>
+                                          {cases
+                                            .filter((c) => !c.courseId || c.courseId === editingUploadCourse)
+                                            .map((c) => (
+                                              <option key={c.id} value={c.id}>
+                                                {c.title}
+                                              </option>
+                                            ))}
+                                        </optgroup>
+                                      )}
+                                      {cases.some((c) => c.courseId && c.courseId !== editingUploadCourse) && (
+                                        <optgroup label="All Other Clinical Cases">
+                                          {cases
+                                            .filter((c) => c.courseId && c.courseId !== editingUploadCourse)
+                                            .map((c) => (
+                                              <option key={c.id} value={c.id}>
+                                                {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                                              </option>
+                                            ))}
+                                        </optgroup>
+                                      )}
+                                    </select>
+                                  </div>
+                                  <div className="flex justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingUploadId(null)}
+                                      className="text-[10px] px-2 py-0.5 rounded border border-[var(--border-dim)] text-[var(--text-muted)] cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -1203,80 +1462,11 @@ const handleCourseFilesSelected = async (files: File[]) => {
                                         }
                                         setEditingUploadId(null);
                                       }}
-                                      className="text-[10px] px-2 py-0.5 rounded bg-[var(--color-accent)] text-white font-semibold cursor-pointer"
+                                      className="text-[10px] px-2.5 py-0.5 rounded bg-[var(--color-accent)] text-white font-semibold cursor-pointer"
                                     >
-                                      Save
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingUploadId(null)}
-                                      className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-dim)] text-[var(--text-muted)] cursor-pointer"
-                                    >
-                                      Cancel
+                                      Save Changes
                                     </button>
                                   </div>
-                                  {onUpdateUpload && (
-                                    <div className="grid grid-cols-2 gap-1.5">
-                                      <select
-                                        aria-label="Move to course"
-                                        value={editingUploadCourse}
-                                        onChange={(e) => {
-                                          setEditingUploadCourse(e.target.value as CourseId);
-                                          setEditingUploadCaseId("");
-                                        }}
-                                        className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px]"
-                                      >
-                                        {allCourses.map((c) => (
-                                          <option key={c.id} value={c.id}>
-                                            {c.shortTitle}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <select
-                                        aria-label="Move to term"
-                                        value={editingUploadTerm}
-                                        onChange={(e) =>
-                                          setEditingUploadTerm(e.target.value as SpecificTermPeriod)
-                                        }
-                                        className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px]"
-                                      >
-                                        {getAllTerms(profile).map((t) => (
-                                          <option key={t.id} value={t.id}>
-                                            {t.short}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <select
-                                        aria-label="Change resource kind"
-                                        value={editingUploadKind}
-                                        onChange={(e) =>
-                                          setEditingUploadKind(e.target.value as CourseResourceKind)
-                                        }
-                                        className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px]"
-                                      >
-                                        {COURSE_RESOURCE_KINDS.map((k) => (
-                                          <option key={k.id} value={k.id}>
-                                            {k.short}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <select
-                                        aria-label="Assign to case"
-                                        value={editingUploadCaseId}
-                                        onChange={(e) => setEditingUploadCaseId(e.target.value)}
-                                        className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px]"
-                                      >
-                                        <option value="">General (No case)</option>
-                                        {cases
-                                          .filter((c) => c.courseId === editingUploadCourse)
-                                          .map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                              {c.title}
-                                            </option>
-                                          ))}
-                                      </select>
-                                    </div>
-                                  )}
                                 </div>
                               ) : (
                                 <div className="flex items-center gap-1.5">
@@ -1286,7 +1476,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                                   {(onUpdateUpload || onRenameUpload) && (
                                     <button
                                       type="button"
-                                      title="Edit title, course, term or case"
+                                      title="Edit / Move upload"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setEditingUploadId(u.id);
@@ -1296,16 +1486,17 @@ const handleCourseFilesSelected = async (files: File[]) => {
                                         setEditingUploadKind(u.kind || "lecture_notes");
                                         setEditingUploadCaseId(u.caseId || "");
                                       }}
-                                      className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                      className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                                     >
-                                      {onUpdateUpload ? "Edit / Move" : "Rename"}
+                                      <Pencil className="w-2.5 h-2.5" />
+                                      Edit / Move
                                     </button>
                                   )}
                                 </div>
                               )}
                               <p className="text-[11px] text-[var(--text-muted)]">
                                 {kindLabel(u.kind)} · {termLabel(u.termPeriod)}
-                                {linkedCase ? ` · ${linkedCase.title}` : ""} ·{" "}
+                                {linkedCase ? ` · Case: ${linkedCase.title}` : ""} ·{" "}
                                 <span className="font-mono">{u.content.length}c</span>
                               </p>
                             </div>
@@ -1364,7 +1555,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                         )}
 
                         <div
-                          className="flex items-center gap-2 pl-6"
+                          className="flex items-center gap-3 pl-6 text-[11px]"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
@@ -1376,7 +1567,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                                 text: `${u.title}\n${u.content}`,
                               })
                             }
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                            className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
                           >
                             <Box className="w-3 h-3" />
                             3D Atlas
@@ -1385,7 +1576,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                             <button
                               type="button"
                               onClick={() => onOpenUploadInNotebook(u)}
-                              className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer transition-colors"
                             >
                               <BookOpen className="w-3 h-3" />
                               Study in Notebook
@@ -1400,7 +1591,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                                 `### ${u.title}\n${u.content}`
                               )
                             }
-                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer disabled:opacity-50 transition-colors"
                           >
                             <Sparkles className="w-3 h-3" />
                             Quiz Note
@@ -1706,6 +1897,9 @@ const handleCourseFilesSelected = async (files: File[]) => {
                       (o) => o.mastered
                     ).length;
                     const total = c.learningObjectives.length;
+                    const attachedUploads = uploads.filter(
+                      (u) => u.caseId === c.id
+                    );
                     return (
                       <div
                         key={c.id}
@@ -1722,6 +1916,11 @@ const handleCourseFilesSelected = async (files: File[]) => {
                           </div>
                           <span className="font-mono tabular-nums text-[11px] text-[var(--color-accent)]">
                             {done}/{total} LOs
+                            {attachedUploads.length > 0
+                              ? ` · ${attachedUploads.length} file${
+                                  attachedUploads.length === 1 ? "" : "s"
+                                }`
+                              : ""}
                           </span>
                         </div>
 
@@ -1729,8 +1928,23 @@ const handleCourseFilesSelected = async (files: File[]) => {
                           {c.patientVignette}
                         </p>
 
+                        {attachedUploads.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {attachedUploads.map((au) => (
+                              <span
+                                key={au.id}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] text-[var(--text-primary)]"
+                              >
+                                <Paperclip className="w-2.5 h-2.5 text-[var(--color-accent)]" />
+                                <span className="truncate max-w-[160px]">{au.title}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         <div className="flex flex-wrap gap-1.5 pt-1">
-                         <button
+                          <button
+                            type="button"
                             onClick={() => onOpenCaseInNotebook(c)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110"
                           >
@@ -1738,6 +1952,7 @@ const handleCourseFilesSelected = async (files: File[]) => {
                             Study in Notebook
                           </button>
                           <button
+                            type="button"
                             onClick={() =>
                               onOpenInAtlas({
                                 id: c.id,
@@ -1754,18 +1969,21 @@ const handleCourseFilesSelected = async (files: File[]) => {
                           <button
                             type="button"
                             onClick={() => {
-                              setUpCourse(
-                                (c.courseId as CourseId) || activeCourse
-                              );
+                              setUpCourse(c.courseId || activeCourse);
                               setUpTerm(c.termPeriod || "term1");
                               setUpCaseId(c.id);
-                              setUploadError(null);
                               setShowUploadBox(true);
+                              requestAnimationFrame(() => {
+                                uploadFormRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "center",
+                                });
+                              });
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium hover:border-[var(--color-accent)] cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
                           >
-                            <Plus className="w-3 h-3" />
-                            Attach File ({uploads.filter((u) => u.caseId === c.id).length})
+                            <Paperclip className="w-3 h-3 text-[var(--color-accent)]" />
+                            Attach File
                           </button>
                         </div>
                       </div>
@@ -2520,52 +2738,144 @@ const handleCourseFilesSelected = async (files: File[]) => {
       <CloudDrivePicker
         isOpen={showCloudPicker}
         onClose={() => setShowCloudPicker(false)}
-        contextLabel={`${courseMeta.shortTitle} Courses Hub`}
+        contextLabel={`${getCourseMeta(upCourse, profile).shortTitle} Courses Hub`}
         supportedAiActions={["none", "quiz", "study_guide", "flashcards", "sort_cases"]}
         defaultAiAction="study_guide"
-      onSelectFile={(file) => {
-          const targetTerm: SpecificTermPeriod =
-            termFilter === "all" ? upTerm : termFilter;
-          const targetCourse: CourseId = showUploadBox ? upCourse : activeCourse;
-          const targetCaseId = upCaseId || (caseFilter !== "all" ? caseFilter : "");
+        maxPdfPages={60}
+        headerSlot={
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-semibold text-[var(--text-primary)] block">
+              Import Destination &amp; Organization
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-[var(--text-muted)] block">
+                  Course
+                </label>
+                <select
+                  aria-label="Cloud import course"
+                  value={upCourse}
+                  onChange={(e) => {
+                    setUpCourse(e.target.value as CourseId);
+                    setUpCaseId("");
+                  }}
+                  className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                >
+                  {allCourses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.shortTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-[var(--text-muted)] block">
+                  Term
+                </label>
+                <select
+                  aria-label="Cloud import term"
+                  value={upTerm}
+                  onChange={(e) =>
+                    setUpTerm(e.target.value as SpecificTermPeriod)
+                  }
+                  className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                >
+                  {getAllTerms(profile).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.short}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-[var(--text-muted)] block">
+                  Material Type
+                </label>
+                <select
+                  aria-label="Cloud import material type"
+                  value={upKind}
+                  onChange={(e) =>
+                    setUpKind(e.target.value as CourseResourceKind)
+                  }
+                  className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                >
+                  {COURSE_RESOURCE_KINDS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.short}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] text-[var(--text-muted)] block">
+                  Clinical Case
+                </label>
+                <select
+                  aria-label="Cloud import clinical case"
+                  value={upCaseId}
+                  onChange={(e) => setUpCaseId(e.target.value)}
+                  className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                >
+                  <option value="">No specific case</option>
+                  {cases.some((c) => !c.courseId || c.courseId === upCourse) && (
+                    <optgroup label={`${getCourseMeta(upCourse, profile).shortTitle} Cases`}>
+                      {cases
+                        .filter((c) => !c.courseId || c.courseId === upCourse)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.title}
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                  {cases.some((c) => c.courseId && c.courseId !== upCourse) && (
+                    <optgroup label="All Other Clinical Cases">
+                      {cases
+                        .filter((c) => c.courseId && c.courseId !== upCourse)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                          </option>
+                        ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+        }
+        onSelectFile={(file) => {
           onAddUpload({
-            courseId: targetCourse,
+            courseId: upCourse,
             kind: upKind,
-            termPeriod: targetTerm,
-            caseId: targetCaseId || undefined,
+            termPeriod: upTerm,
+            caseId: upCaseId || undefined,
             title: file.title,
-            content: file.content.slice(0, 24000),
+            content: file.content.slice(0, 40000),
           });
         }}
         onSelectFiles={async (
           pickedFiles: CloudPickedFile[],
           aiAction: CloudAiAction
         ) => {
-          const targetTerm: SpecificTermPeriod =
-            termFilter === "all" ? upTerm : termFilter;
-          const targetCourse: CourseId = showUploadBox ? upCourse : activeCourse;
-          const targetCaseId = upCaseId || (caseFilter !== "all" ? caseFilter : "");
           const addedUploads = pickedFiles.map((file) => {
-            const kindGuess: CourseResourceKind =
-              file.title.toLowerCase().includes("objective") ||
-              file.title.toLowerCase().includes("lo")
-                ? "learning_objectives"
-                : upKind;
+            const kindGuess = guessKindFromName(file.title, upKind);
             onAddUpload({
-              courseId: targetCourse,
+              courseId: upCourse,
               kind: kindGuess,
-              termPeriod: targetTerm,
-              caseId: targetCaseId || undefined,
+              termPeriod: upTerm,
+              caseId: upCaseId || undefined,
               title: file.title,
-              content: file.content.slice(0, 24000),
+              content: file.content.slice(0, 40000),
             });
             return {
               title: file.title,
-              content: file.content.slice(0, 24000),
+              content: file.content.slice(0, 40000),
               kind: kindGuess,
-              termPeriod: targetTerm,
+              termPeriod: upTerm,
             };
           });
+
           const combinedText = addedUploads
             .map((u) => `=== ${u.title} ===\n${u.content}`)
             .join("\n\n");

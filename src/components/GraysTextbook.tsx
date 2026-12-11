@@ -53,7 +53,7 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
     <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2">
       <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
         <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-        <span>Your Gray's Anatomy (stays on this device)</span>
+        <span>Your Anatomy Textbook (stays on this device)</span>
       </div>
 
       <input
@@ -148,7 +148,7 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
           }`}
         >
           <Upload className="w-4 h-4 mx-auto mb-1 text-[var(--color-accent)]" />
-          Drop your Gray's Anatomy PDF here, or tap to choose it.
+          Drop your Anatomy Textbook PDF here, or tap to choose it.
           <span className="block mt-0.5 text-[10px] opacity-80">
             Read once in your browser (a large book takes a minute or two). Never uploaded anywhere.
           </span>
@@ -165,7 +165,7 @@ export const GraysUploadCard: React.FC<{ grays: GraysApi }> = ({ grays }) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* 2. "Where is this in Gray's?" + Grounded AI Q&A with citations      */
+/* 2. "Where is this in your textbook?" + Grounded AI Q&A               */
 /* ------------------------------------------------------------------ */
 
 export const GraysPagesPanel: React.FC<{
@@ -195,7 +195,7 @@ export const GraysPagesPanel: React.FC<{
   ) => {
     const bundle = getExcerpts(queries);
     if (!bundle.excerpts.length) {
-      setAiError(`No matching Gray's pages found for "${structureName}".`);
+      setAiError(`No matching textbook pages found for "${structureName}".`);
       return;
     }
 
@@ -233,7 +233,7 @@ export const GraysPagesPanel: React.FC<{
   if (status === "empty") {
     return (
       <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-        Add your Gray's PDF to see exact pages &amp; ask strictly page-cited questions.
+        Add your Anatomy PDF to see exact pages &amp; ask strictly page-cited questions.
       </p>
     );
   }
@@ -249,7 +249,7 @@ export const GraysPagesPanel: React.FC<{
   return (
     <div className="space-y-2">
       <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-        In your Gray's
+        In your Anatomy Textbook
       </span>
 
       {hits.length === 0 ? (
@@ -278,12 +278,12 @@ export const GraysPagesPanel: React.FC<{
             ))}
           </ul>
 
-          {/* Strictly Grounded Gray's Q&A */}
+          {/* Strictly Grounded Textbook Q&A */}
           <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--color-accent-soft)] p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-1">
               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-accent)]">
                 <Sparkles className="w-3 h-3" />
-                Ask Gray's (Cited Pages Only)
+                Ask Textbook (Cited Pages Only)
               </span>
               {grounded && (
                 <button
@@ -335,13 +335,13 @@ export const GraysPagesPanel: React.FC<{
                 type="text"
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask from these Gray's pages..."
+                placeholder="Ask from these textbook pages..."
                 className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
               />
               <button
                 type="submit"
                 disabled={aiLoading || !question.trim()}
-                aria-label="Ask grounded Gray's AI"
+                aria-label="Ask grounded textbook AI"
                 className="p-1.5 rounded-lg bg-[var(--color-accent)] text-white disabled:opacity-40"
               >
                 {aiLoading ? (

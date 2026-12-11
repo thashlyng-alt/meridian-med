@@ -1026,7 +1026,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
 
                 <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
                   <h3 className="font-display text-sm font-semibold text-amber-700 dark:text-amber-300">
-                    Exam Prep Strategy (UCT & AMBOSS)
+                    Exam Prep Strategy (UCT &amp; Board Standards)
                   </h3>
                   <p className="text-xs sm:text-sm text-[var(--text-muted)] leading-relaxed">
                     {activeCase.examPrepStrategy}
@@ -1054,7 +1054,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
 
                 <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-2.5">
                   <h3 className="font-display text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                    AMBOSS High-Yield Pearls
+                    High-Yield Clinical Pearls
                   </h3>
                   {activeCase.ambossPearls.length === 0 ? (
                     <p className="text-xs text-[var(--text-muted)]">

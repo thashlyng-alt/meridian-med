@@ -26,7 +26,7 @@ export interface StructuredExcerpt {
 }
 
 export interface ExcerptBundle {
-  /** Prompt-ready text: "[Gray's PDF p. N]\n...". Empty string when nothing matched. */
+  /** Prompt-ready text: "[Textbook PDF p. N]\n...". Empty string when nothing matched. */
   text: string;
   pages: number[];
   excerpts: StructuredExcerpt[];
@@ -266,7 +266,7 @@ export class PageSearchIndex {
       const slot = this.pageToSlot.get(h.page);
       if (slot === undefined) continue;
       const body = this.windowAround(slot, h.matchedQuery, perPage);
-      const block = `[Gray's PDF p. ${h.page}]\n${body}`;
+      const block = `[Textbook PDF p. ${h.page}]\n${body}`;
       if (used + block.length > maxChars && parts.length > 0) break;
       parts.push(block);
       pages.push(h.page);

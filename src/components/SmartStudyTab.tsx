@@ -138,7 +138,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   const [activeSet, setActiveSet] = useState<SmartStudySet>(() => allSets[0]);
   const [practiceMode, setPracticeMode] = useState<PracticeMode>("choice");
 
-  // Adaptive Mastery Loop state (Thea-style: missed items recycle until 100% mastered)
+  // Adaptive Mastery Loop state (missed items recycle until 100% mastered)
   const [queueIds, setQueueIds] = useState<string[]>(() =>
     activeSet.items.map((item) => item.id)
   );

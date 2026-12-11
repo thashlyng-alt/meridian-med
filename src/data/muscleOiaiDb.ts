@@ -28,7 +28,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Lateral condyle and proximal 2/3 of lateral surface of tibia, and adjacent interosseous membrane.",
       insertion: "Medial and inferior surfaces of medial cuneiform and base of 1st metatarsal bone.",
       action: "Dorsiflexes the ankle joint and inverts the foot at the subtalar/midfoot joints; supports medial longitudinal arch.",
@@ -44,7 +44,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Middle half of anterior surface of fibula and adjacent interosseous membrane.",
       insertion: "Dorsal aspect of base of distal phalanx of great toe (hallux).",
       action: "Extends great toe (MTP & IP joints) and assists dorsiflexion of the ankle.",
@@ -60,7 +60,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Lateral condyle of tibia, superior 3/4 of medial surface of fibula, and interosseous membrane.",
       insertion: "Middle and distal phalanges of lateral four toes (digits 2–5) via dorsal digital expansions.",
       action: "Extends lateral four toes and dorsiflexes the ankle.",
@@ -76,7 +76,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Distal third of anterior surface of fibula and interosseous membrane.",
       insertion: "Dorsum of base of 5th metatarsal bone.",
       action: "Dorsiflexes ankle and everts the foot (balances inversion pull during swing phase).",
@@ -92,7 +92,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Lateral Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Head and superior 2/3 of lateral surface of fibula.",
       insertion: "Base of 1st metatarsal and medial cuneiform (passes obliquely across plantar foot).",
       action: "Everts the foot and weakly plantarflexes the ankle; supports transverse and lateral longitudinal arches.",
@@ -108,7 +108,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Lateral Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Inferior 2/3 of lateral surface of fibula.",
       insertion: "Dorsal surface of tuberosity on lateral side of base of 5th metatarsal.",
       action: "Everts the foot and weakly plantarflexes the ankle.",
@@ -124,7 +124,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Superficial Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Lateral head: lateral aspect of lateral femoral condyle; Medial head: popliteal surface of femur above medial condyle.",
       insertion: "Posterior surface of calcaneus via calcaneal (Achilles) tendon.",
       action: "Powerful plantarflexion of ankle when knee is extended; raises heel during walking and assists knee flexion.",
@@ -140,7 +140,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Superficial Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Posterior aspect of fibular head & superior 1/4 of fibula, soleal line & medial border of tibia, and tendinous arch.",
       insertion: "Posterior surface of calcaneus via calcaneal (Achilles) tendon.",
       action: "Plantarflexes ankle independent of knee position; chief postural antigravity muscle during standing and venous calf pump.",
@@ -156,7 +156,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Superficial Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Inferior end of lateral supracondylar line of femur and oblique popliteal ligament.",
       insertion: "Posterior surface of calcaneus via a long, slender tendon medial to the Achilles tendon.",
       action: "Weakly assists gastrocnemius in ankle plantarflexion and knee flexion; rich in proprioceptive spindles.",
@@ -172,7 +172,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Lateral surface of lateral femoral condyle and lateral meniscus.",
       insertion: "Posterior surface of proximal tibia superior to the soleal line.",
       action: "Unlocks the fully extended knee by laterally rotating the femur ~5° on the fixed tibia (or medially rotating tibia when non-weight-bearing).",
@@ -188,7 +188,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Interosseous membrane, posterior surface of tibia inferior to soleal line, and posterior surface of fibula.",
       insertion: "Tuberosity of navicular, cuneiforms, cuboid, and bases of metatarsals 2–4.",
       action: "Plantarflexes the ankle and INVERTS the foot; primary dynamic keystone support of the medial longitudinal arch.",
@@ -204,7 +204,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Medial part of posterior surface of tibia inferior to soleal line.",
       insertion: "Bases of distal phalanges of lateral four toes (digits 2–5).",
       action: "Flexes lateral four toes and assists ankle plantarflexion and longitudinal arch support.",
@@ -220,7 +220,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Posterior Compartment of Leg",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Inferior 2/3 of posterior surface of fibula and inferior interosseous membrane.",
       insertion: "Base of distal phalanx of great toe (hallux).",
       action: "Flexes great toe at all joints (final push-off power in gait) and weakly plantarflexes ankle.",
@@ -236,7 +236,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Intrinsic Dorsum of Foot",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Superolateral surface of calcaneus, interosseous talocalcaneal ligament, and stem of inferior extensor retinaculum.",
       insertion: "EHB: base of proximal phalanx of hallux; EDB: long extensor tendons of toes 2–4.",
       action: "Assists long extensors in extending toes 1–4 at MTP/IP joints.",
@@ -252,7 +252,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (1st Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Medial tubercle of calcaneal tuberosity, flexor retinaculum, and plantar aponeurosis.",
       insertion: "Medial side of base of proximal phalanx of great toe (via medial sesamoid).",
       action: "Abducts and flexes the great toe; supports medial longitudinal arch.",
@@ -268,7 +268,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (1st Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Medial tubercle of calcaneal tuberosity, plantar aponeurosis, and intermuscular septa.",
       insertion: "Both sides of middle phalanges of lateral four toes (splits to let FDL pass through).",
       action: "Flexes lateral four toes at MTP and PIP joints; supports longitudinal arches.",
@@ -284,7 +284,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (1st Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Medial and lateral tubercles of calcaneal tuberosity, plantar aponeurosis, and base of 5th metatarsal.",
       insertion: "Lateral side of base of proximal phalanx of 5th toe.",
       action: "Abducts and flexes 5th toe; supports lateral longitudinal arch.",
@@ -300,7 +300,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (2nd Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Medial surface and lateral border of plantar surface of calcaneus.",
       insertion: "Posterolateral margin of flexor digitorum longus (FDL) tendon.",
       action: "Redirects oblique FDL pull straight posteriorly so toes 2–5 flex purely along foot axis.",
@@ -316,7 +316,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (2nd Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Tendons of flexor digitorum longus (FDL).",
       insertion: "Medial aspects of dorsal digital expansions of lateral four toes (digits 2–5).",
       action: "Flexes MTP joints and extends PIP/DIP joints to prevent toe clawing during gait.",
@@ -332,7 +332,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (3rd Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Plantar surfaces of cuboid and lateral cuneiform bones.",
       insertion: "Both sides of base of proximal phalanx of great toe via medial and lateral sesamoid bones.",
       action: "Flexes proximal phalanx of great toe at 1st MTP joint.",
@@ -348,7 +348,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (3rd Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Oblique head: bases of metatarsals 2–4; Transverse head: plantar ligaments of MTP joints 3–5.",
       insertion: "Lateral side of base of proximal phalanx of great toe (with lateral sesamoid).",
       action: "Adducts great toe toward 2nd toe and maintains transverse arch of forefoot.",
@@ -364,7 +364,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (3rd Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Base of 5th metatarsal bone and long plantar ligament / tendon sheath of fibularis longus.",
       insertion: "Plantar base of proximal phalanx of 5th toe (opponens slips onto 5th metatarsal shaft).",
       action: "Flexes proximal phalanx of 5th toe and stabilizes lateral forefoot.",
@@ -380,7 +380,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (4th Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Adjacent sides of metatarsals 1–5 (bipennate muscles).",
       insertion: "Bases of proximal phalanges & dorsal expansions of toes 2–4 (2nd toe receives 1st & 2nd; lateral side of 3rd & 4th).",
       action: "ABDUCT toes 2–4 relative to axial line of 2nd toe ('DAB'), flex MTP & extend IP joints.",
@@ -396,7 +396,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Foot Sole (4th Plantar Layer)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Bases and medial sides of metatarsals 3–5 (unipennate muscles).",
       insertion: "Medial sides of bases of proximal phalanges of toes 3–5.",
       action: "ADDUCT toes 3–5 toward 2nd toe axis ('PAD'), flex MTP & extend IP joints.",
@@ -416,7 +416,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Straight head: anterior inferior iliac spine (AIIS); Reflected head: ilium superior to acetabulum.",
       insertion: "Base of patella and tibial tuberosity via patellar ligament.",
       action: "Extends leg at knee joint and flexes thigh at hip joint (only bi-articular quadriceps muscle).",
@@ -432,7 +432,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Greater trochanter and lateral lip of linea aspera of femur.",
       insertion: "Lateral border of patella and tibial tuberosity via quadriceps/patellar tendon.",
       action: "Extends leg at knee joint (largest component of quadriceps).",
@@ -448,7 +448,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Intertrochanteric line and medial lip of linea aspera of femur.",
       insertion: "Medial border of patella and tibial tuberosity via quadriceps tendon.",
       action: "Extends leg at knee joint; distal oblique fibers (VMO) stabilize patella medially during terminal extension.",
@@ -464,7 +464,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Anterior and lateral surfaces of shaft of femur.",
       insertion: "Deep surface of quadriceps tendon -> patella -> tibial tuberosity.",
       action: "Extends leg at knee joint (articularis genus slip retracts suprapatellar bursa during extension).",
@@ -480,7 +480,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Anterior superior iliac spine (ASIS) and superior half of notch below it.",
       insertion: "Superior part of medial surface of tibia as part of Pes Anserinus ('Say Grace before Tea': Sartorius, Gracilis, Semitendinosus).",
       action: "Flexes, abducts, and laterally rotates thigh at hip, and flexes leg at knee ('tailor's cross-legged position').",
@@ -496,7 +496,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb / Posterior Abdomen · Chief Hip Flexor",
       graysRegion: "abdomen",
-      graysChapter: "Gray's Ch. 4 & 6 · Posterior Abdomen & Thigh",
+      graysChapter: "Atlas Ch. 4 & 6 · Posterior Abdomen & Thigh",
       origin: "Psoas major: T12–L5 vertebral bodies, IV discs & transverse processes; Iliacus: iliac fossa, iliac crest & sacral ala.",
       insertion: "Lesser trochanter of femur (conjoined iliopsoas tendon).",
       action: "Chief flexor of thigh at hip joint; flexes trunk on fixed lower limb (sit-up) and stabilizes lumbar spine.",
@@ -512,7 +512,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior / Medial Thigh Transition",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Pecten pubis (pectineal line of superior pubic ramus).",
       insertion: "Pectineal line of femur just inferior to lesser trochanter.",
       action: "Adducts and flexes thigh at hip joint; assists medial rotation.",
@@ -528,7 +528,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Medial (Adductor) Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Body and inferior ramus of pubis.",
       insertion: "Superior part of medial surface of tibia via Pes Anserinus (between sartorius and semitendinosus).",
       action: "Adducts thigh, flexes leg at knee, and assists medial rotation of flexed knee.",
@@ -544,7 +544,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Medial (Adductor) Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Body of pubis inferior to pubic crest.",
       insertion: "Middle third of linea aspera of femur.",
       action: "Adducts and assists flexion/medial rotation of thigh.",
@@ -560,7 +560,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Medial (Adductor) Compartment of Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Body and inferior ramus of pubis.",
       insertion: "Pectineal line and proximal part of linea aspera of femur.",
       action: "Adducts thigh and assists hip flexion.",
@@ -576,7 +576,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Medial & Posterior Thigh Transition",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Adductor part: inferior pubic ramus & ischial ramus; Hamstring part: ischial tuberosity.",
       insertion: "Adductor part: gluteal tuberosity, linea aspera & medial supracondylar line; Hamstring part: adductor tubercle of femur.",
       action: "Adducts thigh; adductor part flexes hip while hamstring part extends hip.",
@@ -592,7 +592,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Posterior Thigh (Lateral Hamstring)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Long head: ischial tuberosity; Short head: lateral lip of linea aspera & lateral supracondylar line of femur.",
       insertion: "Lateral side of head of fibula (split around fibular collateral ligament).",
       action: "Flexes leg at knee and laterally rotates flexed knee; Long head also extends thigh at hip.",
@@ -608,7 +608,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Posterior Thigh (Medial Hamstring)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Ischial tuberosity (common tendon with long head of biceps femoris).",
       insertion: "Superior part of medial surface of tibia via Pes Anserinus (most posterior of the 3 'guy ropes').",
       action: "Extends thigh at hip, flexes leg at knee, and medially rotates flexed knee.",
@@ -624,7 +624,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Posterior Thigh (Medial Hamstring)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Superolateral impression of ischial tuberosity via broad membranous aponeurosis.",
       insertion: "Posterior part of medial tibial condyle and oblique popliteal ligament (reinforces posterior knee capsule).",
       action: "Extends thigh at hip, flexes leg at knee, and medially rotates flexed knee.",
@@ -640,7 +640,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Gluteal Region (Superficial)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Ilium posterior to posterior gluteal line, dorsal surface of sacrum & coccyx, and sacrotuberous ligament.",
       insertion: "Most fibers into iliotibial tract (lateral tibial condyle); deep 1/4 into gluteal tuberosity of femur.",
       action: "Powerful extensor of thigh (rising from chair, climbing stairs) and lateral rotator of hip; steadies knee via IT tract.",
@@ -656,7 +656,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Gluteal Region (Abductors)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "External surface of ilium between anterior & posterior (Medius) or anterior & inferior (Minimus) gluteal lines.",
       insertion: "Lateral and anterior surfaces of greater trochanter of femur.",
       action: "Abduct and medially rotate thigh; keep pelvis level during single-leg stance phase of walking.",
@@ -672,7 +672,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Gluteal / Lateral Thigh",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "ASIS and anterior part of iliac crest (investing thigh as fascia lata & thickened laterally as IT band).",
       insertion: "Iliotibial tract -> Gerdy's anterolateral tubercle of tibia.",
       action: "Abducts & medially rotates thigh; tenses fascia lata/IT band to stabilize extended knee and assist hip flexion.",
@@ -688,7 +688,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Gluteal Region",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Anterior (pelvic) surface of sacrum (S2–S4) and sacrotuberous ligament.",
       insertion: "Superior border of greater trochanter of femur (exits pelvis via greater sciatic foramen).",
       action: "Laterally rotates extended thigh and abducts flexed thigh; stabilizes femoral head in acetabulum.",
@@ -704,7 +704,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Gluteal Short Lateral Rotators",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Obturator membrane/margin (Obturators), ischial spine & tuberosity (Gemelli), lateral ischial tuberosity (Quadratus femoris).",
       insertion: "Medial surface of greater trochanter / trochanteric fossa (Obt. externus) / intertrochanteric crest (Quad. femoris).",
       action: "Externally (laterally) rotate extended thigh and stabilize femoral head inside acetabulum.",
@@ -724,7 +724,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Axioappendicular / Pectoral",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 3 & 7 · Thorax & Upper Limb",
+      graysChapter: "Atlas Ch. 3 & 7 · Thorax & Upper Limb",
       origin: "Clavicular head: medial half of clavicle; Sternocostal head: anterior sternum, costal cartilages 1–6 & external oblique aponeurosis.",
       insertion: "Lateral lip of intertubercular (bicipital) sulcus of humerus.",
       action: "Adducts and medially rotates humerus; clavicular head flexes humerus, sternocostal head extends from flexed position.",
@@ -740,7 +740,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Deep Pectoral / Axilla",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 7 · Upper Limb & Axilla",
+      graysChapter: "Atlas Ch. 7 · Upper Limb & Axilla",
       origin: "Outer surfaces of ribs 3–5 near their costal cartilages.",
       insertion: "Medial border and superior surface of coracoid process of scapula.",
       action: "Stabilizes scapula by drawing it inferiorly and anteriorly against thoracic wall; elevates ribs 3–5 in forced inspiration.",
@@ -756,7 +756,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Axioappendicular",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Junction of 1st rib and its costal cartilage.",
       insertion: "Subclavian groove on inferior surface of middle 1/3 of clavicle.",
       action: "Anchors and depresses clavicle; cushions subclavian vessels against clavicular fracture.",
@@ -772,7 +772,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Medial Wall of Axilla",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "External surfaces of lateral parts of 1st–8th (9th) ribs.",
       insertion: "Anterior surface of medial border of scapula (especially inferior angle).",
       action: "Protracts scapula ('boxer's muscle'), holds medial scapular border flat against ribcage, and rotates glenoid superiorly for abduction >90°.",
@@ -788,7 +788,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Scapulohumeral / Shoulder",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Lateral 1/3 of clavicle (anterior), acromion (middle), and spine of scapula (posterior).",
       insertion: "Deltoid tuberosity of humerus.",
       action: "Middle (multipennate) fibers: primary arm abductor from 15°–90°; Anterior: flexes & medially rotates; Posterior: extends & laterally rotates.",
@@ -804,7 +804,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Rotator Cuff (SITS)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Supraspinous fossa of scapula.",
       insertion: "Superior facet of greater tubercle of humerus.",
       action: "Initiates arm abduction (first 0°–15°) and compresses humeral head into glenoid fossa.",
@@ -820,7 +820,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Rotator Cuff (SITS)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Infraspinous fossa of scapula.",
       insertion: "Middle facet of greater tubercle of humerus.",
       action: "External (lateral) rotation of arm and dynamic posterior stabilization of humeral head.",
@@ -836,7 +836,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Rotator Cuff (SITS)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Lower Rotator Cuff",
+      graysChapter: "Atlas Ch. 7 · Lower Rotator Cuff",
       origin: "Superior 2/3 of lateral border of scapula.",
       insertion: "Inferior facet of greater tubercle of humerus.",
       action: "Externally (laterally) rotates arm and stabilizes humeral head in glenoid.",
@@ -852,7 +852,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Scapulohumeral (NOT Rotator Cuff)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Posterior surface of inferior angle of scapula.",
       insertion: "Medial lip of intertubercular sulcus of humerus ('Lady between two Majors' with Pec Major & Latissimus).",
       action: "Adducts and medially rotates arm; extends arm from flexed position.",
@@ -868,7 +868,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Rotator Cuff (Anterior)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Subscapular fossa (anterior costal surface of scapula).",
       insertion: "Lesser tubercle of humerus.",
       action: "Primary internal (medial) rotator of arm and anterior dynamic stabilizer of glenohumeral joint.",
@@ -884,7 +884,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Compartment of Arm",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Short head: tip of coracoid process; Long head: supraglenoid tubercle of scapula (intracapsular, passes through bicipital groove).",
       insertion: "Radial tuberosity and deep forearm fascia via bicipital aponeurosis (lacertus fibrosus).",
       action: "Powerful SUPINATOR of flexed forearm, flexes elbow, and short/long heads assist shoulder flexion (long head stabilizes humeral head).",
@@ -900,7 +900,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Compartment of Arm",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Distal half of anterior surface of humerus and intermuscular septa.",
       insertion: "Coronoid process and tuberosity of ulna.",
       action: "Workhorse FLEXOR of the forearm at the elbow in ALL forearm positions (pronated or supinated).",
@@ -916,7 +916,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Compartment of Arm",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Tip of coracoid process of scapula (conjoined with short head of biceps).",
       insertion: "Middle third of medial surface of humerus.",
       action: "Flexes and adducts arm at glenohumeral joint.",
@@ -932,7 +932,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Compartment of Arm",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Long head: infraglenoid tubercle of scapula; Lateral head: posterior humerus superior to radial groove; Medial head: posterior humerus inferior to radial groove.",
       insertion: "Proximal end of olecranon of ulna and antebrachial fascia.",
       action: "Chief extensor of forearm at elbow; long head also assists shoulder adduction & extension.",
@@ -948,7 +948,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Compartment of Arm / Elbow",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Posterior surface of lateral epicondyle of humerus.",
       insertion: "Lateral surface of olecranon and superior part of posterior ulna.",
       action: "Assists triceps in extending forearm, stabilizes elbow joint, and abducts ulna during pronation.",
@@ -964,7 +964,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Mobile Wad)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Proximal 2/3 of lateral supracondylar ridge of humerus and lateral intermuscular septum.",
       insertion: "Lateral surface of distal end of radius just proximal to radial styloid process.",
       action: "Flexes forearm at elbow MOST strongly in the mid-prone ('thumb-up / beer-drinking') position.",
@@ -980,7 +980,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Superficial Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Humeral head: medial epicondyle (common flexor origin); Ulnar head: coronoid process of ulna.",
       insertion: "Middle convexity of lateral surface of radius.",
       action: "Pronates forearm at radioulnar joints and assists elbow flexion.",
@@ -996,7 +996,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Superficial Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Medial epicondyle of humerus (common flexor origin).",
       insertion: "Base of 2nd metacarpal (and slip to 3rd metacarpal).",
       action: "Flexes and abducts (radially deviates) hand at wrist.",
@@ -1012,7 +1012,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Superficial Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Medial epicondyle of humerus (common flexor origin).",
       insertion: "Distal half of flexor retinaculum and apex of palmar aponeurosis.",
       action: "Weakly flexes hand at wrist and tightens palmar aponeurosis (absent in ~14% of limbs).",
@@ -1028,7 +1028,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Superficial Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Humeral head: medial epicondyle; Ulnar head: olecranon and posterior border of ulna.",
       insertion: "Pisiform, hook of hamate, and base of 5th metacarpal (pisohamate & pisometacarpal ligaments).",
       action: "Flexes and adducts (ulnar deviates) hand at wrist.",
@@ -1044,7 +1044,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Intermediate Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Humero-ulnar head: medial epicondyle & coronoid process; Radial head: superior half of anterior border of radius.",
       insertion: "Bodies of middle phalanges of medial four digits (splits at Camper's chiasm to let FDP pass through).",
       action: "Flexes middle phalanges at PIP joints; secondarily flexes MCP joints and wrist.",
@@ -1060,7 +1060,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Deep Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Proximal 3/4 of medial and anterior surfaces of ulna and interosseous membrane.",
       insertion: "Bases of distal phalanges of medial four digits (passes through FDS chiasm).",
       action: "ONLY muscle that flexes the DISTAL interphalangeal (DIP) joints of digits 2–5; assists wrist flexion.",
@@ -1076,7 +1076,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Deep Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Anterior surface of radius and adjacent interosseous membrane.",
       insertion: "Base of distal phalanx of thumb (1st digit).",
       action: "Flexes interphalangeal (IP) joint of thumb; assists MCP & wrist flexion.",
@@ -1092,7 +1092,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Anterior Forearm (Deep Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Distal quarter of anterior surface of ulna.",
       insertion: "Distal quarter of anterior surface of radius.",
       action: "PRIME MOVER for forearm pronation; deep fibers bind distal radius & ulna together.",
@@ -1108,7 +1108,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Superficial Extensors)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "ECRL: lateral supracondylar ridge of humerus; ECRB: lateral epicondyle (common extensor origin).",
       insertion: "ECRL: dorsal base of 2nd metacarpal; ECRB: dorsal base of 3rd metacarpal.",
       action: "Extend and abduct (radially deviate) hand at wrist; stabilize wrist during powerful finger grip ('fist').",
@@ -1124,7 +1124,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Superficial Extensors)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Lateral epicondyle of humerus (common extensor origin).",
       insertion: "Extensor expansions (dorsal hoods) of medial four digits (2–5).",
       action: "Extends medial four digits primarily at the MCP joints (and assists PIP/DIP via hood & wrist extension).",
@@ -1140,7 +1140,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Superficial Extensors)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Lateral epicondyle of humerus (common extensor origin).",
       insertion: "Extensor expansion of 5th digit (little finger).",
       action: "Extends 5th digit independently (even when other fingers are flexed).",
@@ -1156,7 +1156,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Superficial Extensors)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Humeral head: lateral epicondyle; Ulnar head: posterior border of ulna.",
       insertion: "Dorsal aspect of base of 5th metacarpal.",
       action: "Extends and adducts (ulnarly deviates) hand at wrist.",
@@ -1172,7 +1172,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Deep Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Lateral epicondyle, radial collateral & annular ligaments, and supinator crest of ulna.",
       insertion: "Lateral, posterior, and anterior surfaces of proximal 1/3 of radius.",
       action: "Supinates forearm (primary supinator during slow unresisted motion or with elbow extended).",
@@ -1188,7 +1188,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm (Deep Layer)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Posterior surface of distal third of ulna and interosseous membrane.",
       insertion: "Extensor expansion of 2nd digit (index finger) ulnar to ED slip.",
       action: "Extends index finger independently ('pointing muscle') and assists wrist extension.",
@@ -1204,7 +1204,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Posterior Forearm & Anatomical Snuffbox",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Posterior surfaces of ulna, radius, and interosseous membrane.",
       insertion: "APL: base of 1st metacarpal (1st comp); EPB: base of proximal phalanx of thumb (1st comp); EPL: base of distal phalanx of thumb (3rd comp, hooks around Lister's tubercle).",
       action: "APL: abducts/extends thumb at CMC; EPB: extends proximal phalanx; EPL: extends distal phalanx & adducts extended thumb.",
@@ -1220,7 +1220,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Hand (Thenar Eminence)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Hand",
+      graysChapter: "Atlas Ch. 7 · Hand",
       origin: "Flexor retinaculum and tubercles of scaphoid and trapezium.",
       insertion: "APB & FPB: lateral base of proximal phalanx of thumb; Opponens pollicis: lateral side of 1st metacarpal.",
       action: "APB: palmar abduction (thumb lifts perpendicular to palm); FPB: flexes 1st MCP; Opponens: opposes thumb across palm to meet fingertips.",
@@ -1236,7 +1236,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Hand (Deep Adductor Compartment)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Hand",
+      graysChapter: "Atlas Ch. 7 · Hand",
       origin: "Oblique head: bases of 2nd & 3rd metacarpals and capitate; Transverse head: anterior surface of shaft of 3rd metacarpal.",
       insertion: "Medial side of base of proximal phalanx of thumb (ulnar sesamoid).",
       action: "Adducts thumb strongly toward 2nd metacarpal (power pinch).",
@@ -1252,7 +1252,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Hand (Hypothenar Eminence)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Hand",
+      graysChapter: "Atlas Ch. 7 · Hand",
       origin: "Pisiform (ADM), hook of hamate and flexor retinaculum (FDM, ODM).",
       insertion: "Medial base of proximal phalanx of 5th digit (ADM/FDM) and medial border of 5th metacarpal (ODM).",
       action: "Abducts, flexes, and slightly rotates 5th metacarpal ('cupping' the palm).",
@@ -1268,7 +1268,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Hand (Central Intrinsics & Interossei)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Hand",
+      graysChapter: "Atlas Ch. 7 · Hand",
       origin: "Lumbricals: FDP tendons; Dorsal Interossei (4, bipennate): adjacent shafts of metacarpals 1–5; Palmar Interossei (3/4, unipennate): palmar shafts of metacarpals 2, 4, 5.",
       insertion: "Lateral/radial extensor expansions (Lumbricals); dorsal expansions & proximal phalanges (Interossei).",
       action: "Lumbricals & Interossei flex MCP and extend PIP/DIP joints ('intrinsic plus / lumbrical grip'); Dorsal interossei ABduct ('DAB' from 3rd digit), Palmar interossei ADduct ('PAD' toward 3rd digit).",
@@ -1288,7 +1288,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back & Neck · Superficial Extrinsic Back",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 & 8 · Back & Neck",
+      graysChapter: "Atlas Ch. 2 & 8 · Back & Neck",
       origin: "External occipital protuberance, medial superior nuchal line, ligamentum nuchae, spinous processes C7–T12.",
       insertion: "Lateral 1/3 of clavicle, acromion, and spine of scapula.",
       action: "Descending (upper): elevates scapula; Transverse (middle): retracts scapula; Ascending (lower): depresses scapula; upper + lower upwardly rotate glenoid.",
@@ -1304,7 +1304,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back · Superficial Extrinsic Back",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 & 7 · Back & Upper Limb",
+      graysChapter: "Atlas Ch. 2 & 7 · Back & Upper Limb",
       origin: "Spinous processes T7–L5, thoracolumbar fascia, posterior iliac crest, and inferior 3–4 ribs.",
       insertion: "Floor of intertubercular sulcus (bicipital groove) of humerus.",
       action: "Extends, adducts, and medially rotates humerus; raises trunk during climbing or crutch walking.",
@@ -1320,7 +1320,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back · Superficial Extrinsic Back (Deep Layer)",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 · Back",
+      graysChapter: "Atlas Ch. 2 · Back",
       origin: "Levator scapulae: transverse processes C1–C4; Rhomboid minor: nuchal ligament & C7–T1 spines; Rhomboid major: T2–T5 spines.",
       insertion: "Medial border of scapula (Levator above spine; Minor at spine; Major below spine to inferior angle).",
       action: "Retract scapula, elevate medial border, and downwardly rotate glenoid cavity; hold scapula to thoracic wall.",
@@ -1336,7 +1336,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back · Intermediate Respiratory Extrinsic Back",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 · Back",
+      graysChapter: "Atlas Ch. 2 · Back",
       origin: "Superior: nuchal ligament & C7–T3 spines; Inferior: T11–L2 spines & supraspinous ligament.",
       insertion: "Superior: ribs 2–5; Inferior: ribs 9–12.",
       action: "Proprioceptive rib stabilizers (elevate ribs 2–5 / depress ribs 9–12 slightly during respiration).",
@@ -1352,7 +1352,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back & Neck · Superficial Intrinsic Back",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 · Back",
+      graysChapter: "Atlas Ch. 2 · Back",
       origin: "Nuchal ligament and spinous processes C7–T6.",
       insertion: "Capitis: mastoid process & lateral superior nuchal line; Colli: transverse processes C1–C3.",
       action: "Bilateral: extends head & neck; Unilateral: laterally flexes and rotates head to the IPSILATERAL side ('bandage muscles').",
@@ -1368,7 +1368,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back · Intermediate Intrinsic (Erector Spinae)",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 · Back",
+      graysChapter: "Atlas Ch. 2 · Back",
       origin: "Broad tendon from posterior iliac crest, posterior sacrum, sacroiliac ligaments & lower lumbar spinous processes ('I Love Spine': lateral-to-medial).",
       insertion: "Iliocostalis: rib angles & cervical TPs; Longissimus: TPs & mastoid process; Spinalis: upper spinous processes & cranium.",
       action: "Chief extensors and lateral flexors of the vertebral column and head; eccentrically control spine flexion.",
@@ -1384,7 +1384,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back · Deep Intrinsic (Transversospinales & Segmentals)",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2 · Back",
+      graysChapter: "Atlas Ch. 2 · Back",
       origin: "Transverse processes of vertebrae (spanning 4–6 segments in Semispinalis, 2–4 in Multifidus, 1–2 in Rotatores).",
       insertion: "Spinous processes of superior vertebrae (Semispinalis capitis inserts onto occipital bone between nuchal lines).",
       action: "Stabilize individual vertebral motion segments, extend spine bilaterally, and rotate spine contralaterally.",
@@ -1400,7 +1400,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Back & Neck · Suboccipital Triangle",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 2 & 8 · Suboccipital Region",
+      graysChapter: "Atlas Ch. 2 & 8 · Suboccipital Region",
       origin: "C2 spinous process (Rectus major & Obliquus inferior), C1 posterior tubercle (Rectus minor), C1 transverse process (Obliquus superior).",
       insertion: "Occipital bone below inferior nuchal line (Recti & Obliquus superior) and C1 transverse process (Obliquus inferior).",
       action: "Postural fine-tuning of head at atlanto-occipital ('yes') and atlanto-axial ('no') joints.",
@@ -1416,7 +1416,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Superficial Cervical (Anterior/Posterior Triangle Boundary)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Sternal head: anterior manubrium; Clavicular head: superior surface of medial 1/3 of clavicle.",
       insertion: "Lateral surface of mastoid process of temporal bone and lateral half of superior nuchal line.",
       action: "Unilateral: IPSILATERAL lateral flexion + CONTRALATERAL rotation (chin turns to opposite side); Bilateral: flexes lower neck / extends atlanto-occipital joint.",
@@ -1432,7 +1432,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck & Face · Superficial Fascia (Muscles of Facial Expression)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Superficial fascia of deltoid and pectoral regions.",
       insertion: "Inferior border of mandible, skin of lower face, and angle of mouth.",
       action: "Tenses neck skin, depresses mandible, and pulls corners of mouth inferiorly ('grimace/horror').",
@@ -1448,7 +1448,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Lateral Vertebral / Thoracic Inlet",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Anterior & posterior tubercles of cervical transverse processes (C2–C7).",
       insertion: "Anterior & Middle scalenes: 1st rib (flanking subclavian groove); Posterior scalene: 2nd rib.",
       action: "Elevate 1st and 2nd ribs during forced inspiration; flex and laterally bend cervical spine.",
@@ -1464,7 +1464,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Prevertebral Compartment",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Anterior vertebral bodies and transverse processes C1–T3.",
       insertion: "Basilar occipital bone and anterior cervical bodies/arch of atlas.",
       action: "Flexes neck and head weakly; stabilizes cervical spine.",
@@ -1480,7 +1480,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Suprahyoid Floor of Mouth",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Mandible (anterior digastric, mylohyoid, geniohyoid), mastoid notch (posterior digastric), styloid process (stylohyoid).",
       insertion: "Body and greater horn of hyoid bone (digastric intermediate tendon loops through stylohyoid).",
       action: "Elevate hyoid & floor of mouth during swallowing; depress mandible when hyoid is fixed.",
@@ -1496,7 +1496,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Infrahyoid ('Strap Muscles')",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Manubrium & 1st costal cartilage (Sternohyoid/Sternothyroid), thyroid lamina (Thyrohyoid), superior scapula (Omohyoid).",
       insertion: "Hyoid bone (except Sternothyroid -> oblique line of thyroid cartilage).",
       action: "Depress larynx & hyoid after swallowing and speaking (Thyrohyoid elevates larynx when hyoid fixed).",
@@ -1512,7 +1512,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Muscles of Mastication (1st Pharyngeal Arch)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Masseter: zygomatic arch; Temporalis: temporal fossa; Med. pterygoid: medial lateral pterygoid plate & maxilla; Lat. pterygoid: sphenoid & lateral pterygoid plate.",
       insertion: "Masseter & Med. pterygoid: mandibular ramus/angle sling; Temporalis: coronoid process; Lat. pterygoid: neck of mandible & TMJ disc/capsule.",
       action: "Elevate/close mandible (Masseter, Temporalis, Med. pterygoid); Temporalis posterior fibers retract; LATERAL PTERYGOID is the ONLY one that OPENS/protracts mandible!",
@@ -1528,7 +1528,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Scalp (Occipitofrontalis & Galea Aponeurotica)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Occipitalis: lateral 2/3 of superior nuchal line; Frontalis: skin & subcutaneous tissue of eyebrows (no bony attachment).",
       insertion: "Epicranial aponeurosis (Galea aponeurotica) forming the 3rd layer of the scalp.",
       action: "Elevates eyebrows, wrinkles forehead ('surprise'), and retracts scalp.",
@@ -1544,7 +1544,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Periorbital & Nasal Facial Expression",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Medial orbital margin, medial palpebral ligament & lacrimal bone (O. oculi); nasal/frontal bones.",
       insertion: "Skin around orbit, lateral palpebral raphe, tarsal plates, and nasal bridge/ala.",
       action: "Orbicularis oculi: closes eyelids tightly (orbital) & gently blinks/pumps tears into lacrimal sac (palpebral); Corrugator: frowns.",
@@ -1560,7 +1560,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Perioral & Cheek Facial Expression",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Maxilla, mandible, zygomatic bone, pterygomandibular raphe (Buccinator), and modiolus.",
       insertion: "Mucosa and skin of lips, angle of mouth (modiolus), and chin.",
       action: "Orbicularis oris purses/closes lips; Buccinator presses cheek against teeth during chewing & whistling; Zygomaticus elevates mouth corner ('smile').",
@@ -1576,7 +1576,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Orbit & Extraocular Muscles",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Common tendinous ring (Annulus of Zinn) at orbital apex [Inf. oblique: anterior orbital floor; Levator palpebrae: lesser wing of sphenoid].",
       insertion: "Sclera (anterior/posterior to equator) and superior tarsal plate/eyelid skin (Levator palpebrae).",
       action: "MR adducts; LR abducts; SR elevates (best when abducted); IR depresses; SO intorts & depresses (when adducted — 'down & in'); IO extorts & elevates; LPS opens upper eyelid.",
@@ -1592,7 +1592,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head & Neck · Extrinsic Muscles of Tongue",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Genioglossus: superior mental spine of mandible; Hyoglossus: body & greater horn of hyoid; Styloglossus: styloid process.",
       insertion: "Body and inferior/lateral margins of tongue.",
       action: "Genioglossus protrudes & depresses tongue ('safety muscle' keeping tongue off posterior pharynx); Hyoglossus depresses; Styloglossus retracts & elevates.",
@@ -1608,7 +1608,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head & Neck · Pharynx & Swallowing",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Head & Neck",
+      graysChapter: "Atlas Ch. 8 · Head & Neck",
       origin: "Pterygomandibular raphe (Sup.), hyoid (Mid.), oblique line of thyroid & cricoid cartilages (Inf.), styloid process (Stylopharyngeus).",
       insertion: "Posterior median pharyngeal raphe & pharyngeal tubercle of occipital bone (Stylopharyngeus -> thyroid cartilage).",
       action: "Sequentially constrict pharynx to propel food bolus inferiorly; longitudinal elevators raise pharynx/larynx during swallowing.",
@@ -1624,7 +1624,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Intrinsic Larynx (Phonation & Airway)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Larynx",
+      graysChapter: "Atlas Ch. 8 · Larynx",
       origin: "Cricoid cartilage, thyroid lamina, and arytenoid cartilages.",
       insertion: "Arytenoid muscular/vocal processes, vocal ligaments, and inferior thyroid margin (Cricothyroid).",
       action: "Posterior crico-arytenoid = ONLY ABDUCTOR (opens glottis!); Lateral crico-arytenoid & Arytenoids = adductors; Cricothyroid = tenses vocal cords (high pitch); Thyro-arytenoid/vocalis = relaxes cords.",
@@ -1640,7 +1640,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Thorax / Abdomen Partition · Chief Muscle of Respiration",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 3 · Thorax",
+      graysChapter: "Atlas Ch. 3 · Thorax",
       origin: "Xiphoid process (sternal), internal surfaces of lower 6 costal cartilages/ribs (costal), L1–L3 bodies & arcuate ligaments (lumbar crura).",
       insertion: "Central tendon of diaphragm (blends superiorly with fibrous pericardium).",
       action: "Principal muscle of inspiration — contraction pulls central tendon inferiorly, increasing vertical thoracic volume and lowering intrathoracic pressure.",
@@ -1656,7 +1656,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Thorax · Intercostal Space Wall",
       graysRegion: "thorax",
-      graysChapter: "Gray's Ch. 3 · Thorax",
+      graysChapter: "Atlas Ch. 3 · Thorax",
       origin: "Inferior border of superior rib ('hands in pockets' = External down-and-forward; Internal/Innermost perpendicular down-and-back).",
       insertion: "Superior border of inferior rib.",
       action: "External intercostals elevate ribs during quiet/forced inspiration; Internal & Innermost intercostals depress ribs during forced expiration and maintain intercostal space rigidity.",
@@ -1672,7 +1672,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Abdomen · Anterior Abdominal Wall",
       graysRegion: "abdomen",
-      graysChapter: "Gray's Ch. 4 · Abdomen",
+      graysChapter: "Atlas Ch. 4 · Abdomen",
       origin: "Pubic symphysis and pubic crest.",
       insertion: "Xiphoid process and 5th–7th costal cartilages.",
       action: "Flexes lumbar spine, stabilizes pelvic tilt, and compresses abdominal viscera during forced expiration, coughing & defecation.",
@@ -1688,7 +1688,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Abdomen · Anterolateral Abdominal Wall & Inguinal Canal",
       graysRegion: "abdomen",
-      graysChapter: "Gray's Ch. 4 · Abdomen",
+      graysChapter: "Atlas Ch. 4 · Abdomen",
       origin: "Lower ribs 5–12 (Ext. oblique), thoracolumbar fascia & iliac crest (Int. oblique), inner ribs 7–12 & iliac crest (Transversus abdominis).",
       insertion: "Linea alba, pubic crest/pecten pubis (conjoint tendon), and iliac crest. Lower border of Ext. oblique aponeurosis rolls inward as the INGUINAL LIGAMENT.",
       action: "Compress abdominal viscera, stabilize spine, rotate & laterally flex trunk (ipsilateral internal oblique + contralateral external oblique contract together).",
@@ -1704,7 +1704,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Abdomen · Posterior Abdominal Wall",
       graysRegion: "abdomen",
-      graysChapter: "Gray's Ch. 4 · Posterior Abdomen",
+      graysChapter: "Atlas Ch. 4 · Posterior Abdomen",
       origin: "Iliolumbar ligament and internal lip of posterior iliac crest.",
       insertion: "Inferior border of 12th rib and transverse processes of L1–L4.",
       action: "Fixes 12th rib during inspiration (stabilizes diaphragm origin); laterally flexes lumbar spine and hikes ipsilateral pelvis.",
@@ -1720,7 +1720,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Pelvis & Perineum · Pelvic Diaphragm & Anal Triangle",
       graysRegion: "pelvis",
-      graysChapter: "Gray's Ch. 5 · Pelvis & Perineum",
+      graysChapter: "Atlas Ch. 5 · Pelvis & Perineum",
       origin: "Posterior body of pubis, tendinous arch of obturator fascia (arcus tendineus), and ischial spine (coccygeus).",
       insertion: "Perineal body, anococcygeal ligament, walls of prostate/vagina/anal canal, and coccyx.",
       action: "Supports pelvic viscera against intra-abdominal pressure; maintains fecal & urinary continence (puborectalis maintains the 90° anorectal angle).",
@@ -1740,7 +1740,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Wrist (Carpal Tunnel Roof)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Wrist & Hand",
+      graysChapter: "Atlas Ch. 7 · Wrist & Hand",
       origin: "Radial/lateral attachment: tubercles of scaphoid and trapezium.",
       insertion: "Ulnar/medial attachment: pisiform and hook of hamate.",
       action: "Forms the tough fibrous roof of the Carpal Tunnel, preventing flexor tendon bowstringing and preserving carpal arch concavity.",
@@ -1756,7 +1756,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Dorsum of Wrist (6 Compartments)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Wrist & Hand",
+      graysChapter: "Atlas Ch. 7 · Wrist & Hand",
       origin: "Lateral (radial) margin of distal radius.",
       insertion: "Medial side of triquetrum, pisiform, and styloid process of ulna (never onto ulna shaft directly so pronation/supination moves freely).",
       action: "Anchors and separates the 6 dorsal extensor tendon synovial compartments across the wrist.",
@@ -1772,7 +1772,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Medial Ankle (Tarsal Tunnel Roof)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Ankle & Foot",
+      graysChapter: "Atlas Ch. 6 · Ankle & Foot",
       origin: "Tip and posterior border of medial malleolus of tibia.",
       insertion: "Medial tubercle of calcaneus.",
       action: "Forms the roof of the Tarsal Tunnel, restraining deep posterior leg tendons and neurovascular bundle.",
@@ -1788,7 +1788,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Ankle & Dorsum",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Ankle & Foot",
+      graysChapter: "Atlas Ch. 6 · Ankle & Foot",
       origin: "Superior: distal anterior borders of fibula & tibia; Inferior (Y-shaped stem): lateral calcaneus & sinus tarsi.",
       insertion: "Inferior upper band -> medial malleolus; lower band -> medial plantar fascia.",
       action: "Prevents bowstringing of Tibialis Anterior, EHL, EDL, and Fibularis Tertius during ankle dorsiflexion.",
@@ -1804,7 +1804,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Lateral Ankle",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Ankle & Foot",
+      graysChapter: "Atlas Ch. 6 · Ankle & Foot",
       origin: "Lateral malleolus (Superior) and lateral calcaneus (Inferior).",
       insertion: "Lateral surface of calcaneus and trochlear process (peroneal tubercle).",
       action: "Tethers fibularis longus and fibularis brevis tendons securely behind the lateral malleolus.",
@@ -1820,7 +1820,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Shoulder Joint Bursa",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Shoulder",
+      graysChapter: "Atlas Ch. 7 · Shoulder",
       origin: "Synovial sac lining space beneath acromion, coracoacromial ligament, and deep deltoid fascia.",
       insertion: "Rests directly over the supraspinatus tendon & greater tubercle of humerus.",
       action: "Eliminates friction between the supraspinatus tendon and the overlying acromion/deltoid during arm abduction.",
@@ -1836,7 +1836,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Knee Joint Bursae",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Knee",
+      graysChapter: "Atlas Ch. 6 · Knee",
       origin: "Synovial cushions situated anterior to patella (prepatellar), patellar ligament (infrapatellar), beneath quadriceps (suprapatellar), or beneath pes anserinus (anserine).",
       insertion: "Peri-articular knee fascia and tibial/patellar surfaces.",
       action: "Reduce friction over bony/tendinous prominences during kneeling and knee flexion-extension.",
@@ -1852,7 +1852,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Achilles Tendon (Posterior Ankle)",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Conjoined aponeurosis of gastrocnemius and soleus bellies in mid-calf.",
       insertion: "Middle part of posterior surface of calcaneus (cushioned by retrocalcaneal bursa).",
       action: "Transmits forceful plantarflexion torque during walking, running, and jumping.",
@@ -1868,7 +1868,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Central Palm Fascia",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Hand",
+      graysChapter: "Atlas Ch. 7 · Hand",
       origin: "Apex continuous with flexor retinaculum and palmaris longus tendon.",
       insertion: "Fibrous digital sheaths of digits 2–5 and dermis of palm.",
       action: "Anchors palmar skin to improve grip stability and shields underlying superficial palmar arch, median/ulnar nerves & flexor tendons.",
@@ -1884,7 +1884,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Central Sole Fascia",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Foot",
+      graysChapter: "Atlas Ch. 6 · Foot",
       origin: "Medial tubercle of calcaneal tuberosity.",
       insertion: "Divides into 5 slips inserting onto proximal phalanges, plantar plates, and fibrous flexor sheaths.",
       action: "Windlass mechanism: tension during toe dorsiflexion elevates and stiffens the medial longitudinal arch for rigid push-off.",
@@ -1900,7 +1900,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "MSK · Fibrous & Synovial Tendon Sheaths",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 6 & 7 · Limbs",
+      graysChapter: "Atlas Ch. 6 & 7 · Limbs",
       origin: "Periosteal margins of phalanges, metacarpals/metatarsals, or wrist/ankle retinacula.",
       insertion: "Encircles flexor/extensor tendons via annular and cruciform pulleys with double-layered synovial bursa.",
       action: "Eliminates sliding friction and keeps flexor/extensor tendons hugged tightly to bone across joints (prevents bowstringing).",
@@ -1916,7 +1916,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Deep Fasciae & Compartmental Septa",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Upper Limb",
+      graysChapter: "Atlas Ch. 7 · Upper Limb",
       origin: "Continuous investing sleeve from clavicle, acromion & axillary fascia down to wrist retinacula.",
       insertion: "Humeral epicondyles, radial/ulnar borders (via intermuscular septa), and palmar/dorsal hand fasciae.",
       action: "Partitions arm & forearm into distinct neurovascular compartments, aids venous return, and provides additional muscle origin surface.",
@@ -1932,7 +1932,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Deep Fasciae & Compartmental Septa",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Lower Limb",
+      graysChapter: "Atlas Ch. 6 · Lower Limb",
       origin: "Attached proximally to iliac crest, inguinal ligament, and femoral condyles/tibial crest.",
       insertion: "Anterior, lateral, and posterior intermuscular septa attach to fibula/tibia, dividing the leg into Anterior, Lateral, Superficial Posterior, and Deep Posterior compartments.",
       action: "Confines muscle bellies during contraction (venous muscle pump) and channels neurovascular bundles along fascial planes.",
@@ -1948,7 +1948,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Anterior Knee / Extensor Mechanism",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Knee Joint",
+      graysChapter: "Atlas Ch. 6 · Knee Joint",
       origin: "Distal aponeurotic expansions of Vastus Medialis (medial retinaculum) and Vastus Lateralis / Iliotibial Tract (lateral retinaculum).",
       insertion: "Medial and lateral margins of patella, tibial condyles, and proximal tibial tuberosity.",
       action: "Stabilizes patellar tracking inside the femoral trochlear groove throughout knee flexion and extension.",
@@ -1964,7 +1964,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Limbs · Palmar / Plantar Webspace Ligaments",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 6 & 7 · Hand & Foot",
+      graysChapter: "Atlas Ch. 6 & 7 · Hand & Foot",
       origin: "Palmar/plantar digital fascial slips overlying the heads of metacarpals 2–5 or metatarsals 1–5.",
       insertion: "Span transversely across the bases of the proximal digits beneath the webspace skin.",
       action: "Reinforces the interdigital webspaces and resists excessive splaying of the digits during gripping or weight-bearing.",
@@ -1980,7 +1980,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Shoulder Region (Synovial Bursa)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Shoulder & Pectoral Region",
+      graysChapter: "Atlas Ch. 7 · Shoulder & Pectoral Region",
       origin: "Periosteal fascia & superficial subcutaneous tissue overlying the superior surface of the acromion of the scapula.",
       insertion: "Thin synovial sac interposed between the superior acromial surface and the overlying skin/deltoid fascia.",
       action: "Reduces friction and shear stress between the subcutaneous skin/fascia and the sharp bony prominence of the acromion during overhead shoulder elevation.",
@@ -1996,7 +1996,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Subacromial Space (Synovial Bursa)",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Shoulder & Rotator Cuff",
+      graysChapter: "Atlas Ch. 7 · Shoulder & Rotator Cuff",
       origin: "Anchored superiorly to the undersurface of the acromion, coracoacromial ligament, and deep deltoid fascia.",
       insertion: "Glides inferiorly over the supraspinatus tendon, greater tubercle of humerus, and glenohumeral joint capsule.",
       action: "Facilitates smooth, low-friction gliding of the supraspinatus tendon beneath the coracoacromial arch during shoulder abduction.",
@@ -2012,7 +2012,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Upper Limb · Cubital / Elbow Synovial Bursa",
       graysRegion: "upper_limb",
-      graysChapter: "Gray's Ch. 7 · Arm & Forearm",
+      graysChapter: "Atlas Ch. 7 · Arm & Forearm",
       origin: "Synovial sac lining the biceps brachii tendon insertion (bicipitoradial) or subcutaneous olecranon process of the ulna.",
       insertion: "Cushions the radial tuberosity during pronation/supination or the posterior olecranon skin during elbow flexion.",
       action: "Minimizes tendon-on-bone friction during forearm rotation (bicipitoradial) or superficial bony friction at the elbow point (olecranon).",
@@ -2028,7 +2028,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Knee & Popliteal Synovial Bursa",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Knee Joint & Popliteal Fossa",
+      graysChapter: "Atlas Ch. 6 · Knee Joint & Popliteal Fossa",
       origin: "Peri-articular fascial/tendinous sleeve around the patella, tibial tuberosity, or pes anserinus/semimembranosus insertion.",
       insertion: "Interposed between skin/ligament/tendon and underlying patella or proximal tibia/femur.",
       action: "Enables frictionless gliding of anterior knee skin (prepatellar), patellar ligament (infrapatellar), or medial hamstring tendons (anserine/semimembranosus) across flexion–extension.",
@@ -2044,7 +2044,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Lower Limb · Hip, Ankle or Foot Synovial Bursa",
       graysRegion: "lower_limb",
-      graysChapter: "Gray's Ch. 6 · Gluteal Region, Hip & Foot",
+      graysChapter: "Atlas Ch. 6 · Gluteal Region, Hip & Foot",
       origin: "Deep fascial/periosteal envelope overlying the greater trochanter, iliopsoas groove, calcaneal tuberosity, or malleoli.",
       insertion: "Lubricates tendon/fascia glide across bony prominences of the hip, ankle, or heel.",
       action: "Protects the iliotibial band/gluteus maximus, iliopsoas, or Achilles tendon from compressive and frictional wear over bone.",
@@ -2060,7 +2060,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "MSK / Fascia · Deep Fascia or Synovial Bursa",
       graysRegion: "back",
-      graysChapter: "Gray's Ch. 2, 4, 6 & 7 · Fasciae & Synovial Bursae",
+      graysChapter: "Atlas Ch. 2, 4, 6 & 7 · Fasciae & Synovial Bursae",
       origin: "Periosteal or tendinous attachment anchored adjacent to a bony prominence, aponeurosis, or muscle-tendon junction.",
       insertion: "Lines the gliding plane between tendon, fascia, skin, and underlying bone or articular capsule.",
       action: "Transmits myofascial tensile load or acts as a fluid-filled synovial cushion that eliminates friction during tendon and joint excursion.",
@@ -2076,7 +2076,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Neck · Intrinsic Larynx",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Larynx",
+      graysChapter: "Atlas Ch. 8 · Larynx",
       origin: "Thyroid cartilage (thyro-arytenoid) or arch of cricoid cartilage (cricothyroid).",
       insertion: "Arytenoid/epiglottis or inferior margin/horn of thyroid cartilage.",
       action: "Thyro-arytenoid relaxes vocal fold (lowers pitch) and closes laryngeal inlet; Cricothyroid stretches/tenses vocal fold (raises pitch).",
@@ -2092,7 +2092,7 @@ const SPECIFIC_MUSCLE_RULES: RuleEntry[] = [
     detail: {
       compartment: "Head · Eyelid Support (Tarsal Plates)",
       graysRegion: "head_neck",
-      graysChapter: "Gray's Ch. 8 · Orbit & Eyelids",
+      graysChapter: "Atlas Ch. 8 · Orbit & Eyelids",
       origin: "Dense fibrous connective tissue plates anchored via medial and lateral palpebral ligaments to orbital rims.",
       insertion: "Continuous peripherally with orbital septum and levator palpebrae aponeurosis.",
       action: "Provides structural skeleton to upper & lower eyelids and houses Meibomian (tarsal) sebaceous glands.",

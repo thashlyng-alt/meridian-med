@@ -54,12 +54,12 @@ const THEMES: {
   },
   {
     id: 'thea-obsidian',
-    name: 'Obsidian Night',
-    desc: 'Soft low-glare graphite for late-night ward prep',
+    name: 'Studio Obsidian',
+    desc: 'Neutral low-glare charcoal engineered for focused study',
     mode: 'Dark · Night',
-    previewBg: '#0F1115',
-    previewCard: '#171A21',
-    previewDot: '#0EA5B7',
+    previewBg: '#131416',
+    previewCard: '#1B1D22',
+    previewDot: '#5C95F5',
     icon: Moon,
   },
   {
@@ -75,6 +75,7 @@ const THEMES: {
 ];
 
 const ACCENTS: { id: AccentHue; color: string; name: string }[] = [
+  { id: 'studio', color: '#5C95F5', name: 'Studio Blue' },
   { id: 'sage', color: '#2E9E73', name: 'Matcha Sage' },
   { id: 'rose', color: '#E15B78', name: 'Blush Rose' },
   { id: 'lavender', color: '#8B6CE8', name: 'Soft Lavender' },
@@ -193,7 +194,7 @@ export const ThemeModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
               {ACCENTS.find((a) => a.id === accent)?.name}
             </span>
           </div>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+          <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
             {ACCENTS.map((a) => {
               const selected = accent === a.id;
               return (

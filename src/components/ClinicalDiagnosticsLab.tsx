@@ -1127,7 +1127,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)] mb-0.5">
             <Zap className="w-3.5 h-3.5" />
-            <span>AMBOSS &amp; STG-Grade Clinical Diagnostics Lab</span>
+            <span>Board &amp; STG-Grade Clinical Diagnostics Lab</span>
           </div>
           <h1 className="text-xl font-bold tracking-tight">Diagnostics, ECG &amp; Imaging Suite</h1>
           <p className="text-xs text-[var(--text-muted)]">
@@ -1475,7 +1475,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
               <div>
                 <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
-                  AMBOSS-Style Diagnostic Probability Matrix
+                  Clinical Diagnostic Probability Matrix
                 </span>
                 <h2 className="text-lg font-bold mt-1">Select Chief Complaint or Symptom Presentation</h2>
               </div>
@@ -2710,7 +2710,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   </p>
                 </div>
                 <span className="text-[11px] font-mono font-semibold text-[var(--color-accent)] self-start sm:self-auto">
-                  RCR · AMBOSS Imaging Standard
+                  RCR · Clinical Imaging Standard
                 </span>
               </div>
 

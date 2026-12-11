@@ -304,6 +304,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
   const [generatingCrossword, setGeneratingCrossword] = useState(false);
   const [crosswordError, setCrosswordError] = useState<string | null>(null);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const programmaticFocusRef = useRef<string | null>(null);
+  const preMouseDownSelectedKeyRef = useRef<string | null>(null);
   const prevSolvedCountRef = useRef(0);
 
   // Blitz State
@@ -422,9 +424,11 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
   }, [solvedClueIds.size, isPuzzleComplete, muted]);
 
   const focusCell = (row: number, col: number) => {
+    const k = cellKey(row, col);
+    programmaticFocusRef.current = k;
     setSelectedCell({ row, col });
     requestAnimationFrame(() => {
-      inputRefs.current[cellKey(row, col)]?.focus({ preventScroll: true });
+      inputRefs.current[k]?.focus({ preventScroll: true });
     });
   };
 
@@ -437,10 +441,12 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
     prevSolvedCountRef.current = 0;
     const first = next.across[0] || next.down[0];
     if (first) {
+      const k = cellKey(first.row, first.col);
+      programmaticFocusRef.current = k;
       setSelectedCell({ row: first.row, col: first.col });
       setActiveDirection(first.direction);
       requestAnimationFrame(() => {
-        inputRefs.current[cellKey(first.row, first.col)]?.focus({
+        inputRefs.current[k]?.focus({
           preventScroll: true,
         });
       });
@@ -514,21 +520,37 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
     focusCell(clue.row, clue.col);
   };
 
-  const handleCellSelect = (row: number, col: number) => {
+  const handleCellFocus = (row: number, col: number) => {
+    const k = cellKey(row, col);
+    if (programmaticFocusRef.current === k) {
+      programmaticFocusRef.current = null;
+      return;
+    }
     const hasAcross = puzzle.across.some((c) => clueContainsCell(c, row, col));
     const hasDown = puzzle.down.some((c) => clueContainsCell(c, row, col));
-    if (
-      selectedCell &&
-      selectedCell.row === row &&
-      selectedCell.col === col &&
-      hasAcross &&
-      hasDown
-    ) {
+    setActiveDirection((d) => {
+      if (d === "across" && !hasAcross && hasDown) return "down";
+      if (d === "down" && !hasDown && hasAcross) return "across";
+      return d;
+    });
+    setSelectedCell({ row, col });
+  };
+
+  const handleCellClick = (row: number, col: number) => {
+    const k = cellKey(row, col);
+    const hasAcross = puzzle.across.some((c) => clueContainsCell(c, row, col));
+    const hasDown = puzzle.down.some((c) => clueContainsCell(c, row, col));
+    const wasAlreadySelected = preMouseDownSelectedKeyRef.current === k;
+    preMouseDownSelectedKeyRef.current = null;
+
+    if (wasAlreadySelected && hasAcross && hasDown) {
       setActiveDirection((d) => (d === "across" ? "down" : "across"));
-    } else if (activeDirection === "across" && !hasAcross && hasDown) {
-      setActiveDirection("down");
-    } else if (activeDirection === "down" && !hasDown && hasAcross) {
-      setActiveDirection("across");
+    } else {
+      setActiveDirection((d) => {
+        if (d === "across" && !hasAcross && hasDown) return "down";
+        if (d === "down" && !hasDown && hasAcross) return "across";
+        return d;
+      });
     }
     setSelectedCell({ row, col });
   };
@@ -538,10 +560,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
     const nextR = row + (dir === "down" ? delta : 0);
     const nextC = col + (dir === "across" ? delta : 0);
     if (
-      nextR >= 0 &&
-      nextR < puzzle.rows &&
-      nextC >= 0 &&
-      nextC < puzzle.cols &&
+      activeClue &&
+      clueContainsCell(activeClue, nextR, nextC) &&
       puzzle.grid[nextR]?.[nextC]?.letter
     ) {
       focusCell(nextR, nextC);
@@ -549,9 +569,21 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
   };
 
   const setCellLetter = (row: number, col: number, raw: string) => {
-    const cleaned = raw.toUpperCase().replace(/[^A-Z]/g, "");
-    const letter = cleaned ? cleaned[cleaned.length - 1] : "";
     const k = cellKey(row, col);
+    const existing = userGrid[k] || "";
+    const cleaned = raw.toUpperCase().replace(/[^A-Z]/g, "");
+    let letter = "";
+    if (cleaned.length === 0) {
+      letter = "";
+    } else if (cleaned.length === 1) {
+      letter = cleaned;
+    } else if (existing && cleaned[0] === existing) {
+      letter = cleaned[cleaned.length - 1];
+    } else if (existing && cleaned[cleaned.length - 1] === existing) {
+      letter = cleaned[0];
+    } else {
+      letter = cleaned[cleaned.length - 1];
+    }
     setUserGrid((prev) => ({ ...prev, [k]: letter }));
     setCheckedWrong((prev) => {
       if (!prev[k]) return prev;
@@ -612,8 +644,8 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         const prevR = row - (dir === "down" ? 1 : 0);
         const prevC = col - (dir === "across" ? 1 : 0);
         if (
-          prevR >= 0 &&
-          prevC >= 0 &&
+          activeClue &&
+          clueContainsCell(activeClue, prevR, prevC) &&
           puzzle.grid[prevR]?.[prevC]?.letter
         ) {
           const pk = cellKey(prevR, prevC);
@@ -621,6 +653,18 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
           focusCell(prevR, prevC);
         }
       }
+      return;
+    }
+
+    if (
+      e.key.length === 1 &&
+      /^[a-zA-Z]$/.test(e.key) &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      setCellLetter(row, col, e.key);
       return;
     }
 
@@ -1010,11 +1054,16 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                               spellCheck={false}
                               aria-label={`Row ${cell.row + 1} Column ${cell.col + 1}${cell.number ? `, Clue ${cell.number}` : ""}`}
                               value={val}
+                              onMouseDown={() => {
+                                preMouseDownSelectedKeyRef.current = selectedCell
+                                  ? cellKey(selectedCell.row, selectedCell.col)
+                                  : null;
+                              }}
                               onFocus={() =>
-                                handleCellSelect(cell.row, cell.col)
+                                handleCellFocus(cell.row, cell.col)
                               }
                               onClick={() =>
-                                handleCellSelect(cell.row, cell.col)
+                                handleCellClick(cell.row, cell.col)
                               }
                               onChange={(e) =>
                                 setCellLetter(

@@ -8,7 +8,7 @@ export type ThemeName =
   | 'thea-obsidian'
   | 'notebook-slate';
 
-export type AccentHue = 'sage' | 'rose' | 'lavender' | 'indigo' | 'cyan' | 'amber';
+export type AccentHue = 'studio' | 'sage' | 'rose' | 'lavender' | 'indigo' | 'cyan' | 'amber';
 
 export const LIGHT_THEMES: ReadonlySet<ThemeName> = new Set([
   'matcha-cute',
@@ -48,6 +48,7 @@ function normalizeStoredTheme(val: string | null): ThemeName {
 
 function normalizeStoredAccent(val: string | null): AccentHue {
   if (
+    val === 'studio' ||
     val === 'sage' ||
     val === 'rose' ||
     val === 'lavender' ||

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Headphones, Play, Pause, SkipForward, Volume2, Sparkles, Radio, Bookmark } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Headphones, Play, Pause, SkipForward, Volume2, Sparkles, Radio, Bookmark, Loader2 } from "lucide-react";
 
 interface Episode {
   id: string;
@@ -43,35 +43,78 @@ export const AudioPodcastView: React.FC = () => {
   const [activeEpisode, setActiveEpisode] = useState<Episode>(SAMPLE_EPISODES[0]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeSentenceIndex, setActiveSentenceIndex] = useState(0);
+  const [speechRate, setSpeechRate] = useState(1.05);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+
+    if (!isPlaying) return;
+
+    const fullText = activeEpisode.transcript.join(". ");
+    const utter = new SpeechSynthesisUtterance(fullText);
+    utter.rate = speechRate;
+    utter.onboundary = (event) => {
+      // Approximate sentence index based on character length or just step through
+    };
+    utter.onend = () => {
+      setIsPlaying(false);
+      setActiveSentenceIndex(0);
+    };
+    utter.onerror = () => {
+      setIsPlaying(false);
+    };
+
+    window.speechSynthesis.speak(utter);
+
+    return () => {
+      window.speechSynthesis.cancel();
+    };
+  }, [isPlaying, activeEpisode, speechRate]);
 
   const togglePlay = () => {
-    setIsPlaying(!isPlaying);
+    if (isPlaying) {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      setIsPlaying(false);
+    } else {
+      setIsPlaying(true);
+    }
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-8 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8 animate-fadeIn">
       {/* Header */}
-      <div className="border-b border-[var(--border-color)] pb-6">
+      <div className="border-b border-[var(--border-dim)] pb-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-2">
           <Headphones className="w-3.5 h-3.5" />
           <span>Ward-Walk Audio Briefings</span>
         </div>
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">Clinical Podcast & Ward Round Synthesizer</h1>
-        <p className="text-sm text-[var(--text-secondary)] mt-1">Listen to high-yield clinical lecture summaries and case briefings during your ward commute.</p>
+        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[var(--text-primary)]">Clinical Podcast &amp; Ward Round Synthesizer</h1>
+        <p className="text-sm text-[var(--text-muted)] mt-1">Listen to high-yield clinical lecture summaries and case briefings with browser voice read-aloud.</p>
       </div>
 
       {/* Now Playing Player Card */}
-      <div className="rounded-2xl border border-[var(--color-accent)]/30 bg-gradient-to-br from-[var(--surface-color)] to-[var(--color-accent-soft)]/20 p-6 md:p-8 shadow-md space-y-6">
+      <div className="rounded-3xl border border-[var(--color-accent)]/30 bg-gradient-to-br from-[var(--bg-surface)] to-[var(--color-accent-soft)]/20 p-6 md:p-8 shadow-md space-y-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent)] text-white">
                 {activeEpisode.specialty}
               </span>
-              <span className="text-xs font-mono text-[var(--text-secondary)]">Duration: {activeEpisode.duration}</span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">Duration: {activeEpisode.duration}</span>
             </div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">{activeEpisode.title}</h2>
-            <p className="text-sm text-[var(--text-secondary)]">{activeEpisode.description}</p>
+            <h2 className="font-display text-xl font-bold text-[var(--text-primary)]">{activeEpisode.title}</h2>
+            <p className="text-sm text-[var(--text-muted)]">{activeEpisode.description}</p>
           </div>
 
           <div className="flex items-center gap-3">
@@ -85,36 +128,57 @@ export const AudioPodcastView: React.FC = () => {
           </div>
         </div>
 
-        {/* Audio Progress Bar */}
-        <div className="space-y-1.5">
-          <div className="w-full bg-[var(--border-color)] h-2 rounded-full overflow-hidden">
-            <div className="bg-[var(--color-accent)] h-full rounded-full w-1/3 transition-all" />
+        {/* Audio Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-[var(--text-muted)]">Playback Speed:</span>
+            {[0.9, 1.05, 1.25, 1.5].map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                onClick={() => setSpeechRate(rate)}
+                className={`px-2.5 py-1 rounded-lg border font-mono transition cursor-pointer ${
+                  speechRate === rate
+                    ? "bg-[var(--color-accent)] border-[var(--color-accent)] text-white font-bold"
+                    : "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {rate}x
+              </button>
+            ))}
           </div>
-          <div className="flex justify-between text-xs font-mono text-[var(--text-secondary)]">
-            <span>04:12</span>
-            <span>{activeEpisode.duration}</span>
-          </div>
+          <span className="font-mono text-[var(--text-muted)]">
+            {isPlaying ? "Voice Active · Speaking Briefing" : "Paused"}
+          </span>
         </div>
 
         {/* Transcript Live Box */}
-        <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 space-y-3">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
           <div className="flex items-center justify-between text-xs font-bold text-[var(--text-primary)] uppercase tracking-wider">
             <span className="flex items-center gap-1.5">
-              <Radio className="w-4 h-4 text-[var(--color-accent)] animate-pulse" />
+              <Radio className={`w-4 h-4 text-[var(--color-accent)] ${isPlaying ? "animate-pulse" : ""}`} />
               <span>Interactive Ward Transcript</span>
             </span>
-            <span className="text-[var(--text-secondary)]">Synced Audio Feed</span>
+            <span className="text-[var(--text-muted)]">Synced Audio Feed</span>
           </div>
           <div className="space-y-3 text-sm font-serif text-[var(--text-primary)] leading-relaxed">
             {activeEpisode.transcript.map((line, idx) => (
               <p
                 key={idx}
-                className={`p-3 rounded-lg transition-colors ${
+                className={`p-3 rounded-xl transition-colors cursor-pointer ${
                   idx === activeSentenceIndex
-                    ? "bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 font-medium"
-                    : "opacity-80 hover:opacity-100"
+                    ? "bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 font-medium text-[var(--color-accent)]"
+                    : "opacity-80 hover:opacity-100 bg-[var(--bg-elev)]"
                 }`}
-                onClick={() => setActiveSentenceIndex(idx)}
+                onClick={() => {
+                  setActiveSentenceIndex(idx);
+                  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                    window.speechSynthesis.cancel();
+                    const utter = new SpeechSynthesisUtterance(line);
+                    utter.rate = speechRate;
+                    window.speechSynthesis.speak(utter);
+                  }
+                }}
               >
                 {line}
               </p>
@@ -125,7 +189,7 @@ export const AudioPodcastView: React.FC = () => {
 
       {/* Episode List */}
       <div className="space-y-4">
-        <h3 className="text-lg font-bold text-[var(--text-primary)]">Available Clinical Briefings</h3>
+        <h3 className="font-display text-lg font-bold text-[var(--text-primary)]">Available Clinical Briefings</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {SAMPLE_EPISODES.map(ep => (
             <div
@@ -133,21 +197,22 @@ export const AudioPodcastView: React.FC = () => {
               onClick={() => {
                 setActiveEpisode(ep);
                 setIsPlaying(true);
+                setActiveSentenceIndex(0);
               }}
               className={`rounded-2xl border p-5 cursor-pointer transition shadow-sm space-y-3 ${
                 activeEpisode.id === ep.id
                   ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
-                  : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface-hover)] text-[var(--text-primary)]">
+                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-primary)]">
                   {ep.specialty}
                 </span>
-                <span className="text-xs font-mono text-[var(--text-secondary)]">{ep.duration}</span>
+                <span className="text-xs font-mono text-[var(--text-muted)]">{ep.duration}</span>
               </div>
-              <h4 className="font-bold text-[var(--text-primary)] text-sm">{ep.title}</h4>
-              <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{ep.description}</p>
+              <h4 className="font-display font-bold text-[var(--text-primary)] text-sm">{ep.title}</h4>
+              <p className="text-xs text-[var(--text-muted)] line-clamp-2">{ep.description}</p>
             </div>
           ))}
         </div>

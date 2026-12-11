@@ -78,6 +78,8 @@ import type {
   TurboStudyPack,
   CustomUWorldBank,
   MeridianUiAction,
+  AiQuotaSnapshot,
+  TokenUsageSnapshot,
 } from "./types";
 import { StudyLabView, type StudyLabTab } from "./components/StudyLabView";
 import { OfflineHubView } from "./components/OfflineHubView";
@@ -280,7 +282,27 @@ function saveToStorage(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    /* ignore storage quota errors; IndexedDB & cloud sync keep full payloads */
+    // QuotaExceededError recovery: compact bulky preview/content payloads if array items exist
+    try {
+      if (Array.isArray(value)) {
+        const compacted = value.map((item) => {
+          if (item && typeof item === "object") {
+            const copy = { ...(item as Record<string, unknown>) };
+            if (typeof copy.previewText === "string" && copy.previewText.length > 4000) {
+              copy.previewText = copy.previewText.slice(0, 4000);
+            }
+            if (typeof copy.content === "string" && copy.content.length > 16000) {
+              copy.content = copy.content.slice(0, 16000);
+            }
+            return copy;
+          }
+          return item;
+        });
+        localStorage.setItem(key, JSON.stringify(compacted));
+      }
+    } catch {
+      /* ignore remaining storage quota errors; IndexedDB & cloud sync keep full payloads */
+    }
   }
 }
 
@@ -376,8 +398,8 @@ function mergeMissingViewsOnce(
 ): WorkspaceView[] {
   const flagKey =
     scope === "local"
-      ? "meridian_med_v7_local_migrated"
-      : "meridian_med_v7_cloud_migrated";
+      ? "meridian_med_v8_local_migrated"
+      : "meridian_med_v8_cloud_migrated";
   const next = views.filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string));
   try {
     if (!localStorage.getItem(flagKey)) {
@@ -452,6 +474,89 @@ const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   renal_physiology: "Renal Physiology & Diuretics",
 };
 
+function extractBalancedActionBlocks(text: string): {
+  blocks: Array<{ fullMatch: string; jsonText: string }>;
+  strippedText: string;
+} {
+  const marker = "[MERIDIAN_ACTION:";
+  const blocks: Array<{ fullMatch: string; jsonText: string }> = [];
+  let cursor = 0;
+  let out = "";
+
+  while (cursor < text.length) {
+    const idx = text.indexOf(marker, cursor);
+    if (idx === -1) {
+      out += text.slice(cursor);
+      break;
+    }
+    out += text.slice(cursor, idx);
+
+    let pos = idx + marker.length;
+    while (pos < text.length && /\s/.test(text[pos])) pos++;
+
+    if (pos >= text.length || text[pos] !== "{") {
+      // Incomplete or malformed marker at tail of stream — hide until complete
+      cursor = text.length;
+      break;
+    }
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    const jsonStart = pos;
+    let jsonEnd = -1;
+
+    for (let i = pos; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          jsonEnd = i + 1;
+          break;
+        }
+      }
+    }
+
+    if (jsonEnd === -1) {
+      // Still streaming this block
+      cursor = text.length;
+      break;
+    }
+
+    let endIdx = jsonEnd;
+    while (endIdx < text.length && /[\s}]/.test(text[endIdx])) {
+      endIdx++;
+    }
+    if (endIdx < text.length && text[endIdx] === "]") {
+      endIdx++;
+    }
+
+    const fullMatch = text.slice(idx, endIdx);
+    const jsonText = text.slice(jsonStart, jsonEnd);
+    blocks.push({ fullMatch, jsonText });
+    cursor = endIdx;
+  }
+
+  return {
+    blocks,
+    strippedText: out.replace(/\n{3,}/g, "\n\n").trim(),
+  };
+}
+
 function processMeridianAction(
   text: string,
   handlers: {
@@ -473,16 +578,14 @@ function processMeridianAction(
     openStudyLab?: (tab: MeridianUiAction["tab"]) => void;
   }
 ): { cleanText: string; actions: MeridianUiAction[] } {
-  const regex = /\[MERIDIAN_ACTION:\s*(\{[\s\S]*?\})\s*\]/g;
-  let cleanText = text;
+  const { blocks, strippedText } = extractBalancedActionBlocks(text);
   const actions: MeridianUiAction[] = [];
-  let match;
   let seq = 0;
 
-  while ((match = regex.exec(text)) !== null) {
+  for (const block of blocks) {
     seq += 1;
     try {
-      const payload = JSON.parse(match[1]);
+      const payload = JSON.parse(block.jsonText);
       const id = `act-${Date.now()}-${seq}`;
       if (payload.action === "ADD_SOURCE" && payload.title && payload.content) {
         handlers.addSource({
@@ -602,9 +705,8 @@ function processMeridianAction(
     } catch {
       // ignore JSON parse errors
     }
-    cleanText = cleanText.replace(match[0], "");
   }
-  return { cleanText: cleanText.trim(), actions };
+  return { cleanText: strippedText, actions };
 }
 
 export default function App() {
@@ -676,6 +778,29 @@ export default function App() {
   const [mode, setMode] = useState<TutorMode>("synthesis");
   const [thinkingDepth, setThinkingDepth] = useState<ThinkingDepth>("balanced");
   const [systemFocus, setSystemFocus] = useState<BodySystemId>("all");
+  const [aiQuota, setAiQuota] = useState<AiQuotaSnapshot>({
+    dayLimit: 2500,
+    dayRemaining: 2500,
+    minuteLimit: 120,
+    minuteRemaining: 120,
+    contextWindowTokens: 1000000,
+    model: "Meridian Clinical Engine",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/ai/quota")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.dayLimit === "number") {
+          setAiQuota(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [atlasSystem, setAtlasSystem] = useState<BodySystemId>("all");
   const [atlasStructureJump, setAtlasStructureJump] = useState<{
     structureId: string;
@@ -841,11 +966,22 @@ export default function App() {
   );
 
   const [isStreaming, setIsStreaming] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [deletedSessionUndo, setDeletedSessionUndo] = useState<StudySession | null>(null);
   const undoSessionTimerRef = useRef<number | null>(null);
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const globalToastTimerRef = useRef<number | null>(null);
+
+  const pushToast = useCallback((msg: string) => {
+    setGlobalToast(msg);
+    if (globalToastTimerRef.current) window.clearTimeout(globalToastTimerRef.current);
+    globalToastTimerRef.current = window.setTimeout(() => {
+      setGlobalToast(null);
+    }, 3400);
+  }, []);
 
   const handlePomodoroComplete = useCallback(() => {
     const d = new Date();
@@ -887,7 +1023,8 @@ export default function App() {
         },
       };
     });
-  }, []);
+    pushToast("Focus session complete (+25 min logged)");
+  }, [pushToast]);
 
   const syncedSessions = useMemo(() => stripHeavyAttachments(sessions), [sessions]);
 
@@ -1498,52 +1635,18 @@ export default function App() {
       );
 
       setIsStreaming(true);
+      abortControllerRef.current?.abort();
+      const streamController = new AbortController();
+      abortControllerRef.current = streamController;
       let accumulatedRaw = "";
+      let accumulatedThoughts = "";
       let capturedThinkingDurationMs: number | undefined;
+      let capturedUsage: TokenUsageSnapshot | undefined;
 
       try {
-        const selectedNotebookSources = sources
+        const activeSources = sources
           .filter((s) => s.selected)
           .map((s) => ({ title: s.title, kind: s.kind, content: s.content }));
-
-        // Also make Main Courses & Resources Vault lecture notes available to AI if not explicitly unchecked in Notebook
-        const allNotebookTitles = new Set(
-          sources.map((s) => s.title.toLowerCase().trim())
-        );
-        const extraCourseSources = courseUploads
-          .filter(
-            (u) =>
-              !allNotebookTitles.has(u.title.toLowerCase().trim()) &&
-              u.content.trim().length > 40
-          )
-          .slice(0, 4)
-          .map((u) => ({
-            title: u.title,
-            kind: "lecture_notes",
-            content: `[Main Course: ${u.courseId}]\n${u.content}`,
-          }));
-        const seenExtraTitles = new Set([
-          ...allNotebookTitles,
-          ...extraCourseSources.map((s) => s.title.toLowerCase().trim()),
-        ]);
-        const extraVaultSources = resourceVault
-          .filter(
-            (r) =>
-              !seenExtraTitles.has(r.title.toLowerCase().trim()) &&
-              (r.aiSummary || r.previewText).trim().length > 40
-          )
-          .slice(0, 3)
-          .map((r) => ({
-            title: r.title,
-            kind: "lecture_notes",
-            content: r.aiSummary ? `${r.aiSummary}\n\n${r.previewText}` : r.previewText,
-          }));
-
-        const activeSources = [
-          ...selectedNotebookSources,
-          ...extraCourseSources,
-          ...extraVaultSources,
-        ];
 
         const nowMs = Date.now();
         const dueDecks = decks
@@ -1562,6 +1665,7 @@ export default function App() {
         const response = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: streamController.signal,
           body: JSON.stringify({
             messages: currentHistory.map((m) => ({
               role: m.role,
@@ -1607,6 +1711,20 @@ export default function App() {
           );
         }
 
+        const dayLimitHdr = Number(response.headers.get("X-RateLimit-Limit-Day"));
+        const dayRemHdr = Number(response.headers.get("X-RateLimit-Remaining-Day"));
+        const minLimitHdr = Number(response.headers.get("X-RateLimit-Limit-Min"));
+        const minRemHdr = Number(response.headers.get("X-RateLimit-Remaining-Min"));
+        if (!Number.isNaN(dayLimitHdr) && !Number.isNaN(dayRemHdr)) {
+          setAiQuota((prev) => ({
+            ...prev,
+            dayLimit: dayLimitHdr || prev.dayLimit,
+            dayRemaining: dayRemHdr,
+            minuteLimit: !Number.isNaN(minLimitHdr) && minLimitHdr > 0 ? minLimitHdr : prev.minuteLimit,
+            minuteRemaining: !Number.isNaN(minRemHdr) ? minRemHdr : prev.minuteRemaining,
+          }));
+        }
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -1625,19 +1743,8 @@ export default function App() {
             if (!jsonStr) continue;
             const event = JSON.parse(jsonStr);
 
-            if (event.type === "chunk" && event.text) {
-              accumulatedRaw += event.text;
-              const parsed = parseReasoningAndAnswer(accumulatedRaw);
-              if (
-                capturedThinkingDurationMs === undefined &&
-                parsed.isReasoningComplete &&
-                (parsed.answer.length > 0 || parsed.reasoning.length > 0)
-              ) {
-                capturedThinkingDurationMs = Math.max(
-                  200,
-                  Date.now() - thinkingStartedAt
-                );
-              }
+            if (event.type === "thought" && event.text) {
+              accumulatedThoughts += event.text;
               setSessions((prev) =>
                 prev.map((s) =>
                   s.id === activeSession.id
@@ -1647,9 +1754,51 @@ export default function App() {
                           m.id === assistantMsgId
                             ? {
                                 ...m,
-                                reasoning: parsed.reasoning,
-                                content: parsed.answer,
-                                isReasoningComplete: parsed.isReasoningComplete,
+                                reasoning: accumulatedThoughts.trim(),
+                                isReasoningComplete: false,
+                              }
+                            : m
+                        ),
+                      }
+                    : s
+                )
+              );
+            } else if (event.type === "chunk" && event.text) {
+              accumulatedRaw += event.text;
+              const parsed = parseReasoningAndAnswer(accumulatedRaw);
+              const combinedReasoning = [
+                accumulatedThoughts.trim(),
+                parsed.reasoning.trim(),
+              ]
+                .filter(Boolean)
+                .join("\n\n");
+              const reasoningDone =
+                parsed.isReasoningComplete || Boolean(accumulatedThoughts.trim());
+              if (
+                capturedThinkingDurationMs === undefined &&
+                reasoningDone &&
+                (parsed.answer.length > 0 || combinedReasoning.length > 0)
+              ) {
+                capturedThinkingDurationMs = Math.max(
+                  200,
+                  Date.now() - thinkingStartedAt
+                );
+              }
+              const visibleAnswer = extractBalancedActionBlocks(
+                parsed.answer
+              ).strippedText;
+              setSessions((prev) =>
+                prev.map((s) =>
+                  s.id === activeSession.id
+                    ? {
+                        ...s,
+                        messages: s.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                reasoning: combinedReasoning,
+                                content: visibleAnswer,
+                                isReasoningComplete: reasoningDone,
                                 thinkingDurationMs:
                                   capturedThinkingDurationMs ??
                                   m.thinkingDurationMs,
@@ -1660,6 +1809,20 @@ export default function App() {
                     : s
                 )
               );
+            } else if (event.type === "usage") {
+              if (event.usage && typeof event.usage === "object") {
+                capturedUsage = event.usage as TokenUsageSnapshot;
+              }
+              if (event.rateLimit && typeof event.rateLimit === "object") {
+                setAiQuota((prev) => ({
+                  ...prev,
+                  dayLimit: event.rateLimit.dayLimit ?? prev.dayLimit,
+                  dayRemaining: event.rateLimit.dayRemaining ?? prev.dayRemaining,
+                  minuteLimit: event.rateLimit.minuteLimit ?? prev.minuteLimit,
+                  minuteRemaining: event.rateLimit.minuteRemaining ?? prev.minuteRemaining,
+                  model: event.model || prev.model,
+                }));
+              }
             } else if (event.type === "error") {
               throw new Error(event.error || "Stream error occurred.");
             }
@@ -1667,12 +1830,22 @@ export default function App() {
         }
 
         const finalParsed = parseReasoningAndAnswer(accumulatedRaw);
+        const finalReasoning = [
+          accumulatedThoughts.trim(),
+          finalParsed.reasoning.trim(),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
         const rawContent = finalParsed.answer || accumulatedRaw;
         const { cleanText: cleanContent, actions: parsedActions } = processMeridianAction(rawContent, {
           addSource: handleAddSource,
           addUpload: (u) =>
             setCourseUploads((prev) => [
-              { ...u, id: `cu-${Date.now()}`, addedAt: Date.now() },
+              {
+                ...u,
+                id: `cu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                addedAt: Date.now(),
+              },
               ...prev,
             ]),
           addTask: (t) =>
@@ -1724,11 +1897,12 @@ export default function App() {
                     m.id === assistantMsgId
                       ? {
                           ...m,
-                          reasoning: finalParsed.reasoning,
+                          reasoning: finalReasoning,
                           content: cleanContent,
                           suggestedActions: parsedActions.length > 0 ? parsedActions : undefined,
                           isReasoningComplete: true,
                           thinkingDurationMs: finalDuration,
+                          usage: capturedUsage,
                           isStreaming: false,
                         }
                       : m
@@ -1738,31 +1912,76 @@ export default function App() {
           )
         );
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to receive response.";
+        const isAbort =
+          err instanceof DOMException
+            ? err.name === "AbortError"
+            : err instanceof Error && err.name === "AbortError";
         const errDuration =
           capturedThinkingDurationMs ?? Math.max(200, Date.now() - thinkingStartedAt);
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === activeSession.id
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === assistantMsgId
-                      ? {
-                          ...m,
-                          isStreaming: false,
-                          isReasoningComplete: true,
-                          thinkingDurationMs: errDuration,
-                          error: message,
-                        }
-                      : m
-                  ),
-                }
-              : s
-          )
-        );
+
+        if (isAbort) {
+          const partialParsed = parseReasoningAndAnswer(accumulatedRaw);
+          const partialReasoning = [
+            accumulatedThoughts.trim(),
+            partialParsed.reasoning.trim(),
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+          const partialAnswer = extractBalancedActionBlocks(
+            partialParsed.answer || accumulatedRaw
+          ).strippedText;
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === activeSession.id
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            reasoning: partialReasoning,
+                            content:
+                              partialAnswer ||
+                              m.content ||
+                              "_Response stopped by user._",
+                            isStreaming: false,
+                            isReasoningComplete: true,
+                            thinkingDurationMs: errDuration,
+                          }
+                        : m
+                    ),
+                  }
+                : s
+            )
+          );
+        } else {
+          const message =
+            err instanceof Error ? err.message : "Failed to receive response.";
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === activeSession.id
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === assistantMsgId
+                        ? {
+                            ...m,
+                            isStreaming: false,
+                            isReasoningComplete: true,
+                            thinkingDurationMs: errDuration,
+                            error: message,
+                          }
+                        : m
+                    ),
+                  }
+                : s
+            )
+          );
+        }
       } finally {
+        if (abortControllerRef.current === streamController) {
+          abortControllerRef.current = null;
+        }
         setIsStreaming(false);
       }
     },
@@ -1788,6 +2007,50 @@ export default function App() {
       customUWorldBanks.length,
       studyStats.currentStreakDays,
     ]
+  );
+
+  const handleStopStreaming = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      pushToast("Stopped response generation");
+    }
+  }, [pushToast]);
+
+  const handleRegenerateLastResponse = useCallback(() => {
+    if (!activeSession || isStreaming) return;
+    const msgs = activeSession.messages;
+    const lastUserIdx = [...msgs].reverse().findIndex((m) => m.role === "user");
+    if (lastUserIdx === -1) return;
+    const actualUserIdx = msgs.length - 1 - lastUserIdx;
+    const lastUserMsg = msgs[actualUserIdx];
+    const trimmedMessages = msgs.slice(0, actualUserIdx);
+
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === activeSession.id ? { ...s, messages: trimmedMessages } : s
+      )
+    );
+    window.setTimeout(() => {
+      void handleSendMessage(lastUserMsg.content, lastUserMsg.attachment);
+    }, 20);
+  }, [activeSession, isStreaming, handleSendMessage]);
+
+  const handleUpdateSourceContent = useCallback(
+    (id: string, patch: { title?: string; content?: string }) => {
+      setSources((prev) =>
+        prev.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                title: patch.title !== undefined ? patch.title.trim() || s.title : s.title,
+                content: patch.content !== undefined ? patch.content : s.content,
+              }
+            : s
+        )
+      );
+      pushToast("Source updated");
+    },
+    [pushToast]
   );
 
   const handleTriggerAiAction = useCallback((act: MeridianUiAction) => {
@@ -1878,6 +2141,9 @@ export default function App() {
       }
       return [...newItems, ...updated];
     });
+    pushToast(
+      `Grounded ${uploadsToImport.length} course file${uploadsToImport.length === 1 ? "" : "s"} in Notebook`
+    );
   };
 
   const handleOpenUploadInNotebook = (upload: CourseUpload) => {
@@ -1892,17 +2158,23 @@ export default function App() {
 
   const handleAddCourseUploadUnified = (u: Omit<CourseUpload, "id" | "addedAt">) => {
     const now = Date.now();
-    const created: CourseUpload = { ...u, id: `cu-${now}`, addedAt: now };
+    const safeContent = u.content.slice(0, 40000);
+    const created: CourseUpload = {
+      ...u,
+      content: safeContent,
+      id: `cu-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      addedAt: now,
+    };
     setCourseUploads((prev) => [created, ...prev]);
 
     // Mirror into Notebook Sources (active) and Resources Vault so AI & Vault immediately see it
-    if (u.content.trim().length > 20) {
+    if (safeContent.trim().length > 20) {
       handleAddSource({
         title: u.title,
         kind: "lecture_notes",
         systemTag: "all",
         selected: true,
-        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${u.content}`,
+        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${safeContent.slice(0, 32000)}`,
       });
       setResourceVault((prev) => {
         const norm = u.title.toLowerCase().trim();
@@ -1912,18 +2184,20 @@ export default function App() {
           title: u.title,
           fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim() || "notes"}.md`,
           mimeType: "text/markdown",
-          sizeBytes: new TextEncoder().encode(u.content).length,
+          sizeBytes: new TextEncoder().encode(safeContent).length,
           category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
           subjectTag: getCourseMeta(u.courseId, profile).shortTitle || "Basic Sciences (Integrated)",
-          previewText: u.content,
-          aiSummary: u.content.slice(0, 600),
+          previewText: safeContent.slice(0, 12000),
+          aiSummary: safeContent.slice(0, 600),
           addedAt: now,
         };
         return [newVaultItem, ...prev];
       });
     }
+    pushToast(`Saved "${u.title}" to Course Hub & Active Sources`);
   };
-const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
+
+  const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
     const cleanTitle = nextTitleRaw.trim();
     if (!cleanTitle) return;
     const existing = courseUploads.find((u) => u.id === id);
@@ -1940,8 +2214,8 @@ const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
           : s
       )
     );
-setResourceVault((prev) =>
-        prev.map((r) =>
+    setResourceVault((prev) =>
+      prev.map((r) =>
         r.id === `rv-${id}` || r.title.toLowerCase().trim() === oldNorm
           ? { ...r, title: cleanTitle }
           : r
@@ -1949,17 +2223,27 @@ setResourceVault((prev) =>
     );
   };
 
-const handleUpdateCourseUploadUnified = (
+  const handleUpdateCourseUploadUnified = (
     id: string,
-    patch: Partial<CourseUpload>
+    patch: Partial<
+      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId">
+    >
   ) => {
     const existing = courseUploads.find((u) => u.id === id);
     if (!existing) return;
+    const nextTitle = (patch.title ?? existing.title).trim() || existing.title;
     const oldNorm = existing.title.toLowerCase().trim();
-    const nextTitle = patch.title?.trim() || existing.title;
 
     setCourseUploads((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, ...patch, title: nextTitle } : u))
+      prev.map((u) =>
+        u.id === id
+          ? {
+              ...u,
+              ...patch,
+              title: nextTitle,
+            }
+          : u
+      )
     );
     if (nextTitle !== existing.title) {
       setSources((prev) =>
@@ -2256,6 +2540,7 @@ const handleUpdateCourseUploadUnified = (
       })),
     };
     setDecks((prev) => [newDeck, ...prev]);
+    pushToast(`Saved ${cards.length} flashcards to "${title}"`);
     if (!skipNavigate) setActiveView("recall");
   };
 
@@ -2471,7 +2756,7 @@ const handleUpdateCourseUploadUnified = (
       .map((o, idx) => `${idx + 1}. ${o.text} ${o.mastered ? "(Mastered)" : "(To Master)"}`)
       .join("\n");
     handleSendMessage(
-      `Walk me through this UCT case using AMBOSS precision:\n\n**${c.title}** (${c.blockWeek})\nVignette: ${c.patientVignette}\n\nLearning Objectives:\n${objList}\n\nConnect the key mechanisms, South African STG management, and highest-yield exam traps.`,
+      `Walk me through this UCT case using high-yield clinical precision:\n\n**${c.title}** (${c.blockWeek})\nVignette: ${c.patientVignette}\n\nLearning Objectives:\n${objList}\n\nConnect the key mechanisms, South African STG management, and highest-yield exam traps.`,
       undefined,
       "synthesis"
     );
@@ -2891,12 +3176,12 @@ const handleUpdateCourseUploadUnified = (
   const studentDisplay = `${profile.salutation ? `${profile.salutation} ` : ""}${profile.preferredName || "Doctor"}`;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[var(--bg-sidebar)] text-[var(--text-primary)] p-3 select-none overflow-y-auto transition-colors">
+    <div className="flex flex-col h-full bg-[var(--bg-sidebar)] text-[var(--text-primary)] p-2.5 select-none overflow-y-auto transition-colors">
       {/* Top Fixed Actions */}
-      <div className="shrink-0 space-y-2.5 pb-3 border-b border-[var(--border-dim)]">
+      <div className="shrink-0 space-y-2 pb-2.5 border-b border-[var(--border-dim)]">
         <button
           onClick={handleNewSession}
-          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-sm font-medium transition-colors whitespace-nowrap shadow-2xs cursor-pointer"
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-dim)] hover:border-[var(--border-bright)] text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer"
         >
           <Plus className="w-4 h-4 text-[var(--color-accent)]" />
           New Notebook Chat
@@ -2911,7 +3196,7 @@ const handleUpdateCourseUploadUnified = (
             onChange={(e) =>
               handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
             }
-            className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--border-bright)]"
           >
             <option value="custom">Custom Layout</option>
             {WORKSPACE_PRESETS.map((p) => (
@@ -2924,9 +3209,9 @@ const handleUpdateCourseUploadUnified = (
       </div>
 
       {/* Main Navigation Links */}
-      <nav className="shrink-0 mt-3 space-y-3 pb-3 border-b border-[var(--border-dim)]">
+      <nav className="shrink-0 mt-2.5 space-y-2.5 pb-2.5 border-b border-[var(--border-dim)]">
         <div className="space-y-0.5">
-          <p className="px-2.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+          <p className="px-2.5 mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
             Core Study
           </p>
           {coreNavItems.map((item) => {
@@ -2939,10 +3224,10 @@ const handleUpdateCourseUploadUnified = (
                   setActiveView(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)] font-semibold border border-[var(--color-accent)]/25"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-bright)]"
+                    : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -2954,7 +3239,7 @@ const handleUpdateCourseUploadUnified = (
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="text-[11px] font-mono tabular-nums text-[var(--color-accent)] font-semibold">
+                  <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                     {item.badge}
                   </span>
                 )}
@@ -2968,7 +3253,7 @@ const handleUpdateCourseUploadUnified = (
             <button
               type="button"
               onClick={() => setToolsDrawerOpen((o) => !o)}
-              className="w-full flex items-center justify-between px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <span>Clinical &amp; Library Tools</span>
               {toolsDrawerOpen ? (
@@ -2990,10 +3275,10 @@ const handleUpdateCourseUploadUnified = (
                         setActiveView(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)] font-semibold border border-[var(--color-accent)]/25"
-                          : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                          ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-bright)]"
+                          : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
@@ -3005,7 +3290,7 @@ const handleUpdateCourseUploadUnified = (
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge !== undefined && item.badge > 0 && (
-                        <span className="text-[11px] font-mono tabular-nums text-[var(--color-accent)] font-semibold">
+                        <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                           {item.badge}
                         </span>
                       )}
@@ -3140,20 +3425,20 @@ const handleUpdateCourseUploadUnified = (
       )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full print:h-auto print:overflow-visible print:block">
-        {/* Clean Meridian Med Top Bar (3 calm zones) */}
-        <header className="h-14 shrink-0 px-2.5 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)]/90 backdrop-blur-md transition-colors print:hidden">
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
+        {/* Clean Studio-Inspired Meridian Med Top Bar (3 calm zones) */}
+        <header className="h-13 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)] transition-colors print:hidden">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
             <button
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open menu"
-              className="md:hidden p-1.5 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] shrink-0 cursor-pointer"
+              className="md:hidden p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] shrink-0 cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
               onClick={() => setSidebarOpen((o) => !o)}
               aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-              className="hidden md:flex p-2 -ml-1 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] shrink-0 cursor-pointer"
+              className="hidden md:flex p-1.5 -ml-0.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer transition-colors"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -3162,19 +3447,17 @@ const handleUpdateCourseUploadUnified = (
               )}
             </button>
 
-            <span className="inline-flex items-center gap-2 font-display text-[15px] sm:text-lg font-semibold tracking-tight whitespace-nowrap min-w-0">
-              <span className="w-7 h-7 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/20 flex items-center justify-center shrink-0">
-                <img
-                  src="/icon.svg"
-                  alt="Meridian Med"
-                  className="w-5 h-5 rounded-md shrink-0"
-                />
-              </span>
+            <span className="inline-flex items-center gap-2 font-display text-[15px] sm:text-[16px] font-semibold tracking-tight whitespace-nowrap min-w-0">
+              <img
+                src="/icon.svg"
+                alt="Meridian Med"
+                className="w-5 h-5 rounded-md shrink-0"
+              />
               <span className="truncate">Meridian Med</span>
             </span>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-[var(--text-muted)] min-w-0 overflow-x-auto no-scrollbar">
+          <nav className="hidden lg:flex items-center gap-5 text-[13px] font-medium text-[var(--text-muted)] min-w-0 overflow-x-auto no-scrollbar">
             {topBarNavItems.map((item) => (
               <button
                 key={item.id}
@@ -3201,9 +3484,9 @@ const handleUpdateCourseUploadUnified = (
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
               title="Command Palette (Ctrl/Cmd + K)"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Search className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               <span className="hidden xl:inline">Jump</span>
               <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono">
                 ⌘K
@@ -3227,15 +3510,15 @@ const handleUpdateCourseUploadUnified = (
               onClick={() => setShowThemeModal(true)}
               title="Cozy themes & accent colors"
               aria-label="Customize interface themes & colors"
-              className="p-1.5 sm:p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
             >
-              <Palette className="w-4 h-4 text-[var(--color-accent)]" />
+              <Palette className="w-4 h-4" />
             </button>
 
             <button
               onClick={toggleDarkLight}
               aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-              className="p-1.5 sm:p-2 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4" />
@@ -3247,9 +3530,9 @@ const handleUpdateCourseUploadUnified = (
             <button
               onClick={() => setShowProfileModal(true)}
               title="Workspace settings & profile"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               <span className="hidden md:inline max-w-[130px] truncate">{studentDisplay}</span>
             </button>
           </div>
@@ -3278,11 +3561,14 @@ const handleUpdateCourseUploadUnified = (
               onDeleteSource={handleDeleteSource}
               onTogglePinSource={handleTogglePinSource}
               onMoveSource={handleMoveSource}
+              onUpdateSource={handleUpdateSourceContent}
               onSystemFocusChange={setSystemFocus}
               onModeChange={setMode}
               onTrackChange={setTrack}
               onThinkingDepthChange={setThinkingDepth}
               onSendMessage={handleSendMessage}
+              onStopStreaming={handleStopStreaming}
+              onRegenerateLastResponse={handleRegenerateLastResponse}
               onSaveCardsToRecall={handleSaveCardsToRecall}
               onJumpToAnatomy={(sys) => {
                 setAtlasSystem(sys);
@@ -3296,6 +3582,14 @@ const handleUpdateCourseUploadUnified = (
               onImportCourseUploads={handleImportCourseUploadsToSources}
               onEnrichSource={handleEnrichSource}
               onRestoreAllLectureNotes={handleRestoreAllLectureNotes}
+              aiQuota={aiQuota}
+              dueCardCount={dueCardCount}
+              pendingTaskCount={pendingTaskCount}
+              activeWeakSpotCount={weakSpots.filter((w) => !w.resolved).length}
+              onOpenView={(v, studyLabTab) => {
+                if (studyLabTab) setStudyLabInitialTab(studyLabTab);
+                setActiveView(v);
+              }}
             />
           )}
 
@@ -3659,6 +3953,31 @@ const handleUpdateCourseUploadUnified = (
             />
           )}
 
+          {[
+            "ai_vignettes",
+            "mastery_analytics",
+            "podcast_mode",
+            "peer_discussion",
+            "surgical_masterclass",
+            "atls_resus",
+            "pharmacology_matrix",
+            "ecg_lab",
+            "radiology_pacs",
+            "pediatric_pals",
+            "abg_wizard",
+            "ward_lexicon",
+            "biochem_pathways",
+            "histology_atlas",
+            "physiology_autonomics",
+            "obgyn_ctg",
+            "antimicrobial_guide",
+            "neuro_localizer",
+            "toxicology_antidotes",
+            "medical_genetics",
+            "immunology_lab",
+            "renal_physiology",
+          ].includes(activeView) && (
+            <div className="flex-1 overflow-y-auto min-h-0 w-full">
           {activeView === "ai_vignettes" && (
             <AiVignetteGeneratorView
               onSaveToRecall={(card) => {
@@ -3677,7 +3996,28 @@ const handleUpdateCourseUploadUnified = (
             />
           )}
 
-          {activeView === "mastery_analytics" && <MasteryAnalyticsView />}
+          {activeView === "mastery_analytics" && (
+            <MasteryAnalyticsView
+              decks={decks}
+              cases={cases}
+              exams={exams}
+              weakSpots={weakSpots}
+              studyStats={studyStats}
+              quizzes={quizzes}
+              osceAttempts={osceAttempts}
+              onJumpToView={(v) => setActiveView(v)}
+              onOpenDeck={(deckId) => {
+                setActiveView("recall");
+              }}
+              onOpenCase={(caseId) => {
+                setActiveView("cases");
+              }}
+              onResolveWeakSpot={handleResolveWeakSpot}
+              onStudyWeakSpot={(topic) => {
+                setActiveView("notebook");
+              }}
+            />
+          )}
 
           {activeView === "podcast_mode" && <AudioPodcastView />}
 
@@ -3974,6 +4314,8 @@ const handleUpdateCourseUploadUnified = (
               }}
             />
           )}
+            </div>
+          )}
 
         </main>
       </div>
@@ -4133,8 +4475,28 @@ const handleUpdateCourseUploadUnified = (
         }}
       />
 
+      {globalToast && (
+        <div
+          role="status"
+          className={`fixed right-5 z-50 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-bright)] shadow-xl text-xs font-medium text-[var(--text-primary)] print:hidden animate-fadeIn ${
+            deletedSessionUndo ? "bottom-16" : "bottom-5"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+          <span className="max-w-[260px] truncate">{globalToast}</span>
+          <button
+            type="button"
+            onClick={() => setGlobalToast(null)}
+            aria-label="Dismiss notification"
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {deletedSessionUndo && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xl text-xs text-[var(--text-primary)] print:hidden">
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-bright)] shadow-xl text-xs text-[var(--text-primary)] print:hidden">
           <span className="truncate max-w-[200px]">
             Removed &ldquo;{deletedSessionUndo.title}&rdquo;
           </span>

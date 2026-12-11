@@ -193,8 +193,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               id: "act-cozy-themes",
               group: "Quick Actions" as const,
               title: "Cozy Themes & Accent Colors",
-              subtitle: "Switch between Matcha, Rose Oat, Lavender Mist, Claude & Night themes",
-              keywords: "theme color palette matcha rose lavender claude cozy accent",
+              subtitle: "Switch between Matcha, Rose Oat, Lavender Mist, Warm Ivory & Night themes",
+              keywords: "theme color palette matcha rose lavender ivory cozy accent",
               icon: Palette,
               run: () => {
                 onOpenThemes();
@@ -244,9 +244,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             {
               id: "act-studylab-exam",
               group: "Quick Actions" as const,
-              title: "Study Lab: Timed UWorld / Exam Simulator",
+              title: "Study Lab: Timed Q-Bank / Exam Simulator",
               subtitle: "Build and take timed SBA exam blocks",
-              keywords: "exam simulator uworld timed test qbank",
+              keywords: "exam simulator timed test qbank board",
               icon: Search,
               run: () => {
                 onOpenStudyLabTab("exam_sim");
@@ -559,48 +559,58 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         <div className="max-h-[55vh] overflow-y-auto p-2 space-y-1">
           {filtered.length === 0 ? (
             <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-              No matching command or anatomical structure.
+              No matching command, note, or anatomical structure.
             </div>
           ) : (
             filtered.map((cmd, idx) => {
               const Icon = cmd.icon;
               const isSelected = idx === selectedIndex;
+              const showGroupHeader =
+                idx === 0 || filtered[idx - 1].group !== cmd.group;
               return (
-                <button
-                  key={cmd.id}
-                  type="button"
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  onClick={cmd.run}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-[var(--color-accent-soft)] text-[var(--text-primary)]"
-                      : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        isSelected
-                          ? "bg-[var(--color-accent)] text-white"
-                          : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
+                <React.Fragment key={cmd.id}>
+                  {showGroupHeader && (
+                    <div className="px-2.5 pt-2 pb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                      {cmd.group}
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">{cmd.title}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">
-                        {cmd.subtitle}
+                  )}
+                  <button
+                    type="button"
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    onClick={cmd.run}
+                    className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                        : "border border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                          isSelected
+                            ? "bg-[var(--bg-surface)] border-[var(--border-bright)] text-[var(--color-accent)]"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium truncate">{cmd.title}</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {cmd.subtitle}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">
-                    {cmd.group}
-                  </span>
-                </button>
+                  </button>
+                </React.Fragment>
               );
             })
           )}
+        </div>
+
+        <div className="px-4 py-2 border-t border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 flex items-center justify-between text-[10.5px] text-[var(--text-muted)]">
+          <span>Search workspaces, notes, cases, decks, 3D anatomy &amp; SA lexicon</span>
+          <span className="font-mono hidden sm:inline">↑↓ Navigate · ↵ Open</span>
         </div>
       </div>
     </div>

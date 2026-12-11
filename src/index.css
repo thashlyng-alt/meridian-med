@@ -17,6 +17,15 @@
     --border-dim: #E4EFE6;
     --text-primary: #223028;
     --text-muted: #5F7165;
+    --surface-color: var(--bg-surface);
+    --surface-hover: var(--bg-elevated);
+    --border-color: var(--border-dim);
+    --text-secondary: var(--text-muted);
+    --bg: var(--bg-canvas);
+    --surface: var(--bg-surface);
+    --border: var(--border-dim);
+    --text: var(--text-primary);
+    --accent-glow: var(--color-accent-soft);
   }
 
   [data-theme="matcha-cute"] {
@@ -64,14 +73,14 @@
   }
 
   [data-theme="thea-obsidian"] {
-    --bg-canvas: #0F1115;
-    --bg-sidebar: #14171D;
-    --bg-surface: #171B22;
-    --bg-elevated: #1F242E;
-    --border-bright: #2E3543;
-    --border-dim: #222732;
-    --text-primary: #E6EDF3;
-    --text-muted: #919BA8;
+    --bg-canvas: #131416;
+    --bg-sidebar: #18191D;
+    --bg-surface: #1B1D22;
+    --bg-elevated: #22252C;
+    --border-bright: #343842;
+    --border-dim: #262932;
+    --text-primary: #ECEFF4;
+    --text-muted: #9AA0AA;
   }
 
   [data-theme="notebook-slate"] {
@@ -85,35 +94,40 @@
     --text-muted: #94A3B8;
   }
 
+  [data-accent="studio"] {
+    --meridian-accent: #5C95F5;
+    --color-accent: #5C95F5;
+    --color-accent-soft: rgba(92, 149, 245, 0.11);
+  }
   [data-accent="sage"] {
     --meridian-accent: #2E9E73;
     --color-accent: #2E9E73;
-    --color-accent-soft: rgba(46, 158, 115, 0.13);
+    --color-accent-soft: rgba(46, 158, 115, 0.10);
   }
   [data-accent="rose"] {
     --meridian-accent: #E15B78;
     --color-accent: #E15B78;
-    --color-accent-soft: rgba(225, 91, 120, 0.13);
+    --color-accent-soft: rgba(225, 91, 120, 0.10);
   }
   [data-accent="lavender"] {
     --meridian-accent: #8B6CE8;
     --color-accent: #8B6CE8;
-    --color-accent-soft: rgba(139, 108, 232, 0.13);
+    --color-accent-soft: rgba(139, 108, 232, 0.10);
   }
   [data-accent="indigo"] {
     --meridian-accent: #5B6EE1;
     --color-accent: #5B6EE1;
-    --color-accent-soft: rgba(91, 110, 225, 0.13);
+    --color-accent-soft: rgba(91, 110, 225, 0.10);
   }
   [data-accent="cyan"] {
     --meridian-accent: #0EA5B7;
     --color-accent: #0EA5B7;
-    --color-accent-soft: rgba(14, 165, 183, 0.13);
+    --color-accent-soft: rgba(14, 165, 183, 0.10);
   }
   [data-accent="amber"] {
     --meridian-accent: #D9822B;
     --color-accent: #D9822B;
-    --color-accent-soft: rgba(217, 130, 43, 0.13);
+    --color-accent-soft: rgba(217, 130, 43, 0.10);
   }
 
   html {
@@ -138,7 +152,7 @@
   }
 }
 
-/* Gentle Thinking Wave Animation (NotebookLM-inspired) */
+/* Gentle Thinking Wave Animation */
 @keyframes meridian-dot-wave {
   0%, 60%, 100% {
     transform: translateY(0) scale(0.9);
@@ -200,13 +214,17 @@
   color: transparent;
 }
 
-/* NotebookLM & Editorial Clinical Reading Prose */
+.dark body {
+  letter-spacing: 0.004em;
+}
+
+/* Editorial Clinical Reading Prose */
 .prose-medical {
-  font-size: 15px;
-  line-height: 1.78;
-  letter-spacing: -0.004em;
+  font-size: 14.5px;
+  line-height: 1.72;
+  letter-spacing: -0.002em;
   color: inherit;
-  max-width: 68ch;
+  max-width: 72ch;
 }
 
 .prose-medical > *:first-child {
@@ -216,43 +234,42 @@
 .prose-medical h1,
 .prose-medical h2 {
   font-family: var(--font-display);
-  font-size: 1.14rem;
-  font-weight: 700;
+  font-size: 1.08rem;
+  font-weight: 600;
   letter-spacing: -0.015em;
-  margin-top: 1.45rem;
-  margin-bottom: 0.55rem;
-  padding-left: 0.7rem;
-  border-left: 3px solid var(--color-accent);
+  margin-top: 1.35rem;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border-dim);
   color: var(--text-primary);
 }
 
 .prose-medical h3 {
   font-family: var(--font-display);
-  font-size: 0.99rem;
-  font-weight: 650;
-  margin-top: 1.1rem;
-  margin-bottom: 0.4rem;
-  color: var(--color-accent);
+  font-size: 0.96rem;
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+  color: var(--text-primary);
 }
 
 .prose-medical h4 {
   font-family: var(--font-display);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  margin-top: 0.9rem;
-  margin-bottom: 0.3rem;
+  letter-spacing: 0.02em;
+  margin-top: 0.85rem;
+  margin-bottom: 0.25rem;
   color: var(--text-muted);
 }
 
 .prose-medical p {
-  margin-bottom: 0.85rem;
+  margin-bottom: 0.78rem;
 }
 
 .prose-medical ul,
 .prose-medical ol {
-  margin: 0.5rem 0 1rem 1.3rem;
+  margin: 0.45rem 0 0.9rem 1.25rem;
 }
 
 .prose-medical ul {
@@ -264,41 +281,39 @@
 }
 
 .prose-medical li {
-  margin-bottom: 0.48rem;
-  padding-left: 0.2rem;
+  margin-bottom: 0.42rem;
+  padding-left: 0.15rem;
 }
 
 .prose-medical li::marker {
-  color: var(--color-accent);
+  color: var(--text-muted);
   font-weight: 600;
 }
 
-/* Important Clinical Details stand out in Display Font + Soft Accent Highlight */
+/* Crisp Studio Bold Typography without noisy colored background pilling */
 .prose-medical strong {
-  font-family: var(--font-display);
-  font-weight: 650;
+  font-family: var(--font-sans);
+  font-weight: 600;
   color: var(--text-primary);
-  background-color: var(--color-accent-soft);
-  padding: 0.04rem 0.32rem;
-  border-radius: 5px;
 }
 
 .prose-medical hr {
   border: 0;
   height: 1px;
-  background: linear-gradient(to right, transparent, var(--border-bright), transparent);
-  margin: 1.25rem 0;
+  background: var(--border-dim);
+  margin: 1.15rem 0;
 }
 
-/* Soft Comparison Table */
+/* Crisp Hairline Table */
 .prose-medical table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  margin: 0.25rem 0;
+  margin: 0.35rem 0;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--border-dim);
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
   background-color: var(--bg-surface);
 }
@@ -310,7 +325,7 @@
 
 .prose-medical th,
 .prose-medical td {
-  padding: 0.7rem 0.9rem;
+  padding: 0.6rem 0.85rem;
   text-align: left;
   border-bottom: 1px solid var(--border-dim);
   vertical-align: top;
@@ -326,12 +341,13 @@
 
 .prose-medical code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: 0.84em;
   font-weight: 500;
   background-color: var(--bg-elevated);
-  color: var(--color-accent);
-  padding: 0.15rem 0.42rem;
-  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  color: var(--text-primary);
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
 }
 /* Smooth custom scrollbar */
 ::-webkit-scrollbar {

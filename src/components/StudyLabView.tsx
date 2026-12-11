@@ -2184,7 +2184,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
                     Cross-Workspace System Mastery Heatmap
                   </h3>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Aggregates Active Recall maturity, Quiz/UWorld scores, Case objectives, OSCE attempts, and unresolved Weak Spots.
+                    Aggregates Active Recall maturity, Quiz &amp; Q-Bank scores, Case objectives, OSCE attempts, and unresolved Weak Spots.
                   </p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">

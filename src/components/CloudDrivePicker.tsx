@@ -93,6 +93,8 @@ interface CloudDrivePickerProps {
   allowModelFiles?: boolean;
   defaultProvider?: CloudProviderId;
   contextLabel?: string;
+  headerSlot?: React.ReactNode;
+  maxPdfPages?: number;
 }
 
 type DriveFilter = "all" | "pdf" | "docs" | "models" | "other";
@@ -136,6 +138,8 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
   allowModelFiles = false,
   defaultProvider = "google_drive",
   contextLabel,
+  headerSlot,
+  maxPdfPages = 100,
 }) => {
   const [provider, setProvider] = useState<CloudProviderId>(defaultProvider);
   const [chosenAiAction, setChosenAiAction] = useState<CloudAiAction>(
@@ -400,9 +404,9 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
         `Indexing ${rawFile.name} (${i + 1}/${downloaded.length})...`
       );
       const extracted = await extractAnyFile(rawFile, {
-        maxPdfPages: 220,
+        maxPdfPages,
         onProgress: (done, total) => {
-          setProgressText(`Indexing ${rawFile.name}: page ${done} of ${total}...`);
+          setProgressText(`Indexing ${rawFile.name}: page/slide ${done} of ${total}...`);
         },
       });
 
@@ -781,6 +785,13 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Optional Destination / Organization Controls */}
+        {headerSlot && (
+          <div className="shrink-0 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3">
+            {headerSlot}
+          </div>
+        )}
 
         {/* Main Body */}
         <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-0.5">

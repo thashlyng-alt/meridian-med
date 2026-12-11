@@ -1,6 +1,5 @@
 import React, { useState } from "react";
-import { Sparkles, Brain, CheckCircle2, AlertCircle, RefreshCw, BookmarkPlus, Award } from "lucide-react";
-import type { Flashcard } from "../types";
+import { Sparkles, Brain, CheckCircle2, AlertCircle, RefreshCw, BookmarkPlus, Award, Loader2 } from "lucide-react";
 
 interface GeneratedVignette {
   id: string;
@@ -53,27 +52,46 @@ export const AiVignetteGeneratorView: React.FC<{
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const [savedStatus, setSavedStatus] = useState<Record<string, boolean>>({});
+  const [genError, setGenError] = useState<string | null>(null);
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setIsGenerating(true);
-    setTimeout(() => {
-      const newVignette: GeneratedVignette = {
-        id: `vig_${Date.now()}`,
-        specialty,
-        vignette: `A 45-year-old female presents with progressive fatigue, symmetrical polyarthralgia involving MCP and PIP joints of both hands, and morning stiffness lasting over 90 minutes for the past 3 months. Laboratory tests show positive anti-cyclic citrullinated peptide (anti-CCP) antibodies and elevated ESR.`,
-        options: [
-          "A) Osteoarthritis",
-          "B) Rheumatoid Arthritis",
-          "C) Systemic Lupus Erythematosus",
-          "D) Psoriatic Arthritis"
-        ],
-        correctIndex: 1,
-        explanation: "Symmetrical MCP and PIP joint involvement, morning stiffness > 1 hour, and positive anti-CCP antibodies (highly specific) establish the diagnosis of Rheumatoid Arthritis.",
-        pearl: "Anti-CCP antibodies have a specificity of ~95% for Rheumatoid Arthritis and often appear years before joint erosions."
-      };
-      setVignettes([newVignette, ...vignettes]);
+    setGenError(null);
+    try {
+      const resp = await fetch("/api/ai/quiz-lab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic: `${specialty} Clinical Vignette`,
+          questionCount: 1,
+          difficulty,
+          track: "uct_clinical",
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Failed to generate AI vignette.");
+      }
+      const q = data.questions?.[0];
+      if (q) {
+        const newVignette: GeneratedVignette = {
+          id: `vig_${Date.now()}`,
+          specialty,
+          vignette: q.stem,
+          options: q.options,
+          correctIndex: q.correctIndex,
+          explanation: q.explanation,
+          pearl: q.clinicalPearl,
+        };
+        setVignettes([newVignette, ...vignettes]);
+      } else {
+        throw new Error("No vignette returned from AI.");
+      }
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : "Failed to generate vignette.");
+    } finally {
       setIsGenerating(false);
-    }, 1200);
+    }
   };
 
   const handleSelectAnswer = (vignetteId: string, optionIndex: number) => {
@@ -92,22 +110,22 @@ export const AiVignetteGeneratorView: React.FC<{
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-8 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-8 py-6 space-y-8 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-6">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-2">
             <Sparkles className="w-3.5 h-3.5" />
             <span>AI Clinical Vignette Studio</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">USMLE & Board Clinical Case Generator</h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">Generate high-yield clinical vignettes with differential diagnosis breakdowns & instant recall saving.</p>
+          <h1 className="font-display text-2xl font-bold text-[var(--text-primary)]">USMLE &amp; Board Clinical Case Generator</h1>
+          <p className="text-sm text-[var(--text-muted)] mt-1">Generate high-yield clinical vignettes with differential diagnosis breakdowns &amp; instant recall saving.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={specialty}
             onChange={e => setSpecialty(e.target.value)}
-            className="px-3 py-2 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] text-sm font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-sm font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] cursor-pointer"
           >
             <option value="Cardiology">Cardiology</option>
             <option value="Pulmonology">Pulmonology</option>
@@ -118,88 +136,90 @@ export const AiVignetteGeneratorView: React.FC<{
           </select>
           <button
             type="button"
-            onClick={handleGenerate}
             disabled={isGenerating}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] text-white font-medium shadow-sm hover:opacity-95 transition cursor-pointer disabled:opacity-60"
+            onClick={handleGenerate}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-semibold hover:brightness-110 transition disabled:opacity-60 cursor-pointer"
           >
-            {isGenerating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            <span>{isGenerating ? "Synthesizing..." : "Generate Vignette"}</span>
+            {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            {isGenerating ? "Generating Vignette..." : "Generate New Vignette"}
           </button>
         </div>
       </div>
 
+      {genError && (
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
+          {genError}
+        </div>
+      )}
+
       {/* Vignettes Feed */}
       <div className="space-y-6">
-        {vignettes.map((vig, idx) => {
-          const userAns = selectedAnswers[vig.id];
+        {vignettes.map((vig) => {
+          const chosen = selectedAnswers[vig.id];
           const isRevealed = revealed[vig.id];
           const isSaved = savedStatus[vig.id];
-
           return (
-            <div key={vig.id} className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-              <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-                    Case #{vignettes.length - idx}
-                  </span>
-                  <span className="text-xs font-medium text-[var(--text-secondary)]">{vig.specialty}</span>
-                </div>
+            <div key={vig.id} className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 md:p-8 space-y-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
+                <span className="text-xs font-semibold px-3 py-1 rounded-full bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  {vig.specialty}
+                </span>
                 <button
                   type="button"
-                  onClick={() => handleSaveCard(vig)}
                   disabled={isSaved}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    isSaved
-                      ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                      : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-                  }`}
+                  onClick={() => handleSaveCard(vig)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] transition cursor-pointer disabled:opacity-60"
                 >
-                  {isSaved ? <CheckCircle2 className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                  <span>{isSaved ? "Saved to Active Recall" : "Save to Recall"}</span>
+                  <BookmarkPlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  {isSaved ? "Saved to Recall Deck" : "Save to Recall"}
                 </button>
               </div>
 
-              <p className="text-base text-[var(--text-primary)] leading-relaxed font-serif">{vig.vignette}</p>
+              <p className="text-sm md:text-base font-serif text-[var(--text-primary)] leading-relaxed">
+                {vig.vignette}
+              </p>
 
-              <div className="space-y-2.5 pt-2">
-                {vig.options.map((opt, optIdx) => {
-                  let btnStyle = "border-[var(--border-color)] bg-[var(--surface-hover)] text-[var(--text-primary)]";
-                  if (isRevealed) {
-                    if (optIdx === vig.correctIndex) {
-                      btnStyle = "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold";
-                    } else if (userAns === optIdx) {
-                      btnStyle = "border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-semibold";
+              <div className="space-y-2 pt-2">
+                <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">Select Best Answer:</p>
+                <div className="grid grid-cols-1 gap-2">
+                  {vig.options.map((opt, optIdx) => {
+                    let btnStyle = "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]/50";
+                    if (isRevealed) {
+                      if (optIdx === vig.correctIndex) {
+                        btnStyle = "bg-emerald-500/15 border-emerald-500 text-emerald-800 dark:text-emerald-200 font-semibold";
+                      } else if (chosen === optIdx) {
+                        btnStyle = "bg-rose-500/15 border-rose-500 text-rose-800 dark:text-rose-200";
+                      }
                     }
-                  } else if (userAns === optIdx) {
-                    btnStyle = "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]";
-                  }
-
-                  return (
-                    <button
-                      key={optIdx}
-                      type="button"
-                      onClick={() => handleSelectAnswer(vig.id, optIdx)}
-                      className={`w-full text-left px-4 py-3 rounded-xl border text-sm transition cursor-pointer flex items-center justify-between ${btnStyle}`}
-                    >
-                      <span>{opt}</span>
-                      {isRevealed && optIdx === vig.correctIndex && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 ml-2" />
-                      )}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        onClick={() => !isRevealed && handleSelectAnswer(vig.id, optIdx)}
+                        className={`w-full text-left p-3.5 rounded-2xl border text-xs md:text-sm transition cursor-pointer flex items-center justify-between gap-3 ${btnStyle}`}
+                      >
+                        <span>{opt}</span>
+                        {isRevealed && optIdx === vig.correctIndex && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {isRevealed && (
-                <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/40 p-4 space-y-3 mt-4 animate-fadeIn">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-                    <Brain className="w-4 h-4" />
-                    <span>Expert Rationale & Clinical Pearl</span>
+                <div className="rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/20 p-5 space-y-3 animate-in fade-in duration-200">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-[var(--color-accent)]">Clinical Rationale &amp; Explanation</p>
+                    <p className="text-xs md:text-sm text-[var(--text-primary)] leading-relaxed">{vig.explanation}</p>
                   </div>
-                  <p className="text-sm text-[var(--text-primary)] leading-relaxed">{vig.explanation}</p>
-                  <div className="pt-2 border-t border-[var(--color-accent)]/20 text-xs font-medium text-[var(--text-secondary)]">
-                    <span className="font-bold text-[var(--color-accent)]">High-Yield Pearl:</span> {vig.pearl}
-                  </div>
+                  {vig.pearl && (
+                    <div className="pt-2 border-t border-[var(--color-accent)]/20 space-y-1">
+                      <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">High-Yield Board Pearl</p>
+                      <p className="text-xs md:text-sm text-[var(--text-primary)] leading-relaxed">{vig.pearl}</p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

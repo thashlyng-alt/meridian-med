@@ -136,9 +136,16 @@ export const RenalPhysiologyView: React.FC<{
   const [hematocrit, setHematocrit] = useState<number>(0.45); // 45%
 
   const clearanceResults = useMemo(() => {
-    const gfr = (uInulin * urineFlowV) / pInulin; // mL/min
-    const rpf = (uPah * urineFlowV) / pPah; // mL/min
-    const rbf = rpf / (1 - hematocrit);
+    const safePInulin = Math.max(0.01, Number.isFinite(pInulin) ? pInulin : 1);
+    const safePPah = Math.max(0.01, Number.isFinite(pPah) ? pPah : 1);
+    const safeHct = Math.min(0.85, Math.max(0.05, Number.isFinite(hematocrit) ? hematocrit : 0.45));
+    const safeUInulin = Math.max(0, Number.isFinite(uInulin) ? uInulin : 0);
+    const safeUPah = Math.max(0, Number.isFinite(uPah) ? uPah : 0);
+    const safeV = Math.max(0, Number.isFinite(urineFlowV) ? urineFlowV : 0);
+
+    const gfr = (safeUInulin * safeV) / safePInulin; // mL/min
+    const rpf = (safeUPah * safeV) / safePPah; // mL/min
+    const rbf = rpf / (1 - safeHct);
     const ff = rpf > 0 ? (gfr / rpf) * 100 : 0; // %
 
     return {

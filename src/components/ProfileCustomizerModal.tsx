@@ -879,7 +879,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                       Cozy Themes &amp; Appearance
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)]">
-                      Customize Matcha, Rose Oat, Lavender Mist, Claude Warm &amp; Night themes
+                      Customize Matcha, Rose Oat, Lavender Mist, Warm Ivory &amp; Night themes
                     </span>
                   </div>
                   <div className="flex items-center gap-2">

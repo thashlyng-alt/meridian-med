@@ -251,20 +251,20 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
 
   const saveSingleQuestionToRecall = (q: ExamQuestion) => {
     const correctOpt = q.options.find((o) => o.isCorrect);
-    const front = `UWorld Qbank (${q.system}): ${q.question}`;
+    const front = `Clinical Q-Bank (${q.system}): ${q.question}`;
     const back = `Correct Answer: ${correctOpt?.text || ""}\n\nExplanation: ${q.explanation}`;
     const pearl = q.educationalObjective;
 
     if (onSaveCardsToRecall) {
       onSaveCardsToRecall(
-        "UWorld Qbank High-Yield Exam Review",
+        "Clinical Q-Bank High-Yield Exam Review",
         "Board Exam Prep",
         [
           {
             front,
             back,
             clinicalPearl: pearl,
-            highYieldTag: "UWorld High-Yield",
+            highYieldTag: "Q-Bank High-Yield",
           },
         ]
       );
@@ -277,7 +277,9 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
       const raw = localStorage.getItem("meridian_med_decks_v2");
       const decks = raw ? JSON.parse(raw) : [];
       const targetDeck = decks.find(
-        (d: any) => d.title === "UWorld Qbank High-Yield Exam Review"
+        (d: any) =>
+          d.title === "Clinical Q-Bank High-Yield Exam Review" ||
+          d.title === "UWorld Qbank High-Yield Exam Review"
       );
 
       const newCard = {
@@ -285,7 +287,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
         front,
         back,
         clinicalPearl: pearl,
-        highYieldTag: "UWorld High-Yield",
+        highYieldTag: "Q-Bank High-Yield",
         intervalDays: 1,
         easeFactor: 2.5,
         reviews: 0,
@@ -296,7 +298,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
       } else {
         decks.unshift({
           id: `deck-${Date.now()}`,
-          title: "UWorld Qbank High-Yield Exam Review",
+          title: "Clinical Q-Bank High-Yield Exam Review",
           specialty: "Board Exam Prep",
           cards: [newCard],
         });
@@ -318,15 +320,15 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     const cards = missedQuestions.map((q) => {
       const correctOpt = q.options.find((o) => o.isCorrect);
       return {
-        front: `UWorld Qbank (${q.system}): ${q.question}`,
+        front: `Clinical Q-Bank (${q.system}): ${q.question}`,
         back: `Correct Answer: ${correctOpt?.text || ""}\n\nExplanation: ${q.explanation}`,
         clinicalPearl: q.educationalObjective,
-        highYieldTag: "UWorld Missed Review",
+        highYieldTag: "Q-Bank Missed Review",
       };
     });
 
     if (onSaveCardsToRecall) {
-      onSaveCardsToRecall("UWorld Qbank High-Yield Exam Review", "Board Exam Prep", cards);
+      onSaveCardsToRecall("Clinical Q-Bank High-Yield Exam Review", "Board Exam Prep", cards);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 3500);
       return;
@@ -336,7 +338,9 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
       const raw = localStorage.getItem("meridian_med_decks_v2");
       const decks = raw ? JSON.parse(raw) : [];
       const targetDeck = decks.find(
-        (d: any) => d.title === "UWorld Qbank High-Yield Exam Review"
+        (d: any) =>
+          d.title === "Clinical Q-Bank High-Yield Exam Review" ||
+          d.title === "UWorld Qbank High-Yield Exam Review"
       );
       const newCards = cards.map((c, idx) => ({
         id: `card-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
@@ -351,7 +355,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
       } else {
         decks.unshift({
           id: `deck-${Date.now()}`,
-          title: "UWorld Qbank High-Yield Exam Review",
+          title: "Clinical Q-Bank High-Yield Exam Review",
           specialty: "Board Exam Prep",
           cards: newCards,
         });
@@ -391,13 +395,13 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5 sm:space-y-2">
             <div className="flex items-center gap-2 text-[var(--color-accent)] text-[11px] sm:text-xs font-semibold tracking-wider uppercase">
-              <Stethoscope className="w-4 h-4 shrink-0" /> UWorld Custom Qbank &amp; Timed Exam Builder
+              <Stethoscope className="w-4 h-4 shrink-0" /> Custom Clinical Q-Bank &amp; Timed Exam Builder
             </div>
             <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight">
-              UWorld Board Simulator &amp; Practice Exams
+              Clinical Board Simulator &amp; Practice Exams
             </h1>
             <p className="text-[var(--text-muted)] max-w-2xl text-xs sm:text-sm leading-relaxed">
-              Build customized practice blocks by system, import your Claude MCQ banks, test in Tutor or Timed Exam mode, use strikeout tools, and save high-yield pearls.
+              Build customized practice blocks by system, import external HTML or JSON MCQ banks, test in Tutor or Timed Exam mode, use strikeout tools, and save high-yield pearls.
             </p>
           </div>
         </div>
@@ -409,11 +413,11 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
             Create Custom Qbank Test Session
           </h2>
           <div className="space-y-4">
-            {/* Claude MCQ Bank Dropzone / File Picker */}
+            {/* External MCQ Bank Dropzone / File Picker */}
             <div className="p-3.5 sm:p-4 rounded-xl border border-dashed border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--text-primary)]">
-                  Import Claude / External Q-Bank (.html, .txt, .json)
+                  Import External Q-Bank (.html, .txt, .json)
                 </span>
                 <input
                   ref={fileInputRef}
@@ -432,7 +436,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 </button>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Drop your Claude-generated HTML banks (e.g. <code>Case_14_17_MCQ_Bank</code>). Parses client-side and cloud-syncs across your devices!
+                Drop your exported HTML or JSON MCQ banks (e.g. <code>Case_14_17_MCQ_Bank</code>). Parses client-side and cloud-syncs across your devices!
               </p>
               {importStatus && (
                 <p className="text-xs font-medium text-[var(--color-accent)]">
@@ -483,7 +487,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                   <option value="Infectious Disease">Infectious Disease</option>
                 </optgroup>
                 {customBanks.length > 0 && (
-                  <optgroup label="Your Imported Claude Banks">
+                  <optgroup label="Your Imported Q-Banks">
                     {customBanks.map((b) => (
                       <option key={b.title} value={`Bank: ${b.title}`}>
                         {b.title} ({b.questions.length} Qs · {b.system})

@@ -81,56 +81,56 @@ export const GRAYS_PRACTICAL_PRESETS: Array<{
     label: "Ch.3 Safe Triangle & Intercostal VAN",
     region: "thorax",
     prompt:
-      "Gray's Anatomy for Students Ch. 3 Thorax: Intercostal space musculature, subcostal groove neurovascular bundle ordering (Vein-Artery-Nerve superior to inferior), Safe Triangle chest drain placement above rib 5/6.",
+      "Regional Anatomy Ch. 3 Thorax: Intercostal space musculature, subcostal groove neurovascular bundle ordering (Vein-Artery-Nerve superior to inferior), Safe Triangle chest drain placement above rib 5/6.",
   },
   {
     id: "cardiac_valves_cond",
     label: "Ch.3 Cardiac Valves & Conduction",
     region: "thorax",
     prompt:
-      "Gray's Anatomy for Students Ch. 3 Thorax: Auscultation sites vs anatomical valve positions (Aortic 2nd RICS, Pulmonary 2nd LICS, Tricuspid 4th-5th LICS, Mitral 5th ICS MCL), fibrous skeleton, SA/AV nodes & Bundle of His.",
+      "Regional Anatomy Ch. 3 Thorax: Auscultation sites vs anatomical valve positions (Aortic 2nd RICS, Pulmonary 2nd LICS, Tricuspid 4th-5th LICS, Mitral 5th ICS MCL), fibrous skeleton, SA/AV nodes & Bundle of His.",
   },
   {
     id: "circle_of_willis",
     label: "Ch.8 Circle of Willis & Dural Sinuses",
     region: "head_neck",
     prompt:
-      "Gray's Anatomy for Students Ch. 8 Head & Neck: Cerebral arterial circle (ICA, ACA, ACom, MCA, PCom, PCA, Basilar), dural reflections (falx cerebri, tentorium cerebelli) & superior sagittal/transverse venous sinuses.",
+      "Regional Anatomy Ch. 8 Head & Neck: Cerebral arterial circle (ICA, ACA, ACom, MCA, PCom, PCA, Basilar), dural reflections (falx cerebri, tentorium cerebelli) & superior sagittal/transverse venous sinuses.",
   },
   {
     id: "brachial_plexus_arm",
     label: "Ch.7 Brachial Plexus & Upper Limb",
     region: "upper_limb",
     prompt:
-      "Gray's Anatomy for Students Ch. 7 Upper Limb: Roots C5-T1 between scalenes, trunks posterior to clavicle, cords around axillary artery, Axillary nerve (surgical neck), Radial nerve (radial groove), Median & Ulnar palsies.",
+      "Regional Anatomy Ch. 7 Upper Limb: Roots C5-T1 between scalenes, trunks posterior to clavicle, cords around axillary artery, Axillary nerve (surgical neck), Radial nerve (radial groove), Median & Ulnar palsies.",
   },
   {
     id: "femoral_sciatic_leg",
     label: "Ch.6 Femoral Triangle & Sciatic Nerve",
     region: "lower_limb",
     prompt:
-      "Gray's Anatomy for Students Ch. 6 Lower Limb: Femoral triangle borders (inguinal ligament, sartorius, adductor longus), NAVEL lateral-to-medial neurovascular arrangement, femoral sheath, sciatic nerve course & common fibular palsy at fibular neck.",
+      "Regional Anatomy Ch. 6 Lower Limb: Femoral triangle borders (inguinal ligament, sartorius, adductor longus), NAVEL lateral-to-medial neurovascular arrangement, femoral sheath, sciatic nerve course & common fibular palsy at fibular neck.",
   },
   {
     id: "portal_triad_celiac",
     label: "Ch.4 Portal Triad & Celiac Trunk",
     region: "abdomen",
     prompt:
-      "Gray's Anatomy for Students Ch. 4 Abdomen: Hepatoduodenal ligament (Portal Vein posterior, Hepatic Artery Proper anterior-left, Common Bile Duct anterior-right), Epiploic foramen of Winslow, Pringle maneuver, Celiac trifurcation.",
+      "Regional Anatomy Ch. 4 Abdomen: Hepatoduodenal ligament (Portal Vein posterior, Hepatic Artery Proper anterior-left, Common Bile Duct anterior-right), Epiploic foramen of Winslow, Pringle maneuver, Celiac trifurcation.",
   },
   {
     id: "ureter_pelvis",
     label: "Ch.5 Pelvic Floor & Ureter Crossings",
     region: "pelvis",
     prompt:
-      "Gray's Anatomy for Students Ch. 5 Pelvis & Perineum: Levator ani pelvic diaphragm, ureteric constrictions, uterine artery/vas deferens crossing ureter ('water under bridge'), obturator neurovascular canal.",
+      "Regional Anatomy Ch. 5 Pelvis & Perineum: Levator ani pelvic diaphragm, ureteric constrictions, uterine artery/vas deferens crossing ureter ('water under bridge'), obturator neurovascular canal.",
   },
   {
     id: "female_pelvis_perineum",
     label: "Ch.5 Female Genitalia & Perineum",
     region: "pelvis",
     prompt:
-      "Gray's Anatomy for Students Ch. 5 Pelvis & Perineum: Anteverted uterus, Fallopian tubes, ovaries & suspensory ligaments, broad/round/uterosacral ligaments, vaginal fornices & Pouch of Douglas, plus vulva (mons pubis, labia majora/minora, clitoral body/glans/crura, vestibular bulbs, Bartholin glands, perineal body) and pudendal neurovascular supply.",
+      "Regional Anatomy Ch. 5 Pelvis & Perineum: Anteverted uterus, Fallopian tubes, ovaries & suspensory ligaments, broad/round/uterosacral ligaments, vaginal fornices & Pouch of Douglas, plus vulva (mons pubis, labia majora/minora, clitoral body/glans/crura, vestibular bulbs, Bartholin glands, perineal body) and pudendal neurovascular supply.",
   },
 ];
 
@@ -143,7 +143,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "head_neck",
-    graysChapter: "Gray's Ch. 8 · Head & Neck",
+    graysChapter: "Atlas Ch. 8 · Head & Neck",
     surfaceAnatomy:
       "Frontal, parietal, temporal & occipital lobes fill the cranial vault above the tentorium cerebelli; central sulcus divides motor & sensory strips.",
     relations:
@@ -161,7 +161,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "head_neck",
-    graysChapter: "Gray's Ch. 8 · Head & Neck",
+    graysChapter: "Atlas Ch. 8 · Head & Neck",
     surfaceAnatomy:
       "Encircles optic chiasm & pituitary stalk in interpeduncular cistern; superior sagittal sinus tracks the midline sagittal suture.",
     relations:
@@ -179,7 +179,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "head_neck",
-    graysChapter: "Gray's Ch. 8 · Head & Neck",
+    graysChapter: "Atlas Ch. 8 · Head & Neck",
     surfaceAnatomy:
       "Posterior cranial fossa inferior to external occipital protuberance (inion) and superior nuchal line.",
     relations:
@@ -196,7 +196,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "back",
-    graysChapter: "Gray's Ch. 2 · Back & Ch. 3",
+    graysChapter: "Atlas Ch. 2 · Back & Ch. 3",
     surfaceAnatomy:
       "Conus medullaris terminates at L1–L2 (adults); dural sac ends at S2; Tuffier line (iliac crests) marks L4–L5 interspace.",
     relations:
@@ -214,7 +214,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "upper_limb",
-    graysChapter: "Gray's Ch. 7 · Upper Limb",
+    graysChapter: "Atlas Ch. 7 · Upper Limb",
     surfaceAnatomy:
       "Roots emerge between anterior & middle scalenes in posterior neck triangle; trunks pass posterior to clavicle midpoint into axilla.",
     relations:
@@ -231,7 +231,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "nervous",
     systemLabel: "Nervous System",
     graysRegion: "lower_limb",
-    graysChapter: "Gray's Ch. 6 · Lower Limb",
+    graysChapter: "Atlas Ch. 6 · Lower Limb",
     surfaceAnatomy:
       "Exits pelvis inferior to piriformis in lower-medial gluteal quadrant, descends posterior thigh, bifurcates at superior popliteal fossa.",
     relations:
@@ -250,7 +250,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax",
+    graysChapter: "Atlas Ch. 3 · Thorax",
     surfaceAnatomy:
       "Apex beat at left 5th intercostal space, midclavicular line; right border tracks 3rd–6th right costal cartilages.",
     relations:
@@ -268,7 +268,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax",
+    graysChapter: "Atlas Ch. 3 · Thorax",
     surfaceAnatomy:
       "Auscultation sites: Aortic 2nd RICS, Pulmonary 2nd LICS, Tricuspid 4th–5th LICS, Mitral 5th ICS MCL.",
     relations:
@@ -286,7 +286,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3–4 · Thorax & Abdomen",
+    graysChapter: "Atlas Ch. 3–4 · Thorax & Abdomen",
     surfaceAnatomy:
       "Arch begins and ends at Sternal Angle of Louis (T4–T5); aortic hiatus at T12; bifurcates into common iliacs at L4 (umbilicus).",
     relations:
@@ -303,7 +303,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3–4 · Thorax & Abdomen",
+    graysChapter: "Atlas Ch. 3–4 · Thorax & Abdomen",
     surfaceAnatomy:
       "SVC enters RA at 3rd right costal cartilage; IVC pierces central tendon of diaphragm at T8 just right of midline.",
     relations:
@@ -320,7 +320,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax",
+    graysChapter: "Atlas Ch. 3 · Thorax",
     surfaceAnatomy:
       "Safe Triangle for chest drain: lateral pectoralis major, anterior latissimus dorsi, 5th intercostal space (nipple line).",
     relations:
@@ -337,7 +337,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "cardiovascular",
     systemLabel: "Cardiovascular",
     graysRegion: "lower_limb",
-    graysChapter: "Gray's Ch. 6 · Lower Limb",
+    graysChapter: "Atlas Ch. 6 · Lower Limb",
     surfaceAnatomy:
       "Mid-inguinal point (halfway between ASIS & pubic symphysis) marks femoral artery pulse; great saphenous vein runs anterior to medial malleolus.",
     relations:
@@ -357,7 +357,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "respiratory",
     systemLabel: "Respiratory",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax & Neck",
+    graysChapter: "Atlas Ch. 3 · Thorax & Neck",
     surfaceAnatomy:
       "Cricoid cartilage at C6; tracheal bifurcation (carina) aligns anteriorly with Sternal Angle of Louis (T4–T5).",
     relations:
@@ -374,7 +374,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "respiratory",
     systemLabel: "Respiratory",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax",
+    graysChapter: "Atlas Ch. 3 · Thorax",
     surfaceAnatomy:
       "Apex rises 2–3 cm above medial 1/3 clavicle; Oblique fissure follows T3 spinous process to 6th costal cartilage; Pleural reflection hits ribs 8 (MCL), 10 (MAL), 12 (spine).",
     relations:
@@ -391,7 +391,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "respiratory",
     systemLabel: "Respiratory",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax",
+    graysChapter: "Atlas Ch. 3 · Thorax",
     surfaceAnatomy:
       "Right dome rises to 5th rib MCL (higher than left due to liver). Hiatuses: IVC (T8), Esophagus (T10), Aorta (T12).",
     relations:
@@ -410,7 +410,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "digestive",
     systemLabel: "Digestive & Hepatobiliary",
     graysRegion: "abdomen",
-    graysChapter: "Gray's Ch. 4 · Abdomen",
+    graysChapter: "Atlas Ch. 4 · Abdomen",
     surfaceAnatomy:
       "Gallbladder fundus sits at tip of 9th right costal cartilage where lateral rectus margin meets costal arch (Murphy point).",
     relations:
@@ -428,7 +428,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "digestive",
     systemLabel: "Digestive & Hepatobiliary",
     graysRegion: "abdomen",
-    graysChapter: "Gray's Ch. 4 · Abdomen",
+    graysChapter: "Atlas Ch. 4 · Abdomen",
     surfaceAnatomy:
       "Lies along the Transpyloric Plane (L1, halfway between jugular notch & pubic symphysis).",
     relations:
@@ -445,7 +445,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "digestive",
     systemLabel: "Digestive & Hepatobiliary",
     graysRegion: "abdomen",
-    graysChapter: "Gray's Ch. 4 · Abdomen",
+    graysChapter: "Atlas Ch. 4 · Abdomen",
     surfaceAnatomy:
       "Cardia at T11; Pylorus & pancreatic neck on L1 transpyloric plane; Spleen deep to left ribs 9–11.",
     relations:
@@ -462,7 +462,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "digestive",
     systemLabel: "Digestive & Hepatobiliary",
     graysRegion: "abdomen",
-    graysChapter: "Gray's Ch. 4 · Abdomen",
+    graysChapter: "Atlas Ch. 4 · Abdomen",
     surfaceAnatomy:
       "Mesenteric root runs obliquely from L2 left to right sacroiliac joint; McBurney point is 1/3 from right ASIS to umbilicus.",
     relations:
@@ -481,7 +481,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Renal & Urinary",
     graysRegion: "abdomen",
-    graysChapter: "Gray's Ch. 4 · Posterior Abdomen",
+    graysChapter: "Atlas Ch. 4 · Posterior Abdomen",
     surfaceAnatomy:
       "Hila align with L1 transpyloric plane; Left T11–L2, Right T12–L3 (lower due to liver). Hilum anterior -> posterior: Vein, Artery, Pelvis (V-A-P).",
     relations:
@@ -498,7 +498,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Renal & Urinary",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum",
+    graysChapter: "Atlas Ch. 5 · Pelvis & Perineum",
     surfaceAnatomy:
       "Ureters descend along tips of L2–L5 transverse processes and cross pelvic brim over common iliac bifurcation.",
     relations:
@@ -515,7 +515,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Pelvis & Perineum",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum",
+    graysChapter: "Atlas Ch. 5 · Pelvis & Perineum",
     surfaceAnatomy:
       "Muscular sling spanning posterior pubis to ischial spine & coccyx (arcus tendineus).",
     relations:
@@ -532,7 +532,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Genitourinary & Pelvis",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Female Internal Genitalia",
+    graysChapter: "Atlas Ch. 5 · Pelvis & Perineum — Female Internal Genitalia",
     surfaceAnatomy:
       "Anteverted & anteflexed uterus sits posterosuperior to bladder; uterine fundus palpated suprapubic in pregnancy >12 weeks; adnexa assessed on bimanual exam in lateral fornices.",
     relations:
@@ -550,7 +550,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Genitourinary & Pelvis",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Female External Genitalia",
+    graysChapter: "Atlas Ch. 5 · Pelvis & Perineum — Female External Genitalia",
     surfaceAnatomy:
       "Mons pubis overlies the pubic symphysis; paired labia majora enclose the pudendal cleft; labia minora bifurcate anteriorly to form the clitoral prepuce (hood) & frenulum around the glans clitoridis and join posteriorly at the fourchette. Within the vestibule sit the external urethral orifice (~2.5 cm below clitoris) and vaginal introitus.",
     relations:
@@ -568,7 +568,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "renal",
     systemLabel: "Genitourinary & Pelvis",
     graysRegion: "pelvis",
-    graysChapter: "Gray's Ch. 5 · Pelvis & Perineum — Male Reproductive Organs",
+    graysChapter: "Atlas Ch. 5 · Pelvis & Perineum — Male Reproductive Organs",
     surfaceAnatomy:
       "Prostate base abuts bladder neck; posterior/peripheral lobe palpated via Digital Rectal Examination (DRE); testes reside in scrotum suspended by spermatic cord; penile urethra exits external meatus.",
     relations:
@@ -588,7 +588,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "skeletal",
     systemLabel: "Skeletal System",
     graysRegion: "back",
-    graysChapter: "Gray's Ch. 2 & 3 · Axial Skeleton",
+    graysChapter: "Atlas Ch. 2 & 3 · Axial Skeleton",
     surfaceAnatomy:
       "C7 vertebra prominens, T3 scapular spine, T4–T5 Sternal Angle of Louis (2nd costal cartilage), T7 inferior scapular angle, L4 supracristal plane.",
     relations:
@@ -605,7 +605,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "skeletal",
     systemLabel: "Skeletal System",
     graysRegion: "upper_limb",
-    graysChapter: "Gray's Ch. 7 · Upper Limb",
+    graysChapter: "Atlas Ch. 7 · Upper Limb",
     surfaceAnatomy:
       "Acromion, deltoid tuberosity, medial/lateral epicondyles, olecranon, radial styloid (distal to ulnar styloid) & anatomical snuffbox.",
     relations:
@@ -622,7 +622,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "skeletal",
     systemLabel: "Skeletal System",
     graysRegion: "lower_limb",
-    graysChapter: "Gray's Ch. 6 · Lower Limb",
+    graysChapter: "Atlas Ch. 6 · Lower Limb",
     surfaceAnatomy:
       "Greater trochanter, femoral condyles, patella, tibial tuberosity, anterior shin crest, medial & lateral (lower) malleoli.",
     relations:
@@ -641,7 +641,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "muscular",
     systemLabel: "Muscular System",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 & 4 · Thoracic/Abdominal Wall",
+    graysChapter: "Atlas Ch. 3 & 4 · Thoracic/Abdominal Wall",
     surfaceAnatomy:
       "Deltopectoral groove transmits cephalic vein; linea semilunaris marks lateral border of rectus abdominis (Murphy point intersects costal margin).",
     relations:
@@ -659,7 +659,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "muscular",
     systemLabel: "Muscular System",
     graysRegion: "upper_limb",
-    graysChapter: "Gray's Ch. 7 · Upper Limb",
+    graysChapter: "Atlas Ch. 7 · Upper Limb",
     surfaceAnatomy:
       "Biceps belly & bicipital aponeurosis roof cubital fossa (protects brachial artery & median nerve); brachioradialis frames lateral cubital fossa.",
     relations:
@@ -676,7 +676,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "muscular",
     systemLabel: "Muscular System",
     graysRegion: "lower_limb",
-    graysChapter: "Gray's Ch. 6 · Lower Limb",
+    graysChapter: "Atlas Ch. 6 · Lower Limb",
     surfaceAnatomy:
       "Quadriceps tendon inserts via patella & patellar ligament into tibial tuberosity (L3–L4 patellar reflex); Gastrocnemius-soleus forms Achilles tendon (S1–S2).",
     relations:
@@ -747,7 +747,7 @@ export const STRUCTURE_CATALOG: Record<string, AnatomicalStructureInfo> = {
     system: "integumentary",
     systemLabel: "Integumentary System",
     graysRegion: "thorax",
-    graysChapter: "Gray's Ch. 3 · Thorax — Pectoral Girdle & Breast",
+    graysChapter: "Atlas Ch. 3 · Thorax — Pectoral Girdle & Breast",
     surfaceAnatomy:
       "Extends vertically from 2nd to 6th ribs, and horizontally from lateral sternal border to midaxillary line with axillary tail of Spence piercing deep fascia.",
     relations:

@@ -28,6 +28,7 @@ import {
   Compass,
   Copy,
   Download,
+  Eye,
   FileCheck2,
   FileText,
   Film,
@@ -50,6 +51,7 @@ import {
   Presentation,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Table2,
@@ -59,10 +61,12 @@ import {
   Info,
   Upload,
   Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useFocusTimer } from "../FocusTimerContext";
 import type {
+  AiQuotaSnapshot,
   AttachmentPayload,
   BodySystemId,
   ChatMessage,
@@ -77,6 +81,7 @@ import type {
   TutorMode,
   UserProfile,
   WeakSpotTopic,
+  WorkspaceView,
 } from "../types";
 import {
   MODE_META,
@@ -109,6 +114,7 @@ interface NotebookWorkspaceProps {
   onDeleteSource: (id: string) => void;
   onTogglePinSource?: (id: string) => void;
   onMoveSource?: (id: string, dir: "up" | "down") => void;
+  onUpdateSource?: (id: string, patch: { title?: string; content?: string }) => void;
   onSystemFocusChange: (sys: BodySystemId) => void;
   onModeChange: (mode: TutorMode) => void;
   onTrackChange: (track: ExamTrack) => void;
@@ -119,6 +125,8 @@ interface NotebookWorkspaceProps {
     overrideMode?: TutorMode,
     contextDirective?: string
   ) => void;
+  onStopStreaming?: () => void;
+  onRegenerateLastResponse?: () => void;
   onSaveCardsToRecall: (
     title: string,
     specialty: string,
@@ -143,6 +151,11 @@ interface NotebookWorkspaceProps {
   onImportCourseUploads?: (uploads: CourseUpload[]) => void;
   onEnrichSource?: (sourceId: string) => void;
   onRestoreAllLectureNotes?: () => void;
+  aiQuota?: AiQuotaSnapshot;
+  dueCardCount?: number;
+  pendingTaskCount?: number;
+  activeWeakSpotCount?: number;
+  onOpenView?: (view: WorkspaceView, studyLabTab?: "quiz" | "exam_sim" | "focus_stats") => void;
 }
 
 export interface SavedStudioEntry {
@@ -214,38 +227,139 @@ type LearningLensId =
 const LEARNING_LENSES: Array<{
   id: LearningLensId;
   label: string;
+  hint: string;
   directive?: string;
 }> = [
-  { id: "standard", label: "Standard AMBOSS" },
+  {
+    id: "standard",
+    label: "Standard Clinical",
+    hint: "Balanced structure: mechanism, features, diagnostics & management",
+  },
   {
     id: "feynman",
     label: "Feynman Simple",
+    hint: "Plain-English intuition & everyday analogies before technical terms",
     directive:
       "LEARNING LENS — FEYNMAN SIMPLE: Explain using crystal-clear plain-English intuition, everyday clinical analogies, and zero unnecessary jargon before tying back to key exam terms.",
   },
   {
     id: "mechanism",
     label: "Deep Mechanism",
+    hint: "Cellular physiology, receptor pathways & biochemical cascades",
     directive:
       "LEARNING LENS — DEEP MECHANISM: Emphasize first-principles cellular physiology, receptor pathways, biochemical cascades, and why each sign or lab change occurs.",
   },
   {
     id: "ward_pitch",
     label: "60s Ward Pitch",
+    hint: "Ultra-concise Groote Schuur bedside round summary & STG plan",
     directive:
       "LEARNING LENS — 60s WARD ROUND PITCH: Be ultra-concise, scannable, and practical for groote schuur ward presentation — Lead with 1-line assessment, critical investigations, and SA STG first-line plan.",
   },
   {
     id: "exam_traps",
     label: "Examiner Traps",
+    hint: "High-yield distractors, look-alike differentials & next-best-step pivots",
     directive:
       "LEARNING LENS — BOARD EXAMINER TRAPS: Focus sharply on look-alike differentials, classic exam distractors, contraindications, and subtle next-best-step pivots.",
   },
 ];
 
-const FOLLOWUP_SUGGESTIONS = [
-  "Contrast top differentials in a table",
-  "Summarize SA STG first-line plan & traps",
+function buildSmartFollowups(content: string, track: ExamTrack): string[] {
+  const lower = content.toLowerCase();
+  const isPreClin =
+    track === "uct_preclin" ||
+    /\b(embryo|ontogeny|histolog|pathway|enzyme|receptor|transcription|anatomy|nerve|muscle|wave|progenitor)\b/.test(
+      lower
+    );
+  const hasClinicalTx =
+    /\b(treatment|management|dose|stg|antibiotic|insulin|diuretic|prognosis|emergency|resus)\b/.test(
+      lower
+    );
+
+  if (isPreClin && !hasClinicalTx) {
+    return [
+      "Walk me through this mechanism step-by-step",
+      "Contrast the key stages or structures in a table",
+      "What are the top 3 exam traps on this topic?",
+    ];
+  }
+  return [
+    "Contrast top differentials in a table",
+    "Summarize SA STG first-line plan & doses",
+    "Quiz me on red flags & next best step",
+  ];
+}
+
+interface SlashCommandItem {
+  cmd: string;
+  label: string;
+  description: string;
+  mode: TutorMode;
+  lensId?: LearningLensId;
+  prompt: string;
+}
+
+const SLASH_COMMANDS: SlashCommandItem[] = [
+  {
+    cmd: "/outcomes",
+    label: "Learning Outcomes Breakdown",
+    description: "Map key lecture points cleanly to learning outcomes",
+    mode: "synthesis",
+    prompt:
+      "Give me a structured breakdown of all key points in my active sources aligned clearly with their learning outcomes, pathophysiology mechanisms, and high-yield exam takeaways.",
+  },
+  {
+    cmd: "/ddx",
+    label: "Differential Diagnosis Matrix",
+    description: "Contrast top differentials & discriminating features in a table",
+    mode: "synthesis",
+    prompt:
+      "Build a high-yield differential diagnosis comparison table from my active sources, showing key discriminating clinical features, bedside signs, and gold-standard investigations.",
+  },
+  {
+    cmd: "/stg",
+    label: "SA STG & EML Plan",
+    description: "First-line South African management, doses & red flags",
+    mode: "synthesis",
+    prompt:
+      "Summarize the South African STG / EML first-line diagnostic workup, drug choices, escalation triggers, and critical red flags for the conditions in my active sources.",
+  },
+  {
+    cmd: "/traps",
+    label: "Board Examiner Traps",
+    description: "Classic distractors, look-alikes & next-best-step pivots",
+    mode: "synthesis",
+    lensId: "exam_traps",
+    prompt:
+      "Identify the top examiner traps, look-alike conditions, contraindications, and subtle next-best-step pivots tested from my active sources.",
+  },
+  {
+    cmd: "/sba",
+    label: "3 Rapid-Fire SBAs",
+    description: "Interactive board-style vignettes before revealing answers",
+    mode: "drill",
+    prompt:
+      "Test me with 3 rapid-fire single-best-answer clinical vignettes grounded in my active sources. Wait for my answers before revealing the explanations.",
+  },
+  {
+    cmd: "/ward",
+    label: "60s Ward Round Pitch",
+    description: "Concise Groote Schuur bedside presentation summary",
+    mode: "synthesis",
+    lensId: "ward_pitch",
+    prompt:
+      "Condense the core clinical takeaways from my active sources into a crisp 60-second Groote Schuur ward-round pitch.",
+  },
+  {
+    cmd: "/feynman",
+    label: "Feynman Intuition",
+    description: "Plain-English mechanism explanation from first principles",
+    mode: "synthesis",
+    lensId: "feynman",
+    prompt:
+      "Explain the core mechanism in my active sources using the Feynman technique—clear first-principles intuition before linking back to clinical terms.",
+  },
 ];
 
 const STUDIO_FOCUS_CHIPS = [
@@ -323,72 +437,61 @@ const ThinkingProcessDrawer: React.FC<ThinkingProcessDrawerProps> = ({
     return null;
   }
 
-  const secondsText = `${(displayMs / 1000).toFixed(1)}s`;
+  const secondsNum = displayMs / 1000;
+  const secondsText =
+    secondsNum >= 10
+      ? `${Math.round(secondsNum)}s`
+      : `${secondsNum.toFixed(1)}s`;
   const isOpen = expanded ?? isActivelyThinking;
 
   return (
-    <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] transition-all overflow-hidden">
+    <div className="space-y-1.5">
       <button
         type="button"
         onClick={onToggle}
-        className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/70 transition-colors cursor-pointer"
+        className="group inline-flex items-center gap-2 py-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer select-none"
       >
-        <span className="flex items-center gap-2.5 min-w-0">
-          {isActivelyThinking ? (
-            <>
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
-                <Sparkles className="w-3 h-3" />
-              </span>
-              <span className="truncate font-semibold text-[var(--color-accent)]">
-                Thinking through clinical steps
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] shrink-0">
-                <Brain className="w-3 h-3" />
-              </span>
-              <span className="truncate">Clinical reasoning trail</span>
-            </>
-          )}
+        <span
+          className={`inline-flex items-center justify-center shrink-0 ${
+            isActivelyThinking
+              ? "text-[var(--color-accent)] animate-pulse"
+              : "text-[var(--text-muted)] group-hover:text-[var(--color-accent)]"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
         </span>
-
-        <span className="flex items-center gap-2 shrink-0 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-          <span>
-            {isActivelyThinking ? secondsText : `Thought for ${secondsText}`}
-          </span>
-          {isOpen ? (
-            <ChevronDown className="w-3.5 h-3.5" />
-          ) : (
-            <ChevronRight className="w-3.5 h-3.5" />
-          )}
+        <span className={isActivelyThinking ? "text-[var(--text-primary)]" : ""}>
+          {isActivelyThinking ? "Thinking" : "Clinical Reasoning"}
         </span>
+        <span aria-hidden="true" className="opacity-50">
+          ·
+        </span>
+        <span className="font-mono tabular-nums text-[11.5px]">
+          {isActivelyThinking ? secondsText : `Thought for ${secondsText}`}
+        </span>
+        {isOpen ? (
+          <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+        ) : (
+          <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+        )}
       </button>
 
       {isOpen && (
-        <div className="px-4 pb-3.5 pt-2 border-t border-[var(--border-dim)] space-y-2 text-xs text-[var(--text-muted)] leading-relaxed">
+        <div className="ml-1.5 pl-3.5 border-l border-[var(--border-bright)] space-y-2 py-0.5 text-xs text-[var(--text-muted)] leading-relaxed">
           {msg.reasoning ? (
-            <div className="prose-medical text-xs leading-relaxed">
+            <div className="prose-medical text-xs leading-relaxed text-[var(--text-muted)]">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>
                 {cleanMedicalMarkdown(msg.reasoning)}
               </ReactMarkdown>
             </div>
           ) : (
-            <ul className="space-y-1.5 text-[11.5px] text-[var(--text-muted)]">
-              <li className="flex items-center gap-2">
-                <Clock className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
-                <span>
-                  Reading {sourceCount} active notebook{" "}
-                  {sourceCount === 1 ? "source" : "sources"} and case objectives...
-                </span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Brain className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
-                <span>
-                  Cross-checking pathophysiology, differentials, and SA STG/EML safety rules...
-                </span>
-              </li>
-            </ul>
+            <div className="flex items-center gap-2 text-[11.5px] text-[var(--text-muted)] py-0.5">
+              <Clock className="w-3 h-3 text-[var(--color-accent)] shrink-0 animate-spin" />
+              <span>
+                Synthesizing {sourceCount} active{" "}
+                {sourceCount === 1 ? "source" : "sources"}...
+              </span>
+            </div>
           )}
         </div>
       )}
@@ -533,10 +636,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onDeleteSource,
   onTogglePinSource,
   onMoveSource,
+  onUpdateSource,
   onModeChange,
   onTrackChange,
   onThinkingDepthChange,
   onSendMessage,
+  onStopStreaming,
+  onRegenerateLastResponse,
   onSaveCardsToRecall,
   onLogWeakSpot,
   onTriggerAiAction,
@@ -546,6 +652,11 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   onImportCourseUploads,
   onEnrichSource,
   onRestoreAllLectureNotes,
+  aiQuota,
+  dueCardCount = 0,
+  pendingTaskCount = 0,
+  activeWeakSpotCount = 0,
+  onOpenView,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -571,6 +682,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   } = useFocusTimer();
   const [expandedMsgActions, setExpandedMsgActions] = useState<Record<string, boolean>>({});
   const [showAllStudioTools, setShowAllStudioTools] = useState(false);
+  const [showTokenDrawer, setShowTokenDrawer] = useState(false);
+  const [showTuneAiPopover, setShowTuneAiPopover] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [inspectedSourceId, setInspectedSourceId] = useState<string | null>(null);
+  const [editSourceTitle, setEditSourceTitle] = useState("");
+  const [editSourceContent, setEditSourceContent] = useState("");
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
@@ -589,7 +710,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const [saveDroppedToSources, setSaveDroppedToSources] = useState(true);
   const [isStudioDragOver, setIsStudioDragOver] = useState(false);
 
-  // Persistent NotebookLM Studio Library + Active Output
+  // Persistent Notebook Studio Library + Active Output
   const [localStudioLibrary, setLocalStudioLibrary] = useState<SavedStudioEntry[]>(() => {
     try {
       const raw = localStorage.getItem(STUDIO_LIBRARY_KEY);
@@ -640,6 +761,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const [guideLoadingId, setGuideLoadingId] = useState<string | null>(null);
 
   const scrollEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const videoCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -690,12 +812,53 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   }, [orderedSources, sourceSearch]);
 
   useEffect(() => {
-    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = chatScrollRef.current;
+    if (!el) {
+      scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 180 || messages.length <= 2) {
+      scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [
     messages.length,
     messages[messages.length - 1]?.content,
     messages[messages.length - 1]?.reasoning,
   ]);
+
+  const handleChatScroll = () => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollToBottom(distanceFromBottom > 240);
+  };
+
+  const slashMatch = input.startsWith("/") && !input.includes(" ") && !input.includes("\n");
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashMatch) return [];
+    const q = input.slice(1).toLowerCase();
+    return SLASH_COMMANDS.filter(
+      (item) =>
+        item.cmd.slice(1).includes(q) ||
+        item.label.toLowerCase().includes(q)
+    );
+  }, [slashMatch, input]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [input]);
+
+  const inspectedSource = useMemo(
+    () => (inspectedSourceId ? sources.find((s) => s.id === inspectedSourceId) || null : null),
+    [inspectedSourceId, sources]
+  );
+
+  const openSourceInspector = (src: NotebookSource) => {
+    setInspectedSourceId(src.id);
+    setEditSourceTitle(src.title);
+    setEditSourceContent(src.content);
+  };
 
   useEffect(() => {
     return () => {
@@ -812,6 +975,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     (acc, s) => acc + s.content.length,
     0
   );
+  const sentContextChars = selectedSources.reduce(
+    (acc, s) => acc + Math.min(s.content.length, 14000),
+    0
+  );
+  const truncatedSourceCount = selectedSources.filter(
+    (s) => s.content.length > 14000
+  ).length;
   const activeContextWords = selectedSources.reduce(
     (acc, s) => acc + (s.content.trim() ? s.content.trim().split(/\s+/).length : 0),
     0
@@ -821,10 +991,95 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     Math.round((activeContextChars / 60000) * 100)
   );
 
+  const sourcesTokensEst = Math.ceil(sentContextChars / 4);
+  const historyChars = messages.reduce(
+    (acc, m) => acc + (m.content?.length || 0),
+    0
+  );
+  const historyTokensEst = Math.ceil(historyChars / 4);
+  const draftTokensEst = Math.ceil(input.trim().length / 4);
+  const systemBaseTokensEst = 1100;
+  const lastAssistantUsage = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant" && messages[i].usage) {
+        return messages[i].usage;
+      }
+    }
+    return undefined;
+  }, [messages]);
+  const contextWindowMax = aiQuota?.contextWindowTokens || 1000000;
+  const estimatedLiveTokens =
+    sourcesTokensEst + historyTokensEst + draftTokensEst + systemBaseTokensEst;
+  const sessionTokenCount = lastAssistantUsage?.totalTokens
+    ? Math.max(lastAssistantUsage.totalTokens, estimatedLiveTokens)
+    : estimatedLiveTokens;
+  const sessionTokenPct = Math.min(
+    100,
+    Math.max(0.5, (sessionTokenCount / contextWindowMax) * 100)
+  );
+  const remainingContextTokens = Math.max(0, contextWindowMax - sessionTokenCount);
+  const estimatedTurnsLeft = Math.max(0, Math.floor(remainingContextTokens / 2400));
+  const dailyRemaining = aiQuota?.dayRemaining ?? 2500;
+  const dailyLimit = aiQuota?.dayLimit ?? 2500;
+  const dailyRemainingPct = Math.min(
+    100,
+    Math.max(0, Math.round((dailyRemaining / Math.max(1, dailyLimit)) * 100))
+  );
+  const formatCompactTokens = (n: number) =>
+    n >= 1000000
+      ? `${(n / 1000000).toFixed(1)}M`
+      : n >= 1000
+      ? `${(n / 1000).toFixed(1)}k`
+      : `${n}`;
+
   const showToast = (msg: string) => {
     setNoticeBanner(msg);
     setTimeout(() => setNoticeBanner(null), 3200);
   };
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const handleToggleSpeakMessage = (msgId: string, rawMarkdown: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      showToast("Text-to-speech is unavailable in this browser.");
+      return;
+    }
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const spoken = cleanMedicalMarkdown(rawMarkdown)
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/[#>*_`~|[\]]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!spoken) return;
+    const utter = new SpeechSynthesisUtterance(spoken.slice(0, 6000));
+    utter.rate = 1.05;
+    utter.onend = () => setSpeakingMsgId(null);
+    utter.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utter);
+  };
+
+  const activeSourceScopeLabel =
+    selectedSources.length === 0
+      ? "0 active sources (general clinical knowledge)"
+      : selectedSources.length === 1
+      ? selectedSources[0].title
+      : selectedSources.length === 2
+      ? `${selectedSources[0].title} & ${selectedSources[1].title}`
+      : `${selectedSources.length} active sources (${selectedSources[0].title} + ${
+          selectedSources.length - 1
+        } more)`;
 
   const handleExportChatMarkdown = () => {
     if (messages.length === 0) return;
@@ -982,9 +1237,26 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const activeLensDirective =
     LEARNING_LENSES.find((l) => l.id === learningLens)?.directive;
 
+  const runSlashCommand = (item: SlashCommandItem) => {
+    if (isStreaming) return;
+    if (item.lensId) setLearningLens(item.lensId);
+    const lensDirective = item.lensId
+      ? LEARNING_LENSES.find((l) => l.id === item.lensId)?.directive
+      : activeLensDirective;
+    setInput("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    onSendMessage(item.prompt, attachment, item.mode, lensDirective);
+    setAttachment(undefined);
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = input.trim();
+    if (slashMatch && filteredSlashCommands.length > 0) {
+      const selected = filteredSlashCommands[slashIndex] || filteredSlashCommands[0];
+      runSlashCommand(selected);
+      return;
+    }
     if ((!trimmed && !attachment) || isStreaming) return;
     onSendMessage(
       trimmed || "Explain this uploaded material clearly.",
@@ -2392,8 +2664,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* 3-Pane Rearrangeable NotebookLM Grid */}
-      <div className="flex-1 flex min-h-0 overflow-hidden gap-0 lg:gap-3.5 lg:p-3.5">
+      {/* 3-Pane Studio Workspace Grid */}
+      <div className="flex-1 flex min-h-0 overflow-hidden gap-0 lg:gap-2.5 lg:p-2.5">
         {/* ===================== SOURCES PANE ===================== */}
         <section
           onDragOver={(e) => e.preventDefault()}
@@ -2405,9 +2677,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }}
           className={`${
             mobileTab === "sources" ? "flex" : "hidden"
-          } ${showDesktopSources ? "lg:flex" : "lg:hidden"} ${sourcesOrderCls} flex-col w-full lg:w-[290px] xl:w-[310px] shrink-0 bg-[var(--bg-surface)] lg:rounded-3xl border-r lg:border border-[var(--border-dim)] overflow-hidden transition-colors shadow-xs`}
+          } ${showDesktopSources ? "lg:flex" : "lg:hidden"} ${sourcesOrderCls} flex-col w-full lg:w-[285px] xl:w-[305px] shrink-0 bg-[var(--bg-surface)] lg:rounded-2xl border-r lg:border border-[var(--border-dim)] overflow-hidden transition-colors`}
         >
-          <div className="px-4 py-3.5 border-b border-[var(--border-dim)] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
             <div>
               <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 Sources
@@ -2476,13 +2748,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   setSelectedCourseUploadIds(initial);
                   setShowCourseSourcesModal(true);
                 }}
-                className="w-full py-2 px-2.5 rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] hover:brightness-95 text-[11px] font-semibold text-[var(--color-accent)] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                className="w-full py-2 px-2.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <GraduationCap className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)]" />
                 <span>Source from Main Courses</span>
                 {courseUploads.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--color-accent)] text-white text-[10px] font-mono tabular-nums">
-                    {courseUploads.length}
+                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                    · {courseUploads.length}
                   </span>
                 )}
               </button>
@@ -2490,17 +2762,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
             {/* Quick Course Hub Import Card */}
             {courseUploads.length > 0 && (
-              <div className="p-3 rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)] space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-[var(--color-accent)]">
+              <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/70 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
                   <span className="flex items-center gap-1.5">
-                    <GraduationCap className="w-3.5 h-3.5" />
+                    <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                     Course Hub Notes ({courseUploads.length})
                   </span>
                   {onImportCourseUploads && (
                     <button
                       type="button"
                       onClick={() => onImportCourseUploads(courseUploads)}
-                      className="text-[10px] font-bold text-[var(--color-accent)] underline hover:opacity-80 cursor-pointer"
+                      className="text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                     >
                       Load All
                     </button>
@@ -2519,7 +2791,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     setSelectedCourseUploadIds(initial);
                     setShowCourseSourcesModal(true);
                   }}
-                  className="w-full py-1.5 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="w-full py-1.5 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-bright)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-3 h-3 text-[var(--color-accent)]" />
                   Select Notes to Ground
@@ -2659,10 +2931,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                           onToggleSource(src.id);
                         }
                       }}
-                      className={`group p-3 rounded-2xl border transition-all cursor-pointer flex items-start gap-2 ${
+                      className={`group p-2.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-2 ${
                         src.selected
-                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/30"
-                          : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-70 hover:opacity-100"
+                          ? "bg-[var(--bg-elevated)] border-[var(--border-bright)]"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-65 hover:opacity-100"
                       }`}
                     >
                       <span className="mt-0.5 text-[var(--color-accent)] shrink-0">
@@ -2692,6 +2964,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                             </span>
                           </p>
                           <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openSourceInspector(src);
+                              }}
+                              title="Read or edit extracted text & inspect token footprint"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-2.5 h-2.5" />
+                              Read
+                            </button>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -2876,15 +3160,15 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }}
           className={`${
             mobileTab === "chat" ? "flex" : "hidden"
-          } lg:flex ${chatOrderCls} relative flex-1 flex-col min-w-0 bg-[var(--bg-surface)] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
+          } lg:flex ${chatOrderCls} relative flex-1 flex-col min-w-0 bg-[var(--bg-surface)] lg:rounded-2xl lg:border overflow-hidden transition-colors ${
             isChatDragOver
-              ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/35"
+              ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/30"
               : "border-[var(--border-dim)]"
           }`}
         >
           {isChatDragOver && (
             <div className="absolute inset-0 z-30 bg-[var(--color-accent-soft)] backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none">
-              <div className="px-6 py-5 rounded-3xl bg-[var(--bg-surface)] border-2 border-dashed border-[var(--color-accent)] shadow-2xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-6 py-5 rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--color-accent)] shadow-xl text-center space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
                 <Upload className="w-8 h-8 text-[var(--color-accent)] mx-auto" />
                 <p className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Drop Files Straight Into Chat
@@ -2896,83 +3180,166 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           )}
           {onNotebookLayoutChange && (
-            <div className="hidden lg:flex items-center justify-between px-4 py-2.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)]/70 text-[11px]">
-              <span className="text-[var(--text-muted)] font-medium">
-                {selectedSources.length} active sources grounded
-              </span>
-              <div className="flex items-center gap-1.5">
-                {messages.length > 0 && (
+            <div className="hidden lg:flex flex-col border-b border-[var(--border-dim)] bg-[var(--bg-canvas)]/40">
+              <div className="flex items-center justify-between gap-2 px-4 py-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!showDesktopSources) {
+                      onNotebookLayoutChange(
+                        showDesktopStudio ? "three_pane" : "sources_chat"
+                      );
+                    }
+                  }}
+                  title="Checked sources currently sent to Study Buddy"
+                  className="text-left text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium truncate min-w-0 cursor-pointer"
+                >
+                  <span className="text-[var(--color-accent)] font-semibold">
+                    {selectedSources.length === 1
+                      ? "1 active source:"
+                      : `${selectedSources.length} active sources:`}
+                  </span>{" "}
+                  <span className="truncate">
+                    {selectedSources.length > 0
+                      ? activeSourceScopeLabel
+                      : "None checked (check files in Sources)"}
+                  </span>{" "}
+                  <span className="font-mono tabular-nums opacity-75">
+                    · ~{formatCompactTokens(sourcesTokensEst)} tok
+                  </span>
+                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowChatSearch((v) => !v);
+                        if (showChatSearch) setChatSearchQuery("");
+                      }}
+                      title="Search within this conversation"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                        showChatSearch
+                          ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] font-medium"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                      }`}
+                    >
+                      <Search className="w-3 h-3" />
+                      Find
+                    </button>
+                  )}
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportChatMarkdown}
+                      title="Export full chat session as Markdown study guide"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3 h-3" />
+                      Export Chat
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleExportChatMarkdown}
-                    title="Export full chat session as Markdown study guide"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => {
+                      if (showDesktopSources) {
+                        onNotebookLayoutChange(showDesktopStudio ? "chat_studio" : "focus_chat");
+                      } else {
+                        onNotebookLayoutChange(showDesktopStudio ? "three_pane" : "sources_chat");
+                      }
+                    }}
+                    title="Toggle Sources Sidebar"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      showDesktopSources
+                        ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] font-medium"
+                        : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]"
+                    }`}
                   >
-                    <Download className="w-3 h-3" />
-                    Export Chat
+                    <PanelLeft className="w-3 h-3" />
+                    Sources
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (showDesktopSources) {
-                      onNotebookLayoutChange(showDesktopStudio ? "chat_studio" : "focus_chat");
-                    } else {
-                      onNotebookLayoutChange(showDesktopStudio ? "three_pane" : "sources_chat");
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (showDesktopStudio) {
+                        onNotebookLayoutChange(showDesktopSources ? "sources_chat" : "focus_chat");
+                      } else {
+                        onNotebookLayoutChange(showDesktopSources ? "three_pane" : "chat_studio");
+                      }
+                    }}
+                    title={showDesktopStudio ? "Collapse Studio Panel" : "Expand Studio Panel"}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      showDesktopStudio
+                        ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] font-medium"
+                        : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]"
+                    }`}
+                  >
+                    <PanelRight className="w-3 h-3" />
+                    Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNotebookLayoutChange(
+                        notebookLayout === "focus_chat" ? "three_pane" : "focus_chat"
+                      )
                     }
-                  }}
-                  title="Toggle Sources Sidebar"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
-                    showDesktopSources
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                      : "text-[var(--text-muted)] hover:bg-[var(--bg-surface)]"
-                  }`}
-                >
-                  <PanelLeft className="w-3 h-3" />
-                  Sources
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (showDesktopStudio) {
-                      onNotebookLayoutChange(showDesktopSources ? "sources_chat" : "focus_chat");
-                    } else {
-                      onNotebookLayoutChange(showDesktopSources ? "three_pane" : "chat_studio");
-                    }
-                  }}
-                  title={showDesktopStudio ? "Collapse Studio Panel" : "Expand Studio Panel"}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
-                    showDesktopStudio
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                      : "text-[var(--text-muted)] hover:bg-[var(--bg-surface)]"
-                  }`}
-                >
-                  <PanelRight className="w-3 h-3" />
-                  Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNotebookLayoutChange(
-                      notebookLayout === "focus_chat" ? "three_pane" : "focus_chat"
-                    )
-                  }
-                  title="True Focus Mode (Hide both sidebars)"
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl transition-colors cursor-pointer ${
-                    notebookLayout === "focus_chat"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                      : "text-[var(--text-muted)] hover:bg-[var(--bg-surface)]"
-                  }`}
-                >
-                  <Maximize2 className="w-3 h-3" />
-                  Focus
-                </button>
+                    title="True Focus Mode (Hide both sidebars)"
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      notebookLayout === "focus_chat"
+                        ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] font-medium"
+                        : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]"
+                    }`}
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                    Focus
+                  </button>
+                </div>
               </div>
+              {showChatSearch && (
+                <div className="px-4 pb-2 flex items-center gap-2">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={chatSearchQuery}
+                      onChange={(e) => setChatSearchQuery(e.target.value)}
+                      placeholder="Filter messages in this thread..."
+                      autoFocus
+                      className="w-full pl-8 pr-7 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    {chatSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setChatSearchQuery("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  {chatSearchQuery.trim() && (
+                    <span className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+                      {
+                        messages.filter((m) =>
+                          m.content
+                            .toLowerCase()
+                            .includes(chatSearchQuery.trim().toLowerCase())
+                        ).length
+                      }{" "}
+                      matches
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
           {/* Chat Stream */}
-          <div className="flex-1 overflow-y-auto px-3 sm:px-7 pt-4 sm:pt-6 pb-4">
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            className="flex-1 overflow-y-auto px-3 sm:px-7 pt-4 sm:pt-6 pb-4 relative"
+          >
             <div className="max-w-2xl mx-auto">
               {messages.length === 0 ? (
               <div className="pt-6 sm:pt-8 pb-10 space-y-6">
@@ -3019,8 +3386,54 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     </div>
                   </div>
                   <p className="text-sm text-[var(--text-muted)] leading-relaxed max-w-xl">
-                    Ask questions grounded in your active notes, or gently turn a chapter into study guides, flashcards, and calming audio overviews in Studio.
+                    Ask questions grounded in your active notes, type <code className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] font-mono text-xs">/</code> for instant clinical workflows, or turn slides into study guides and flashcards in Studio.
                   </p>
+
+                  {/* Actionable Study Pulse Bar */}
+                  {onOpenView &&
+                    (dueCardCount > 0 || pendingTaskCount > 0 || activeWeakSpotCount > 0) && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {dueCardCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenView("recall")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            <span className="font-mono tabular-nums font-semibold">
+                              {dueCardCount}
+                            </span>
+                            <span>cards due</span>
+                          </button>
+                        )}
+                        {activeWeakSpotCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenView("study_lab", "quiz")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-amber-500/60 text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <Flame className="w-3.5 h-3.5 text-amber-500" />
+                            <span className="font-mono tabular-nums font-semibold">
+                              {activeWeakSpotCount}
+                            </span>
+                            <span>weak spots to drill</span>
+                          </button>
+                        )}
+                        {pendingTaskCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenView("planner")}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <CheckSquare className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            <span className="font-mono tabular-nums font-semibold">
+                              {pendingTaskCount}
+                            </span>
+                            <span>tasks pending</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                   {/* Cozy Headspace Check-In & 1-Click Focus Timer */}
                   <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 space-y-3">
@@ -3122,7 +3535,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
               ) : (
                 <div className="space-y-6">
-                  {messages.map((msg, msgIdx) => {
+                  {(chatSearchQuery.trim()
+                    ? messages.filter((m) =>
+                        m.content
+                          .toLowerCase()
+                          .includes(chatSearchQuery.trim().toLowerCase())
+                      )
+                    : messages
+                  ).map((msg, msgIdx, visibleList) => {
                     if (msg.role === "user") {
                       return (
                         <div key={msg.id} className="flex justify-end">
@@ -3144,7 +3564,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                 )}
                               </div>
                             )}
-                            <div className="px-4 py-2.5 rounded-2xl rounded-tr-xs bg-[var(--color-accent)] text-white text-sm sm:text-[15px] leading-relaxed whitespace-pre-wrap shadow-sm">
+                            <div className="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] text-sm sm:text-[14.5px] leading-relaxed whitespace-pre-wrap">
                               {msg.content}
                             </div>
                           </div>
@@ -3153,7 +3573,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     }
 
                     const isLatestCompletedAssistant =
-                      msgIdx === messages.length - 1 && !msg.isStreaming && Boolean(msg.content);
+                      msgIdx === visibleList.length - 1 &&
+                      !msg.isStreaming &&
+                      Boolean(msg.content);
 
                     return (
                       <div key={msg.id} className="flex items-start gap-3">
@@ -3177,8 +3599,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                           />
 
                           {msg.error ? (
-                            <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3.5 text-sm text-red-700 dark:text-red-300">
-                              {msg.error}
+                            <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3.5 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
+                              <span>{msg.error}</span>
+                              {msgIdx === visibleList.length - 1 && onRegenerateLastResponse && (
+                                <button
+                                  type="button"
+                                  disabled={isStreaming}
+                                  onClick={onRegenerateLastResponse}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors shrink-0 cursor-pointer"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  Retry
+                                </button>
+                              )}
                             </div>
                         ) : msg.content ? (
                             <div className="prose-medical text-[var(--text-primary)]">
@@ -3207,7 +3640,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                       setCopiedId(msg.id);
                                       setTimeout(() => setCopiedId(null), 1500);
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
                                     {copiedId === msg.id ? (
                                       <Check className="w-3.5 h-3.5 text-emerald-500" />
@@ -3223,9 +3656,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                       void handleExtractCardsFromMessage(msg.content)
                                     }
                                     title="Save flashcards directly into Active Recall"
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
-                                    <Layers className="w-3.5 h-3.5" />
+                                    <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                                     Save Flashcards
                                   </button>
 
@@ -3240,17 +3673,30 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                         activeLensDirective
                                       )
                                     }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                                   >
                                     <HelpCircle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                                     Test Me
                                   </button>
 
+                                  {isLatestCompletedAssistant && onRegenerateLastResponse && (
+                                    <button
+                                      type="button"
+                                      disabled={isStreaming}
+                                      onClick={onRegenerateLastResponse}
+                                      title="Regenerate this response"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      Retry
+                                    </button>
+                                  )}
+
                                   {embeddedArtifact && (
                                     <button
                                       type="button"
                                       onClick={() => openInteractiveArtifact(embeddedArtifact)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold bg-[var(--color-accent)] hover:brightness-110 text-white shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--color-accent)] hover:brightness-110 text-white transition whitespace-nowrap shrink-0 cursor-pointer"
                                     >
                                       <Code2 className="w-3.5 h-3.5" />
                                       Open Canvas
@@ -3265,7 +3711,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                         [msg.id]: !prev[msg.id],
                                       }))
                                     }
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition whitespace-nowrap shrink-0 cursor-pointer"
                                   >
                                     <span>{isMoreOpen ? "Less" : "More"}</span>
                                     <ChevronDown
@@ -3278,6 +3724,28 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
                                 {isMoreOpen && (
                                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleSpeakMessage(msg.id, msg.content)}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                                        speakingMsgId === msg.id
+                                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                                          : "bg-[var(--bg-elevated)] hover:bg-[var(--border-dim)] text-[var(--text-primary)] border-[var(--border-dim)]"
+                                      }`}
+                                    >
+                                      {speakingMsgId === msg.id ? (
+                                        <>
+                                          <VolumeX className="w-3.5 h-3.5" />
+                                          Stop Voice
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Volume2 className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                                          Listen
+                                        </>
+                                      )}
+                                    </button>
+
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -3436,7 +3904,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     <span className="text-[11px] text-[var(--text-muted)] mr-1 shrink-0">
                                       Next:
                                     </span>
-                                    {FOLLOWUP_SUGGESTIONS.map((sugg) => (
+                                    {buildSmartFollowups(msg.content, track).map((sugg) => (
                                       <button
                                         key={sugg}
                                         type="button"
@@ -3462,15 +3930,163 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
               )}
             </div>
+
+            {showScrollToBottom && messages.length > 0 && (
+              <div className="sticky bottom-2 flex justify-center pointer-events-none">
+                <button
+                  type="button"
+                  onClick={() =>
+                    scrollEndRef.current?.scrollIntoView({ behavior: "smooth" })
+                  }
+                  className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border-bright)] bg-[var(--bg-elevated)]/95 backdrop-blur-sm shadow-lg text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-colors cursor-pointer"
+                >
+                  <ArrowDown className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Jump to latest
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* ===================== CALM COZY COMPOSER ===================== */}
-          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-4 pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)]">
-            <div className="max-w-2xl mx-auto space-y-1.5 sm:space-y-2">
+          {/* ===================== STUDIO COMPOSER & TOKEN INDEX BAR ===================== */}
+          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-3.5 pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)]">
+            <div className="max-w-2xl mx-auto space-y-1.5 sm:space-y-2 relative">
+              {/* Quick Slash Command Menu */}
+              {slashMatch && filteredSlashCommands.length > 0 && (
+                <div className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden">
+                  <div className="px-3 py-1.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between text-[10.5px] text-[var(--text-muted)]">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      Clinical Quick Commands
+                    </span>
+                    <span className="font-mono">↑↓ · Enter to run · Esc</span>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                    {filteredSlashCommands.map((item, idx) => {
+                      const active = idx === slashIndex;
+                      return (
+                        <button
+                          key={item.cmd}
+                          type="button"
+                          onMouseEnter={() => setSlashIndex(idx)}
+                          onClick={() => runSlashCommand(item)}
+                          className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                            active
+                              ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                              : "border border-transparent hover:bg-[var(--bg-elevated)]/60"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-[var(--color-accent)]">
+                                {item.cmd}
+                              </span>
+                              <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+                                {item.label}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
+                              {item.description}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {/* Token, Context & Daily Response Index Bar */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowTokenDrawer((v) => !v)}
+                  className="w-full flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)]/65 hover:border-[var(--border-bright)] text-[11px] text-[var(--text-muted)] transition-colors cursor-pointer"
+                  title="Inspect active context tokens, session runway & daily response quota"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[var(--text-primary)] font-medium">Tokens</span>
+                      <span className="font-mono tabular-nums text-[var(--text-primary)]">
+                        {sessionTokenCount.toLocaleString()} / {formatCompactTokens(contextWindowMax)}
+                      </span>
+                    </div>
+                    <div className="hidden sm:block w-20 h-1 rounded-full bg-[var(--border-dim)] overflow-hidden shrink-0">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          sessionTokenPct > 80
+                            ? "bg-amber-500"
+                            : "bg-[var(--color-accent)]"
+                        }`}
+                        style={{ width: `${Math.min(100, Math.max(2, sessionTokenPct))}%` }}
+                      />
+                    </div>
+                    <span aria-hidden="true" className="opacity-50 hidden md:inline">
+                      ·
+                    </span>
+                    <span className="hidden md:inline font-mono tabular-nums truncate">
+                      ~{estimatedTurnsLeft > 400 ? "400+" : estimatedTurnsLeft} turns left in window
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono tabular-nums">
+                      <span className="text-[var(--text-primary)] font-medium">
+                        {dailyRemaining.toLocaleString()}
+                      </span>
+                      /{dailyLimit.toLocaleString()} responses left ({dailyRemainingPct}%)
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        showTokenDrawer ? "rotate-180" : ""
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {showTokenDrawer && (
+                  <div className="mt-1.5 p-3 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-elevated)] text-[11px] space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <p className="text-[var(--text-muted)]">Grounded Sources</p>
+                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
+                          ~{sourcesTokensEst.toLocaleString()} tok ({selectedSources.length} checked)
+                        </p>
+                      </div>
+                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <p className="text-[var(--text-muted)]">Chat Thread &amp; Draft</p>
+                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
+                          ~{(historyTokensEst + draftTokensEst).toLocaleString()} tok ({messages.length} msgs)
+                        </p>
+                      </div>
+                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <p className="text-[var(--text-muted)]">
+                          {lastAssistantUsage ? "Last Response" : "Daily Quota"}
+                        </p>
+                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
+                          {lastAssistantUsage
+                            ? `${(lastAssistantUsage.promptTokens ?? 0).toLocaleString()} in · ${(
+                                (lastAssistantUsage.outputTokens ?? 0) +
+                                (lastAssistantUsage.thoughtTokens ?? 0)
+                              ).toLocaleString()} out`
+                            : `${dailyRemaining.toLocaleString()} / ${dailyLimit.toLocaleString()} today`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)]">
+                      <span>
+                        Engine: <span className="text-[var(--text-primary)] font-medium">Meridian Clinical Engine</span>
+                        {truncatedSourceCount > 0
+                          ? ` · ${truncatedSourceCount} large source(s) trimmed to 14k chars/source`
+                          : ""}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {aiQuota?.minuteRemaining ?? 120}/{aiQuota?.minuteLimit ?? 120} req/min available
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
 
             <form
                 onSubmit={handleSubmit}
-                className="rounded-2xl sm:rounded-3xl bg-[var(--bg-elevated)]/85 border border-[var(--border-bright)] shadow-sm focus-within:ring-2 focus-within:ring-[var(--color-accent)]/40 px-3 py-2 sm:px-4 sm:py-3 transition-all"
+                className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-bright)] focus-within:border-[var(--color-accent)] px-3 py-2 sm:px-4 sm:py-2.5 transition-colors"
               >
                 {showChatDropbox && (
                   <div className="mb-3 space-y-2">
@@ -3530,12 +4146,46 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     handleResizeTextarea();
                   }}
                   onKeyDown={(e) => {
+                    if (slashMatch && filteredSlashCommands.length > 0) {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setSlashIndex((i) => (i + 1) % filteredSlashCommands.length);
+                        return;
+                      }
+                      if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setSlashIndex(
+                          (i) =>
+                            (i - 1 + filteredSlashCommands.length) %
+                            filteredSlashCommands.length
+                        );
+                        return;
+                      }
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setInput("");
+                        return;
+                      }
+                      if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
+                        e.preventDefault();
+                        runSlashCommand(
+                          filteredSlashCommands[slashIndex] || filteredSlashCommands[0]
+                        );
+                        return;
+                      }
+                    }
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       handleSubmit();
                     }
                   }}
-                  placeholder={`Ask about your ${selectedSources.length} active sources, or drop/paste a file...`}
+                  placeholder={
+                    selectedSources.length === 1
+                      ? `Ask about "${selectedSources[0].title}", type "/" for commands, or drop a file...`
+                      : selectedSources.length > 1
+                      ? `Ask about ${selectedSources.length} active sources, type "/" for commands, or drop a file...`
+                      : `Ask any clinical question, type "/" for commands, or check Sources on the left...`
+                  }
                   className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)]/70 focus:outline-none leading-relaxed max-h-[140px]"
                 />
 
@@ -3552,7 +4202,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       type="button"
                       onClick={() => chatFileInputRef.current?.click()}
                       title="Attach PDFs, slides, notes or clinical images"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--color-accent-soft)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Paperclip className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                       Add File
@@ -3560,10 +4210,27 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setInput((prev) => (prev.startsWith("/") ? "" : "/"));
+                        requestAnimationFrame(() => textareaRef.current?.focus());
+                      }}
+                      title="Insert quick clinical command (/outcomes, /ddx, /stg, /traps, /sba)"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] sm:text-xs border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        slashMatch
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)] font-semibold"
+                          : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <span className="font-mono font-semibold">/</span>
+                      <span className="hidden sm:inline">Commands</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setShowChatDropbox((v) => !v)}
                       aria-label="Toggle file dropzone"
                       title="Toggle dropbox & Save-to-Sources option"
-                      className={`p-1.5 rounded-xl border transition shrink-0 cursor-pointer ${
+                      className={`p-1.5 rounded-lg border transition shrink-0 cursor-pointer ${
                         showChatDropbox
                           ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
                           : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -3575,7 +4242,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowCloudPicker(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--color-accent-soft)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Cloud className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Cloud Drive</span>
@@ -3583,61 +4250,177 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={(!input.trim() && !attachment) || isStreaming}
-                    aria-label="Send message"
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-                      (!input.trim() && !attachment) || isStreaming
-                        ? "bg-[var(--border-dim)] text-[var(--text-muted)]"
-                        : "bg-[var(--color-accent)] text-white shadow-sm hover:brightness-110 active:scale-95"
-                    }`}
-                  >
-                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                  </button>
+                  {isStreaming && onStopStreaming ? (
+                    <button
+                      type="button"
+                      onClick={onStopStreaming}
+                      aria-label="Stop generating"
+                      title="Stop generating response"
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-rose-500/15 border border-rose-500/40 text-rose-500 hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={(!input.trim() && !attachment) || isStreaming}
+                      aria-label="Send message"
+                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                        (!input.trim() && !attachment) || isStreaming
+                          ? "bg-[var(--border-dim)] text-[var(--text-muted)]"
+                          : "bg-[var(--color-accent)] text-white shadow-sm hover:brightness-110 active:scale-95"
+                      }`}
+                    >
+                      <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                    </button>
+                  )}
                 </div>
               </form>
 
+              {showTuneAiPopover && (
+                <div className="rounded-xl border border-[var(--border-bright)] bg-[var(--bg-elevated)] p-3.5 space-y-3 shadow-lg text-xs">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-dim)]">
+                    <div>
+                      <p className="font-semibold text-[var(--text-primary)]">
+                        Response Settings
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Optional — defaults work great out of the box, or customize how Study Buddy replies
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onModeChange("synthesis");
+                          setLearningLens("standard");
+                          onThinkingDepthChange("balanced");
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTuneAiPopover(false)}
+                        aria-label="Close response settings"
+                        className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-[var(--text-primary)]">
+                        1. Reply Style
+                      </label>
+                      <p className="text-[10.5px] text-[var(--text-muted)] leading-snug">
+                        What role Study Buddy takes (summary vs. coaching vs. MCQ test).
+                      </p>
+                      <div className="space-y-1 pt-0.5">
+                        {(Object.keys(MODE_META) as TutorMode[]).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => onModeChange(m)}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                              mode === m
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/45 text-[var(--color-accent)] font-semibold"
+                                : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--border-bright)]"
+                            }`}
+                          >
+                            {MODE_META[m].label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-[var(--text-primary)]">
+                        2. Year / Exam Level
+                      </label>
+                      <p className="text-[10.5px] text-[var(--text-muted)] leading-snug">
+                        Calibrates basic science depth vs. Groote Schuur STG/EML ward detail.
+                      </p>
+                      <div className="space-y-1 pt-0.5">
+                        {(Object.entries(TRACK_LABELS) as Array<[ExamTrack, { short: string; full: string }]>).map(([k, v]) => (
+                          <button
+                            key={k}
+                            type="button"
+                            onClick={() => onTrackChange(k)}
+                            title={v.full}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                              track === k
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/45 text-[var(--color-accent)] font-semibold"
+                                : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--border-bright)]"
+                            }`}
+                          >
+                            {v.short}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-[var(--text-primary)]">
+                        3. Explanation Lens
+                      </label>
+                      <p className="text-[10.5px] text-[var(--text-muted)] leading-snug">
+                        Changes how ideas are framed (simple analogies, cellular depth, or exam traps).
+                      </p>
+                      <div className="space-y-1 pt-0.5">
+                        {LEARNING_LENSES.map((lens) => (
+                          <button
+                            key={lens.id}
+                            type="button"
+                            onClick={() => setLearningLens(lens.id)}
+                            title={lens.hint}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                              learningLens === lens.id
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/45 text-[var(--color-accent)] font-semibold"
+                                : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--border-bright)]"
+                            }`}
+                          >
+                            {lens.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2 px-1 text-[10.5px] sm:text-[11px] text-[var(--text-muted)] overflow-x-auto no-scrollbar whitespace-nowrap">
                 <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <select
-                    aria-label="Tutor Mode"
-                    value={mode}
-                    onChange={(e) => onModeChange(e.target.value as TutorMode)}
-                    className="bg-transparent font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() => setShowTuneAiPopover((v) => !v)}
+                    title="Customize Reply Style, Year Level, and Explanation Lens"
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                      showTuneAiPopover ||
+                      mode !== "synthesis" ||
+                      learningLens !== "standard"
+                        ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/35 text-[var(--color-accent)] font-medium"
+                        : "bg-[var(--bg-elevated)]/70 border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
                   >
-                    {(Object.keys(MODE_META) as TutorMode[]).map((m) => (
-                      <option key={m} value={m} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                        {MODE_META[m].label}
-                      </option>
-                    ))}
-                  </select>
-                  <span aria-hidden="true">·</span>
-                  <select
-                    aria-label="Exam Track"
-                    value={track}
-                    onChange={(e) => onTrackChange(e.target.value as ExamTrack)}
-                    className="bg-transparent font-medium text-[var(--text-primary)] outline-none cursor-pointer"
-                  >
-                    {Object.entries(TRACK_LABELS).map(([k, v]) => (
-                      <option key={k} value={k} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                        {v.short}
-                      </option>
-                    ))}
-                  </select>
-                  <span aria-hidden="true">·</span>
-                  <select
-                    aria-label="Claude Learning Lens"
-                    value={learningLens}
-                    onChange={(e) => setLearningLens(e.target.value as LearningLensId)}
-                    className="bg-transparent font-medium text-[var(--color-accent)] outline-none cursor-pointer"
-                  >
-                    {LEARNING_LENSES.map((lens) => (
-                      <option key={lens.id} value={lens.id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                        Lens: {lens.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                    <span className="text-[var(--text-primary)] font-medium">
+                      {MODE_META[mode].label}
+                    </span>
+                    <span aria-hidden="true" className="opacity-50">·</span>
+                    <span>{getTrackLabel(track).short}</span>
+                    {learningLens !== "standard" && (
+                      <>
+                        <span aria-hidden="true" className="opacity-50">·</span>
+                        <span>
+                          {LEARNING_LENSES.find((l) => l.id === learningLens)?.label}
+                        </span>
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 <button
@@ -3647,6 +4430,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       thinkingDepth === "balanced" ? "deep" : "balanced"
                     )
                   }
+                  title="Balanced: fast everyday answers · Deep reasoning: extra clinical verification steps"
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                     thinkingDepth === "deep"
                       ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
@@ -3682,9 +4466,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }}
          className={`${
             mobileTab === "studio" ? "flex" : "hidden"
-          } ${showDesktopStudio ? "lg:flex" : "lg:hidden"} ${studioOrderCls} flex-col w-full lg:w-[320px] xl:w-[360px] shrink-0 bg-[var(--bg-surface)] lg:rounded-3xl lg:border overflow-hidden transition-colors shadow-xs ${
+          } ${showDesktopStudio ? "lg:flex" : "lg:hidden"} ${studioOrderCls} flex-col w-full lg:w-[315px] xl:w-[350px] shrink-0 bg-[var(--bg-surface)] lg:rounded-2xl lg:border overflow-hidden transition-colors ${
             isStudioDragOver
-              ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/35"
+              ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/30"
               : "border-[var(--border-dim)]"
           }`}
         >
@@ -3701,13 +4485,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               </div>
             </div>
           )}
-          <div className="px-4 py-3.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
+          <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
                 Notebook Studio
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {studioLibrary.length} saved · Calm study helpers
+                {studioLibrary.length} saved · Study helpers
               </p>
             </div>
             <div className="flex items-center gap-1">
@@ -3717,7 +4501,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     type="button"
                     onClick={() => setStudioExpanded(true)}
                     title="Expand Studio Reader"
-                    className="p-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[var(--color-accent)] transition cursor-pointer"
+                    className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] border border-[var(--border-dim)] text-[var(--text-primary)] transition cursor-pointer"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                   </button>
@@ -3725,7 +4509,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     type="button"
                     onClick={handleSaveStudioToSources}
                     title="Pin this Studio note into Sources"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--color-accent)] text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" />
                     To Sources
@@ -3739,7 +4523,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     onNotebookLayoutChange(showDesktopSources ? "sources_chat" : "focus_chat")
                   }
                   title="Close Studio panel"
-                  className="hidden lg:inline-flex p-1.5 rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="hidden lg:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -3747,20 +4531,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 pb-24 lg:pb-6 space-y-4">
-            {/* Cozy Audio Overview Card */}
-            <div className="p-3.5 rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 space-y-2.5">
+          <div className="flex-1 overflow-y-auto p-3.5 pb-24 lg:pb-6 space-y-3.5">
+            {/* Audio Overview Card */}
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-xl bg-[var(--bg-surface)] text-[var(--color-accent)] flex items-center justify-center shrink-0">
+                  <div className="w-7 h-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--color-accent)] flex items-center justify-center shrink-0">
                     <Headphones className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold text-[var(--text-primary)]">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
                       Audio Overview
                     </p>
-                    <p className="text-[10px] text-[var(--text-muted)]">
-                      Listen &amp; unwind review
+                    <p className="text-[10.5px] text-[var(--text-muted)]">
+                      Listen &amp; review
                     </p>
                   </div>
                 </div>
@@ -3832,10 +4616,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     key={tool.id}
                     onClick={() => handleGenerateStudio(tool.id as any)}
                     disabled={studioLoading}
-                    className="p-2.5 rounded-2xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] border border-[var(--border-dim)] hover:border-[var(--color-accent)]/35 text-left space-y-1 transition-all disabled:opacity-50 cursor-pointer"
+                    className="p-2.5 rounded-xl bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] border border-[var(--border-dim)] text-left space-y-1 transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     <Icon className="w-4 h-4 text-[var(--color-accent)]" />
-                    <p className="font-display text-xs font-semibold text-[var(--text-primary)]">
+                    <p className="font-display text-xs font-medium text-[var(--text-primary)]">
                       {tool.label}
                     </p>
                   </button>
@@ -4375,6 +5159,135 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Source Reader & Editor Modal */}
+      {inspectedSource && (
+        <div
+          onClick={() => setInspectedSourceId(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 py-3.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <FileText className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                <input
+                  type="text"
+                  value={editSourceTitle}
+                  onChange={(e) => setEditSourceTitle(e.target.value)}
+                  disabled={!onUpdateSource}
+                  className="w-full bg-transparent font-display text-sm font-semibold text-[var(--text-primary)] outline-none border-b border-transparent focus:border-[var(--color-accent)]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedSourceId(null)}
+                aria-label="Close source reader"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-2 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)]/60 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+              <span>
+                {editSourceContent.length.toLocaleString()} chars ·{" "}
+                {(editSourceContent.trim()
+                  ? editSourceContent.trim().split(/\s+/).length
+                  : 0
+                ).toLocaleString()}{" "}
+                words · ~{Math.ceil(editSourceContent.length / 4).toLocaleString()} tokens
+              </span>
+              <span
+                className={
+                  editSourceContent.length > 14000
+                    ? "text-amber-500 font-medium"
+                    : "text-emerald-500 font-medium"
+                }
+              >
+                {editSourceContent.length > 14000
+                  ? "First 14,000 chars sent to AI prompt per turn"
+                  : "100% of text fits in AI prompt slice"}
+              </span>
+            </div>
+
+            <div className="flex-1 min-h-0 p-4 overflow-hidden flex flex-col">
+              <textarea
+                value={editSourceContent}
+                onChange={(e) => setEditSourceContent(e.target.value)}
+                readOnly={!onUpdateSource}
+                className="w-full flex-1 min-h-[300px] resize-none rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3.5 text-xs sm:text-[13px] leading-relaxed font-sans text-[var(--text-primary)] outline-none focus:border-[var(--border-bright)]"
+              />
+            </div>
+
+            <div className="px-5 py-3 border-t border-[var(--border-dim)] bg-[var(--bg-elevated)] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleConvertTextToFlashcards(
+                      editSourceTitle || inspectedSource.title,
+                      editSourceContent,
+                      inspectedSource.systemTag && inspectedSource.systemTag !== "all"
+                        ? inspectedSource.systemTag
+                        : "Notebook Sources"
+                    );
+                    setInspectedSourceId(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Make Flashcards
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const title = editSourceTitle || inspectedSource.title;
+                    if (!inspectedSource.selected) onToggleSource(inspectedSource.id);
+                    setInspectedSourceId(null);
+                    setMobileTab("chat");
+                    onSendMessage(
+                      `Break down the key points, mechanisms, and exam traps specifically from "${title}".`,
+                      undefined,
+                      "synthesis"
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--color-accent)] cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Ask Study Buddy
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInspectedSourceId(null)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Close
+                </button>
+                {onUpdateSource && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateSource(inspectedSource.id, {
+                        title: editSourceTitle,
+                        content: editSourceContent,
+                      });
+                      setInspectedSourceId(null);
+                    }}
+                    className="px-4 py-1.5 rounded-lg bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Save Changes
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
