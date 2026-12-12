@@ -3901,6 +3901,7 @@ export default function App() {
               sources={sources}
               track={track}
               profile={profile}
+              uploads={courseUploads}
               focusedCaseJump={focusedCaseJump}
               onAddCases={(newCases) =>
                 setCases((prev) => [...newCases, ...prev])
@@ -3917,6 +3918,9 @@ export default function App() {
               onDeleteCase={(caseId) =>
                 setCases((prev) => prev.filter((c) => c.id !== caseId))
               }
+              onAddUpload={handleAddCourseUploadUnified}
+              onUpdateUpload={handleUpdateCourseUploadUnified}
+              onDeleteUpload={handleDeleteCourseUploadUnified}
               onOpenCaseInNotebook={handleOpenCaseInNotebook}
               onAddTasksToPlanner={(newTasks) => {
                 const now = Date.now();

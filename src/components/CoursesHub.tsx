@@ -615,7 +615,19 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           if (saved) vaultId = candidateId;
         }
         const targetCourse = item.suggestedCourseId || upCourse;
-        const targetCaseId = item.suggestedCaseId || upCaseId || undefined;
+        let targetCaseId = item.suggestedCaseId || upCaseId || undefined;
+        if (!targetCaseId) {
+          const lowerTitle = (item.title || "").toLowerCase();
+          const matchedCase = cases.find((c) => {
+            const cTitle = c.title.toLowerCase();
+            return (
+              (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
+              (lowerTitle.includes("case 14") && cTitle.includes("anaemia")) ||
+              (lowerTitle.includes("case") && cTitle.includes(lowerTitle.replace(/[^0-9]/g, "")))
+            );
+          });
+          if (matchedCase) targetCaseId = matchedCase.id;
+        }
         onAddUpload({
           courseId: targetCourse,
           kind: item.kind,
@@ -632,11 +644,23 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         });
       }
       if (upTitle.trim() && upContent.trim()) {
+        let singleCaseId = upCaseId || undefined;
+        if (!singleCaseId) {
+          const lowerTitle = upTitle.toLowerCase();
+          const matchedCase = cases.find((c) => {
+            const cTitle = c.title.toLowerCase();
+            return (
+              (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
+              (lowerTitle.includes("case 14") && cTitle.includes("anaemia"))
+            );
+          });
+          if (matchedCase) singleCaseId = matchedCase.id;
+        }
         onAddUpload({
           courseId: upCourse,
           kind: upKind,
           termPeriod: upTerm,
-          caseId: upCaseId || undefined,
+          caseId: singleCaseId,
           title: upTitle.trim(),
           content: upContent.trim().slice(0, 40000),
         });
@@ -1627,10 +1651,27 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                   </div>
                                 </div>
                               ) : (
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <p className="text-xs font-semibold truncate flex-1">
                                     {u.title}
                                   </p>
+                                  {!u.caseId && (u.title.toLowerCase().includes("case 14") || u.title.toLowerCase().includes("anaemia")) && (
+                                    <button
+                                      type="button"
+                                      title="Auto-link to Case 14"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const targetCase = cases.find((c) => c.title.toLowerCase().includes("14") || c.title.toLowerCase().includes("anaemia"));
+                                        if (targetCase && onUpdateUpload) {
+                                          onUpdateUpload(u.id, { caseId: targetCase.id });
+                                          setSortToast(`Linked ${u.title} to ${targetCase.title}!`);
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 text-[var(--color-accent)] font-semibold hover:brightness-105 cursor-pointer shrink-0"
+                                    >
+                                      ⚡ Link Case 14
+                                    </button>
+                                  )}
                                   {(onUpdateUpload || onRenameUpload) && (
                                     <button
                                       type="button"

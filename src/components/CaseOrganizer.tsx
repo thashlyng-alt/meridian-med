@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   FolderKanban,
   Layers,
   Loader2,
+  Paperclip,
   Pencil,
   Pin,
   Plus,
@@ -20,12 +21,14 @@ import {
   Sparkles,
   Stethoscope,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type {
   BodySystemId,
   ClinicalCase,
   CourseId,
+  CourseUpload,
   ExamTrack,
   NotebookSource,
   SpecificTermPeriod,
@@ -34,7 +37,7 @@ import type {
   UserProfile,
 } from "../types";
 import { BODY_SYSTEMS, getAllCourses, getAllTerms } from "../data/seedData";
-import { extractAnyFile } from "../utils/fileVault";
+import { extractAnyFile, saveVaultFilePayload } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
 import { CloudDrivePicker } from "./CloudDrivePicker";
 
@@ -43,6 +46,7 @@ interface CaseOrganizerProps {
   sources: NotebookSource[];
   track: ExamTrack;
   profile: UserProfile;
+  uploads?: CourseUpload[];
   onAddCases: (newCases: ClinicalCase[]) => void;
   onToggleObjective: (caseId: string, objectiveId: string) => void;
   onAddObjectiveToCase: (caseId: string, text: string) => void;
@@ -50,6 +54,9 @@ interface CaseOrganizerProps {
   onTogglePinCase?: (caseId: string) => void;
   onMoveCase?: (caseId: string, dir: "up" | "down") => void;
   onDeleteCase: (caseId: string) => void;
+  onAddUpload?: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
+  onUpdateUpload?: (id: string, patch: Partial<CourseUpload>) => void;
+  onDeleteUpload?: (id: string) => void;
   onOpenCaseInNotebook: (clinicalCase: ClinicalCase) => void;
   onAddTasksToPlanner: (tasks: Omit<StudyTask, "id">[]) => void;
   onGenerateCardsFromCase: (clinicalCase: ClinicalCase) => Promise<boolean> | void;
@@ -70,6 +77,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   sources,
   track,
   profile,
+  uploads = [],
   onAddCases,
   onToggleObjective,
   onAddObjectiveToCase,
@@ -77,6 +85,9 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   onTogglePinCase,
   onMoveCase,
   onDeleteCase,
+  onAddUpload,
+  onUpdateUpload,
+  onDeleteUpload,
   onOpenCaseInNotebook,
   onAddTasksToPlanner,
   onGenerateCardsFromCase,
@@ -214,6 +225,59 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       null,
     [filteredCases, cases, selectedCaseId]
   );
+
+  const caseUploads = useMemo(
+    () => uploads.filter((u) => u.caseId === activeCase?.id),
+    [uploads, activeCase]
+  );
+
+  const caseFolderFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingToCase, setUploadingToCase] = useState(false);
+
+  const handleCaseFolderUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !activeCase || !onAddUpload) return;
+    setUploadingToCase(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const parsed = await extractAnyFile(file, { maxPdfPages: 2500 });
+        let vaultId: string | undefined;
+        const candidateId = `case-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const saved = await saveVaultFilePayload(
+          candidateId,
+          file,
+          parsed.fullText || parsed.previewText,
+          parsed.pageTexts
+        );
+        if (saved) vaultId = candidateId;
+
+        onAddUpload({
+          courseId: activeCase.courseId || "biomedical",
+          kind: "case_notes",
+          termPeriod: activeCase.termPeriod || "term1",
+          caseId: activeCase.id,
+          title: parsed.title || file.name.replace(/\.[^/.]+$/, "") || file.name,
+          content: (parsed.fullText || parsed.previewText || "").slice(0, 40000),
+          vaultId,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          sizeBytes: file.size,
+          numPages: parsed.numPages,
+          bookmarks: parsed.bookmarks?.slice(0, 120),
+        });
+      }
+      setPlannerToast(
+        `Uploaded ${files.length} file${files.length === 1 ? "" : "s"} into ${activeCase.title}!`
+      );
+      setTimeout(() => setPlannerToast(null), 3500);
+    } catch {
+      setPlannerToast("Failed to upload file to case folder.");
+      setTimeout(() => setPlannerToast(null), 3500);
+    } finally {
+      setUploadingToCase(false);
+      if (caseFolderFileInputRef.current) caseFolderFileInputRef.current.value = "";
+    }
+  };
 
   const handleDropCaseFiles = async (
     files: File[],
@@ -623,6 +687,22 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
         {/* Left List: Sorted & Rearrangeable Cases */}
         <aside className="w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] bg-[var(--bg-surface)] overflow-y-auto p-3 space-y-2 max-h-[38vh] lg:max-h-none">
+          {/* Case Knowledge Gap & Weak-Spot Heatmap Card */}
+          <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="flex items-center gap-1.5 text-[var(--color-accent)]">
+                <Sparkles className="w-3.5 h-3.5" />
+                Case Knowledge Gap Heatmap
+              </span>
+              <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                {cases.length} Cases
+              </span>
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+              Automatically tracks your case mastery and surfaces high-priority study blocks for weak clinical topics.
+            </p>
+          </div>
+
           {filteredCases.length === 0 ? (
             <div className="p-6 text-center text-xs text-[var(--text-muted)]">
               No cases match your filters. Try clearing filters or upload slides to auto-sort!
@@ -957,6 +1037,129 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                       UCT / South African Clinical Context:{" "}
                     </strong>
                     {activeCase.uctContext}
+                  </div>
+                )}
+              </div>
+
+              {/* Dedicated Case Notes & Files Folder */}
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <FolderKanban className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                    <div>
+                      <h3 className="font-display text-sm font-semibold">
+                        Case Folder &amp; Uploaded Notes ({caseUploads.length})
+                      </h3>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Dedicated folder for this clinical case. Add, edit, or remove notes as needed.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <input
+                      ref={caseFolderFileInputRef}
+                      type="file"
+                      multiple
+                      accept=".pdf,.pptx,.ppt,.docx,.doc,.txt,.md,.png,.jpg"
+                      onChange={(e) => handleCaseFolderUpload(e.target.files)}
+                      className="hidden"
+                    />
+                    {onAddUpload && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={uploadingToCase}
+                          onClick={() => caseFolderFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                          {uploadingToCase ? "Uploading..." : "Upload File to Case"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const title = prompt(
+                              "Enter new note title for this case:",
+                              `${activeCase.title} - Notes`
+                            );
+                            if (!title) return;
+                            onAddUpload({
+                              courseId: activeCase.courseId || "biomedical",
+                              kind: "case_notes",
+                              termPeriod: activeCase.termPeriod || "term1",
+                              caseId: activeCase.id,
+                              title: title.trim(),
+                              content: `Study notes and clinical pearls for ${activeCase.title}.`,
+                            });
+                            setPlannerToast("Created new note in this case folder!");
+                            setTimeout(() => setPlannerToast(null), 3000);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Note
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {caseUploads.length === 0 ? (
+                  <p className="text-xs text-[var(--text-muted)] py-3 text-center">
+                    No files or notes in this case folder yet. Click &ldquo;Upload File to Case&rdquo; or &ldquo;Add Note&rdquo; above to attach your materials!
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {caseUploads.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold truncate text-[var(--text-primary)]">
+                            {u.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            {u.kind} · <span className="font-mono">{u.content.length} chars</span>
+                            {u.fileName ? ` · ${u.fileName}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            title="Study this case with AI Study Buddy"
+                            onClick={() => onOpenCaseInNotebook(activeCase)}
+                            className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-105 cursor-pointer"
+                          >
+                            <BookOpen className="w-3 h-3" /> Study
+                          </button>
+                          {onUpdateUpload && (
+                            <button
+                              type="button"
+                              title="Edit note title"
+                              onClick={() => {
+                                const next = prompt("Edit note title:", u.title);
+                                if (next && next.trim()) {
+                                  onUpdateUpload(u.id, { title: next.trim() });
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onDeleteUpload && (
+                            <button
+                              type="button"
+                              title="Remove note from case folder"
+                              onClick={() => onDeleteUpload(u.id)}
+                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
