@@ -116,6 +116,9 @@ interface QueuedCourseFile {
   kind: CourseResourceKind;
   suggestedCourseId?: CourseId;
   suggestedCaseId?: string;
+  assignedCaseId?: string;
+  customCaseName?: string;
+  customTermPeriod?: string;
   aiSynopsis?: string;
   isDuplicate?: boolean;
   status: "pending" | "extracting" | "ready" | "error";
@@ -217,12 +220,22 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [upCourse, setUpCourse] = useState<CourseId>("biomedical");
   const [upTitle, setUpTitle] = useState("");
   const [upKind, setUpKind] = useState<CourseResourceKind>("lecture_notes");
-  const [upTerm, setUpTerm] = useState<SpecificTermPeriod>("term1");
+  const [upTerm, setUpTerm] = useState<string>("Sem 5");
   const [upCaseId, setUpCaseId] = useState<string>("");
   const [upContent, setUpContent] = useState("");
   const [queuedFiles, setQueuedFiles] = useState<QueuedCourseFile[]>([]);
   const [fileReading, setFileReading] = useState(false);
   const [smartOrganizingQueue, setSmartOrganizingQueue] = useState(false);
+
+  // Inline Case Folder Creation on Upload
+  const [isCreatingNewCase, setIsCreatingNewCase] = useState(false);
+  const [newCaseTitle, setNewCaseTitle] = useState("");
+  const [newCaseSystemTag, setNewCaseSystemTag] = useState<Exclude<BodySystemId, "all">>("cardiovascular");
+  const [newCaseBlockWeek, setNewCaseBlockWeek] = useState("Week 1");
+
+  // Inline Case Folder Creation when Editing Upload
+  const [editingIsCreatingCase, setEditingIsCreatingCase] = useState(false);
+  const [editingNewCaseTitle, setEditingNewCaseTitle] = useState("");
 
   // Course Studio AI (Quiz / Brief / Flashcards / Sort Into Cases)
   const [studioLoading, setStudioLoading] = useState(false);
@@ -274,12 +287,34 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     [uploads, activeCourse]
   );
 
+  const distinctCourseTerms = useMemo(() => {
+    const termSet = new Set<string>();
+    allUploadsForCourse.forEach((u) => {
+      if (u.termPeriod && u.termPeriod.trim()) {
+        termSet.add(u.termPeriod.trim());
+      }
+    });
+    cases.forEach((c) => {
+      if ((!c.courseId || c.courseId === activeCourse) && c.termPeriod && c.termPeriod.trim()) {
+        termSet.add(c.termPeriod.trim());
+      }
+    });
+    if (termFilter !== "all" && termFilter.trim()) {
+      termSet.add(termFilter.trim());
+    }
+    if (termSet.size === 0) {
+      termSet.add("Sem 5");
+      termSet.add("Sem 6");
+    }
+    return Array.from(termSet);
+  }, [allUploadsForCourse, cases, activeCourse, termFilter]);
+
   const courseUploads = useMemo(() => {
     const q = courseSearch.trim().toLowerCase();
     return allUploadsForCourse.filter((u) => {
-      const uTerm = u.termPeriod || "term1";
+      const uTerm = (u.termPeriod || "Sem 5").toLowerCase();
       const uKind = u.kind || "lecture_notes";
-      if (termFilter !== "all" && uTerm !== termFilter) return false;
+      if (termFilter !== "all" && uTerm !== termFilter.toLowerCase()) return false;
       if (kindFilter !== "all" && uKind !== kindFilter) return false;
       if (
         q &&
@@ -601,6 +636,85 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       (q) => q.status === "ready" && q.title.trim() && q.content.trim()
     );
 
+    const newCasesToCreate: ClinicalCase[] = [];
+    const customCaseMap = new Map<string, string>(); // custom title -> case ID
+
+    const createCaseFolderHelper = (
+      caseTitle: string,
+      courseId: CourseId,
+      systemOverride?: Exclude<BodySystemId, "all">,
+      weekOverride?: string,
+      termOverride?: string
+    ): ClinicalCase => {
+      const cleanTitle = caseTitle.trim();
+      const lower = cleanTitle.toLowerCase();
+      let systemTag: Exclude<BodySystemId, "all"> = systemOverride || "cardiovascular";
+      if (!systemOverride) {
+        if (lower.includes("resp") || lower.includes("lung") || lower.includes("tb") || lower.includes("asthma") || lower.includes("pneumon")) {
+          systemTag = "respiratory";
+        } else if (lower.includes("renal") || lower.includes("kidney") || lower.includes("nephr")) {
+          systemTag = "renal";
+        } else if (lower.includes("haemat") || lower.includes("blood") || lower.includes("anaemia") || lower.includes("leuk") || lower.includes("lymph")) {
+          systemTag = "lymphatic";
+        } else if (lower.includes("neuro") || lower.includes("brain") || lower.includes("stroke") || lower.includes("seiz")) {
+          systemTag = "nervous";
+        } else if (lower.includes("gi") || lower.includes("digest") || lower.includes("liver") || lower.includes("gastro") || lower.includes("hepat")) {
+          systemTag = "digestive";
+        } else if (lower.includes("skin") || lower.includes("derma")) {
+          systemTag = "integumentary";
+        } else if (lower.includes("ortho") || lower.includes("bone") || lower.includes("fracture") || lower.includes("skelet")) {
+          systemTag = "skeletal";
+        }
+      }
+
+      const newId = `case-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      return {
+        id: newId,
+        title: cleanTitle,
+        blockWeek: weekOverride || "Week 1",
+        systemTag,
+        courseId,
+        termPeriod: termOverride || upTerm || "Sem 5",
+        priority: "high",
+        patientVignette: `Patient case vignette and clinical notes for ${cleanTitle}. Dedicated case folder created from course uploads.`,
+        learningObjectives: [
+          {
+            id: `lo-${Date.now()}-1`,
+            text: `Master pathophysiology, clinical presentation, and diagnostic workup for ${cleanTitle}`,
+            mastered: false,
+          },
+          {
+            id: `lo-${Date.now()}-2`,
+            text: `Formulate evidence-based management plan and SA STG/EML guidelines for ${cleanTitle}`,
+            mastered: false,
+          },
+        ],
+        slideSummaries: [`Uploaded notes & lecture materials compiled for ${cleanTitle}`],
+        teachingPlan: `1. Review uploaded lecture notes.\n2. Synthesize key learning objectives.\n3. Complete clinical case vignettes and recall drills.`,
+        examPrepStrategy: `High-yield topic for ${getCourseMeta(courseId, profile).shortTitle} semester exams and OSCE evaluations.`,
+        ambossPearls: [
+          `Structure clinical differential diagnosis logically for ${cleanTitle}.`,
+          `Pay attention to South African epidemiology and primary care referral triggers.`,
+        ],
+        uctContext: `${getCourseMeta(courseId, profile).title} - Dedicated Case Folder`,
+        createdAt: Date.now(),
+      };
+    };
+
+    // If batch-level new case folder was specified
+    let batchNewCaseId: string | undefined;
+    if (isCreatingNewCase && newCaseTitle.trim()) {
+      const batchCase = createCaseFolderHelper(
+        newCaseTitle,
+        upCourse,
+        newCaseSystemTag,
+        newCaseBlockWeek,
+        upTerm
+      );
+      newCasesToCreate.push(batchCase);
+      batchNewCaseId = batchCase.id;
+    }
+
     if (readyQueued.length > 0) {
       for (const item of readyQueued) {
         let vaultId: string | undefined;
@@ -615,10 +729,32 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           if (saved) vaultId = candidateId;
         }
         const targetCourse = item.suggestedCourseId || upCourse;
-        let targetCaseId = item.suggestedCaseId || upCaseId || undefined;
+        let targetCaseId: string | undefined;
+
+        if (item.assignedCaseId === "__custom_new__" && item.customCaseName?.trim()) {
+          const cName = item.customCaseName.trim();
+          if (customCaseMap.has(cName)) {
+            targetCaseId = customCaseMap.get(cName);
+          } else {
+            const indCase = createCaseFolderHelper(cName, targetCourse, undefined, undefined, item.customTermPeriod || upTerm);
+            newCasesToCreate.push(indCase);
+            customCaseMap.set(cName, indCase.id);
+            targetCaseId = indCase.id;
+          }
+        } else if (item.assignedCaseId === "__batch_new__" && batchNewCaseId) {
+          targetCaseId = batchNewCaseId;
+        } else if (item.assignedCaseId !== undefined) {
+          targetCaseId = item.assignedCaseId || undefined;
+        } else if (batchNewCaseId) {
+          targetCaseId = batchNewCaseId;
+        } else {
+          targetCaseId = item.suggestedCaseId || upCaseId || undefined;
+        }
+
+        // Auto-match Case 14 or case number if still unassigned
         if (!targetCaseId) {
           const lowerTitle = (item.title || "").toLowerCase();
-          const matchedCase = cases.find((c) => {
+          const matchedCase = [...cases, ...newCasesToCreate].find((c) => {
             const cTitle = c.title.toLowerCase();
             return (
               (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
@@ -628,10 +764,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           });
           if (matchedCase) targetCaseId = matchedCase.id;
         }
+
         onAddUpload({
           courseId: targetCourse,
           kind: item.kind,
-          termPeriod: upTerm,
+          termPeriod: item.customTermPeriod || upTerm,
           caseId: targetCaseId,
           title: item.title.trim(),
           content: item.content.trim().slice(0, 40000),
@@ -643,19 +780,9 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           bookmarks: item.bookmarks?.slice(0, 120),
         });
       }
+
       if (upTitle.trim() && upContent.trim()) {
-        let singleCaseId = upCaseId || undefined;
-        if (!singleCaseId) {
-          const lowerTitle = upTitle.toLowerCase();
-          const matchedCase = cases.find((c) => {
-            const cTitle = c.title.toLowerCase();
-            return (
-              (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
-              (lowerTitle.includes("case 14") && cTitle.includes("anaemia"))
-            );
-          });
-          if (matchedCase) singleCaseId = matchedCase.id;
-        }
+        const singleCaseId = batchNewCaseId || upCaseId || undefined;
         onAddUpload({
           courseId: upCourse,
           kind: upKind,
@@ -665,9 +792,21 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           content: upContent.trim().slice(0, 40000),
         });
       }
+
+      if (newCasesToCreate.length > 0) {
+        onAddCases(newCasesToCreate);
+        setSortToast(
+          `Created Case Folder "${newCasesToCreate[0].title}" & saved ${readyQueued.length} file(s) into it!`
+        );
+      } else {
+        setSortToast(`Saved ${readyQueued.length} file(s) to vault!`);
+      }
+
       setQueuedFiles((prev) => prev.filter((q) => q.status !== "ready"));
       setUpTitle("");
       setUpContent("");
+      setIsCreatingNewCase(false);
+      setNewCaseTitle("");
       if (queuedFiles.every((q) => q.status === "ready")) {
         setShowUploadBox(false);
       }
@@ -675,16 +814,37 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     }
 
     if (!upTitle.trim() || !upContent.trim()) return;
+
+    let singleCaseId = batchNewCaseId || upCaseId || undefined;
+    if (!singleCaseId) {
+      const lowerTitle = upTitle.toLowerCase();
+      const matchedCase = cases.find((c) => {
+        const cTitle = c.title.toLowerCase();
+        return (
+          (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
+          (lowerTitle.includes("case 14") && cTitle.includes("anaemia"))
+        );
+      });
+      if (matchedCase) singleCaseId = matchedCase.id;
+    }
+
+    if (newCasesToCreate.length > 0) {
+      onAddCases(newCasesToCreate);
+      setSortToast(`Created Case Folder "${newCasesToCreate[0].title}"!`);
+    }
+
     onAddUpload({
       courseId: upCourse,
       kind: upKind,
       termPeriod: upTerm,
-      caseId: upCaseId || undefined,
+      caseId: singleCaseId,
       title: upTitle.trim(),
       content: upContent.trim().slice(0, 40000),
     });
     setUpTitle("");
     setUpContent("");
+    setIsCreatingNewCase(false);
+    setNewCaseTitle("");
     setShowUploadBox(false);
   };
 
@@ -1042,31 +1202,38 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           {/* Term / Exam Period Filter Bar */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 border-b border-[var(--border-dim)]">
             <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1 whitespace-nowrap shrink-0">
-              Term:
+              Period / Semester:
             </span>
             <button
               onClick={() => setTermFilter("all")}
               className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 termFilter === "all"
-                  ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                  ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] font-semibold"
                   : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
-              All Terms
+              All Periods ({allUploadsForCourse.length})
             </button>
-            {getAllTerms(profile).map((tpItem) => (
-              <button
-                key={tpItem.id}
-                onClick={() => setTermFilter(tpItem.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  termFilter === tpItem.id
-                    ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
-                    : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {tpItem.short}
-              </button>
-            ))}
+            {distinctCourseTerms.map((tpName) => {
+              const meta = getTermMeta(tpName, profile);
+              const countInTerm = allUploadsForCourse.filter(
+                (u) => (u.termPeriod || "").toLowerCase() === tpName.toLowerCase()
+              ).length;
+              const isSelected = termFilter.toLowerCase() === tpName.toLowerCase();
+              return (
+                <button
+                  key={tpName}
+                  onClick={() => setTermFilter(isSelected ? "all" : tpName)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? "bg-[var(--color-accent-soft)] border border-[var(--color-accent)] text-[var(--color-accent)] font-semibold"
+                      : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {meta.short} {countInTerm > 0 ? `(${countInTerm})` : ""}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1199,8 +1366,19 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     )}
                   </div>
 
+                  {/* Datalist for fast term / semester autocomplete */}
+                  <datalist id="common-term-suggestions">
+                    <option value="Sem 5" />
+                    <option value="Sem 6" />
+                    <option value="Semester 1" />
+                    <option value="Semester 2" />
+                    <option value="Block Exam" />
+                    <option value="Mid-Year" />
+                    <option value="Year-End" />
+                  </datalist>
+
                   {/* Destination Selectors: Course, Term, Material Type, Clinical Case */}
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-0.5">
                       <label className="text-[10px] font-medium text-[var(--text-muted)] block">
                         Course
@@ -1222,25 +1400,39 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         ))}
                       </select>
                     </div>
+
                     <div className="space-y-0.5">
-                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                        Term / Exam Period
-                      </label>
-                      <select
-                        aria-label="Term or Exam Period"
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                          Semester / Period (Editable)
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        list="common-term-suggestions"
                         value={upTerm}
-                        onChange={(e) =>
-                          setUpTerm(e.target.value as SpecificTermPeriod)
-                        }
+                        onChange={(e) => setUpTerm(e.target.value)}
+                        placeholder="e.g. Sem 5, Semester 1, Block 3..."
                         className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                      >
-                        {getAllTerms(profile).map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.short}
-                          </option>
+                      />
+                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
+                        {["Sem 5", "Sem 6", "Semester 1", "Semester 2"].map((suggestion) => (
+                          <button
+                            type="button"
+                            key={suggestion}
+                            onClick={() => setUpTerm(suggestion)}
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-medium border cursor-pointer ${
+                              upTerm.toLowerCase() === suggestion.toLowerCase()
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]"
+                                : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {suggestion}
+                          </button>
                         ))}
-                      </select>
+                      </div>
                     </div>
+
                     <div className="space-y-0.5">
                       <label className="text-[10px] font-medium text-[var(--text-muted)] block">
                         Material Type
@@ -1260,40 +1452,108 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         ))}
                       </select>
                     </div>
+
                     <div className="space-y-0.5">
-                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                        Clinical Case (Optional)
-                      </label>
-                      <select
-                        aria-label="Clinical Case"
-                        value={upCaseId}
-                        onChange={(e) => setUpCaseId(e.target.value)}
-                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                      >
-                        <option value="">No specific case</option>
-                        {cases.some((c) => !c.courseId || c.courseId === upCourse) && (
-                          <optgroup label={`${getCourseMeta(upCourse, profile).shortTitle} Cases`}>
-                            {cases
-                              .filter((c) => !c.courseId || c.courseId === upCourse)
-                              .map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.title}
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
-                        {cases.some((c) => c.courseId && c.courseId !== upCourse) && (
-                          <optgroup label="Other Courses' Cases">
-                            {cases
-                              .filter((c) => c.courseId && c.courseId !== upCourse)
-                              .map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
-                                </option>
-                              ))}
-                          </optgroup>
-                        )}
-                      </select>
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] font-medium text-[var(--text-muted)] block">
+                          Case Folder (Optional)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCreatingNewCase((prev) => !prev);
+                            if (!isCreatingNewCase) {
+                              setUpCaseId("__new__");
+                            } else {
+                              setUpCaseId("");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                        >
+                          <FolderKanban className="w-3 h-3" />
+                          {isCreatingNewCase ? "Choose existing" : "+ New Case Folder"}
+                        </button>
+                      </div>
+
+                      {isCreatingNewCase ? (
+                        <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--color-accent)]/50 space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={newCaseTitle}
+                              onChange={(e) => setNewCaseTitle(e.target.value)}
+                              placeholder="New Case Folder Name (e.g. Case 14: Anaemia)"
+                              className="w-full px-2 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium outline-none focus:border-[var(--color-accent)]"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 text-[10px]">
+                            <select
+                              aria-label="New case organ system"
+                              value={newCaseSystemTag}
+                              onChange={(e) => setNewCaseSystemTag(e.target.value as Exclude<BodySystemId, "all">)}
+                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)]"
+                            >
+                              <option value="cardiovascular">Cardiovascular</option>
+                              <option value="lymphatic">Lymphatic &amp; Haematology</option>
+                              <option value="respiratory">Respiratory</option>
+                              <option value="renal">Renal</option>
+                              <option value="nervous">Nervous</option>
+                              <option value="digestive">Digestive</option>
+                              <option value="skeletal">Musculoskeletal</option>
+                              <option value="integumentary">Integumentary</option>
+                            </select>
+                            <input
+                              type="text"
+                              value={newCaseBlockWeek}
+                              onChange={(e) => setNewCaseBlockWeek(e.target.value)}
+                              placeholder="Block / Week (e.g. Week 1)"
+                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)]"
+                            />
+                          </div>
+                          <p className="text-[9.5px] text-[var(--text-muted)] leading-tight">
+                            Creates a dedicated folder in Cases &amp; LOs and links uploaded notes to it.
+                          </p>
+                        </div>
+                      ) : (
+                        <select
+                          aria-label="Clinical Case"
+                          value={upCaseId}
+                          onChange={(e) => {
+                            if (e.target.value === "__new__") {
+                              setIsCreatingNewCase(true);
+                            } else {
+                              setUpCaseId(e.target.value);
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                        >
+                          <option value="">No specific case (Course notes)</option>
+                          <option value="__new__">✨ + Create New Case Folder...</option>
+                          {cases.some((c) => !c.courseId || c.courseId === upCourse) && (
+                            <optgroup label={`${getCourseMeta(upCourse, profile).shortTitle} Cases`}>
+                              {cases
+                                .filter((c) => !c.courseId || c.courseId === upCourse)
+                                .map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    📁 {c.title}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                          {cases.some((c) => c.courseId && c.courseId !== upCourse) && (
+                            <optgroup label="Other Courses' Cases">
+                              {cases
+                                .filter((c) => c.courseId && c.courseId !== upCourse)
+                                .map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    📁 {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                        </select>
+                      )}
                     </div>
                   </div>
 
@@ -1386,6 +1646,72 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
+                            </div>
+
+                            {/* Case Folder Assignment per Queued File */}
+                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5 border-t border-[var(--border-dim)]/50">
+                              <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 shrink-0 font-medium">
+                                <FolderKanban className="w-3 h-3 text-[var(--color-accent)]" />
+                                Case Folder:
+                              </span>
+                              <select
+                                aria-label={`Case folder for ${qf.fileName}`}
+                                value={
+                                  qf.assignedCaseId ??
+                                  (isCreatingNewCase && newCaseTitle.trim()
+                                    ? "__batch_new__"
+                                    : upCaseId || "")
+                                }
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setQueuedFiles((prev) =>
+                                    prev.map((item) =>
+                                      item.localId === qf.localId
+                                        ? { ...item, assignedCaseId: val }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px] max-w-[200px] truncate"
+                              >
+                                {isCreatingNewCase && newCaseTitle.trim() && (
+                                  <option value="__batch_new__">
+                                    📁 {newCaseTitle.trim()} (New Folder)
+                                  </option>
+                                )}
+                                {upCaseId && (
+                                  <option value={upCaseId}>
+                                    📁 {cases.find((c) => c.id === upCaseId)?.title || "Selected Case"}
+                                  </option>
+                                )}
+                                <option value="">No specific case</option>
+                                <option value="__custom_new__">✨ + New Folder for this note...</option>
+                                <optgroup label="Existing Cases">
+                                  {cases.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      📁 {c.title}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              </select>
+
+                              {qf.assignedCaseId === "__custom_new__" && (
+                                <input
+                                  type="text"
+                                  value={qf.customCaseName || ""}
+                                  onChange={(e) =>
+                                    setQueuedFiles((prev) =>
+                                      prev.map((item) =>
+                                        item.localId === qf.localId
+                                          ? { ...item, customCaseName: e.target.value }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  placeholder="Type folder name (e.g. Case 14)..."
+                                  className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] bg-[var(--bg-canvas)] text-[10px] flex-1 min-w-[140px]"
+                                />
+                              )}
                             </div>
                             <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] tabular-nums">
                               <span className="truncate">
@@ -1544,22 +1870,15 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                         </option>
                                       ))}
                                     </select>
-                                    <select
-                                      aria-label="Move to term"
+                                    <input
+                                      type="text"
+                                      list="common-term-suggestions"
                                       value={editingUploadTerm}
-                                      onChange={(e) =>
-                                        setEditingUploadTerm(
-                                          e.target.value as SpecificTermPeriod
-                                        )
-                                      }
+                                      onChange={(e) => setEditingUploadTerm(e.target.value)}
+                                      placeholder="Semester / Period (e.g. Sem 5)"
                                       className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
-                                    >
-                                      {getAllTerms(profile).map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                          {t.short}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      aria-label="Edit semester or term"
+                                    />
                                     <select
                                       aria-label="Change material type"
                                       value={editingUploadKind}
@@ -1578,28 +1897,34 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                     </select>
                                     <select
                                       aria-label="Assign to clinical case"
-                                      value={editingUploadCaseId}
+                                      value={editingIsCreatingCase ? "__new__" : editingUploadCaseId}
                                       onChange={(e) => {
                                         const nextCaseId = e.target.value;
-                                        setEditingUploadCaseId(nextCaseId);
-                                        const pickedCase = cases.find((c) => c.id === nextCaseId);
-                                        if (pickedCase?.courseId) {
-                                          setEditingUploadCourse(pickedCase.courseId);
-                                        }
-                                        if (pickedCase?.termPeriod) {
-                                          setEditingUploadTerm(pickedCase.termPeriod);
+                                        if (nextCaseId === "__new__") {
+                                          setEditingIsCreatingCase(true);
+                                        } else {
+                                          setEditingIsCreatingCase(false);
+                                          setEditingUploadCaseId(nextCaseId);
+                                          const pickedCase = cases.find((c) => c.id === nextCaseId);
+                                          if (pickedCase?.courseId) {
+                                            setEditingUploadCourse(pickedCase.courseId);
+                                          }
+                                          if (pickedCase?.termPeriod) {
+                                            setEditingUploadTerm(pickedCase.termPeriod);
+                                          }
                                         }
                                       }}
                                       className="px-1.5 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
                                     >
                                       <option value="">No specific case</option>
+                                      <option value="__new__">✨ + Create New Case Folder...</option>
                                       {cases.some((c) => !c.courseId || c.courseId === editingUploadCourse) && (
                                         <optgroup label={`${getCourseMeta(editingUploadCourse, profile).shortTitle} Cases`}>
                                           {cases
                                             .filter((c) => !c.courseId || c.courseId === editingUploadCourse)
                                             .map((c) => (
                                               <option key={c.id} value={c.id}>
-                                                {c.title}
+                                                📁 {c.title}
                                               </option>
                                             ))}
                                         </optgroup>
@@ -1610,17 +1935,38 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                             .filter((c) => c.courseId && c.courseId !== editingUploadCourse)
                                             .map((c) => (
                                               <option key={c.id} value={c.id}>
-                                                {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                                                📁 {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
                                               </option>
                                             ))}
                                         </optgroup>
                                       )}
                                     </select>
                                   </div>
+
+                                  {editingIsCreatingCase && (
+                                    <div className="p-1.5 rounded bg-[var(--bg-canvas)] border border-[var(--color-accent)]/40 space-y-1">
+                                      <input
+                                        type="text"
+                                        autoFocus
+                                        value={editingNewCaseTitle}
+                                        onChange={(e) => setEditingNewCaseTitle(e.target.value)}
+                                        placeholder="New Case Folder Name (e.g. Case 14: Anaemia)"
+                                        className="w-full px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px] font-medium"
+                                      />
+                                      <p className="text-[9px] text-[var(--text-muted)]">
+                                        Will create this case folder in Cases &amp; LOs and move note into it.
+                                      </p>
+                                    </div>
+                                  )}
+
                                   <div className="flex justify-end gap-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => setEditingUploadId(null)}
+                                      onClick={() => {
+                                        setEditingUploadId(null);
+                                        setEditingIsCreatingCase(false);
+                                        setEditingNewCaseTitle("");
+                                      }}
                                       className="text-[10px] px-2 py-0.5 rounded border border-[var(--border-dim)] text-[var(--text-muted)] cursor-pointer"
                                     >
                                       Cancel
@@ -1630,19 +1976,53 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                       onClick={() => {
                                         const trimmed = editingUploadTitle.trim();
                                         if (trimmed) {
+                                          let targetCaseId = editingUploadCaseId || undefined;
+                                          if (editingIsCreatingCase && editingNewCaseTitle.trim()) {
+                                            const cleanCaseTitle = editingNewCaseTitle.trim();
+                                            const newCaseId = `case-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                                            const newCase: ClinicalCase = {
+                                              id: newCaseId,
+                                              title: cleanCaseTitle,
+                                              blockWeek: "Week 1",
+                                              systemTag: "cardiovascular",
+                                              courseId: editingUploadCourse,
+                                              termPeriod: editingUploadTerm || "Sem 5",
+                                              priority: "high",
+                                              patientVignette: `Clinical notes and teaching plan for ${cleanCaseTitle}.`,
+                                              learningObjectives: [
+                                                {
+                                                  id: `lo-${Date.now()}-1`,
+                                                  text: `Master clinical approach, pathophysiology, and diagnosis for ${cleanCaseTitle}`,
+                                                  mastered: false,
+                                                },
+                                              ],
+                                              slideSummaries: [`Notes compiled for ${cleanCaseTitle}`],
+                                              teachingPlan: `Study notes and clinical application for ${cleanCaseTitle}.`,
+                                              examPrepStrategy: `High-yield topic for ${getCourseMeta(editingUploadCourse, profile).shortTitle} examinations.`,
+                                              ambossPearls: [`Review guideline differentials for ${cleanCaseTitle}.`],
+                                              uctContext: `${getCourseMeta(editingUploadCourse, profile).title} Case Folder`,
+                                              createdAt: Date.now(),
+                                            };
+                                            onAddCases([newCase]);
+                                            targetCaseId = newCase.id;
+                                            setSortToast(`Created Case Folder "${newCase.title}" and assigned note to it!`);
+                                          }
+
                                           if (onUpdateUpload) {
                                             onUpdateUpload(u.id, {
                                               title: trimmed,
                                               courseId: editingUploadCourse,
                                               termPeriod: editingUploadTerm,
                                               kind: editingUploadKind,
-                                              caseId: editingUploadCaseId || undefined,
+                                              caseId: targetCaseId,
                                             });
                                           } else if (onRenameUpload) {
                                             onRenameUpload(u.id, trimmed);
                                           }
                                         }
                                         setEditingUploadId(null);
+                                        setEditingIsCreatingCase(false);
+                                        setEditingNewCaseTitle("");
                                       }}
                                       className="text-[10px] px-2.5 py-0.5 rounded bg-[var(--color-accent)] text-white font-semibold cursor-pointer"
                                     >
@@ -2991,22 +3371,16 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               </div>
               <div className="space-y-0.5">
                 <label className="text-[10px] text-[var(--text-muted)] block">
-                  Term
+                  Semester / Period
                 </label>
-                <select
-                  aria-label="Cloud import term"
+                <input
+                  type="text"
+                  list="common-term-suggestions"
                   value={upTerm}
-                  onChange={(e) =>
-                    setUpTerm(e.target.value as SpecificTermPeriod)
-                  }
+                  onChange={(e) => setUpTerm(e.target.value)}
+                  placeholder="e.g. Sem 5, Semester 1"
                   className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
-                >
-                  {getAllTerms(profile).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.short}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="space-y-0.5">
                 <label className="text-[10px] text-[var(--text-muted)] block">
