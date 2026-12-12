@@ -159,7 +159,7 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
               onClick={() => setTreeViewMode("glb")}
               className={`py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                 activeMode === "glb"
-                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                   : "text-[var(--text-muted)]"
               }`}
             >
@@ -170,7 +170,7 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
               onClick={() => setTreeViewMode("catalog")}
               className={`py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                 activeMode === "catalog"
-                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                   : "text-[var(--text-muted)]"
               }`}
             >

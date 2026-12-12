@@ -393,7 +393,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Builder Card */}
-      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-[var(--color-accent)]" />
@@ -497,7 +497,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
       </div>
 
       {/* Saved Sets Library */}
-      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 shadow-sm space-y-3">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-[var(--color-accent)]" />
@@ -555,7 +555,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
       </div>
 
       {/* Interactive Adaptive Player */}
-      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-sm space-y-5">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
           <div>
             <div className="text-xs text-[var(--color-accent)] font-semibold">
@@ -582,7 +582,7 @@ export const SmartStudyTab: React.FC<SmartStudyTabProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                     practiceMode === m.id
-                      ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                      ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                       : "text-[var(--text-muted)]"
                   }`}
                 >

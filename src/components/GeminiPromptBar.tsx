@@ -1,6 +1,6 @@
 // src/components/GeminiPromptBar.tsx
 import React, { useState } from 'react';
-import { ArrowUp, Sparkles, BookOpen, FileText } from 'lucide-react';
+import { ArrowUp, BookOpen } from 'lucide-react';
 
 interface Props {
   onSend: (message: string) => void;
@@ -27,30 +27,31 @@ export const GeminiPromptBar: React.FC<Props> = ({ onSend, activeSources, onTogg
 
   return (
     <div className="sticky bottom-5 w-full max-w-3xl mx-auto px-4 z-30">
-      {/* Quick Suggestion Chips */}
+      {/* Quick Suggestion Buttons */}
       <div className="flex items-center gap-1.5 mb-2 overflow-x-auto no-scrollbar py-1">
         {QUICK_PROMPTS.map((prompt) => (
           <button
             key={prompt}
+            type="button"
             onClick={() => onSend(prompt)}
-            className="flex-shrink-0 text-xs px-3 py-1 rounded-full bg-[var(--bg-surface)]/90 backdrop-blur-md border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-all cursor-pointer shadow-sm"
+            className="flex-shrink-0 text-xs px-3 py-1 rounded-xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-all cursor-pointer whitespace-nowrap"
           >
             {prompt}
           </button>
         ))}
       </div>
 
-      {/* Floating Glass Pill */}
+      {/* Floating Input Bar */}
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col p-2 rounded-2xl sm:rounded-3xl bg-[var(--bg-surface)]/85 backdrop-blur-2xl border border-[var(--border-bright)] shadow-[0_12px_40px_rgba(0,0,0,0.35)] focus-within:ring-2 focus-within:ring-[var(--color-accent)] transition-all"
+        className="flex flex-col p-2.5 rounded-2xl bg-[var(--bg-surface)]/90 backdrop-blur-2xl border border-[var(--border-bright)] shadow-lg focus-within:ring-2 focus-within:ring-[var(--color-accent)] transition-all"
       >
-        {/* Active Source Pill */}
-        <div className="flex items-center justify-between px-3 pt-1 pb-1 text-xs">
+        {/* Active Source Indicator */}
+        <div className="flex items-center justify-between px-2.5 pt-0.5 pb-1 text-xs">
           <button
             type="button"
             onClick={onToggleSources}
-            className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer transition"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer transition whitespace-nowrap shrink-0"
           >
             <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
             <span className="font-medium text-[11px]">
@@ -58,8 +59,8 @@ export const GeminiPromptBar: React.FC<Props> = ({ onSend, activeSources, onTogg
             </span>
           </button>
 
-          <span className="text-[10px] text-[var(--text-muted)] tracking-wider uppercase font-mono">
-            Meridian AI 3.0
+          <span className="text-[11px] text-[var(--text-muted)] font-mono">
+            Meridian Study Tutor
           </span>
         </div>
 
@@ -75,7 +76,8 @@ export const GeminiPromptBar: React.FC<Props> = ({ onSend, activeSources, onTogg
           <button
             type="submit"
             disabled={!input.trim()}
-            className="p-2 rounded-full bg-[var(--color-accent)] text-white disabled:opacity-30 disabled:cursor-not-allowed hover:brightness-110 active:scale-95 transition shadow-lg shadow-[var(--accent-glow)]"
+            aria-label="Send prompt"
+            className="p-2 rounded-full bg-[var(--color-accent)] text-white disabled:opacity-30 disabled:cursor-not-allowed hover:brightness-110 active:scale-95 transition cursor-pointer shrink-0"
           >
             <ArrowUp className="w-4 h-4 stroke-[2.5]" />
           </button>

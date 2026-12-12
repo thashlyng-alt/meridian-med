@@ -16,11 +16,13 @@ import {
   RotateCcw,
   Shuffle,
   Sparkles,
+  Target,
   Trash2,
   WifiOff,
   XCircle,
 } from "lucide-react";
 import type {
+  ExamMilestone,
   ExamTrack,
   Flashcard,
   FlashcardDeck,
@@ -39,6 +41,7 @@ interface ActiveRecallStudioProps {
   decks: FlashcardDeck[];
   track: ExamTrack;
   weakSpots?: WeakSpotTopic[];
+  exams?: ExamMilestone[];
   onAddDeck: (deck: FlashcardDeck) => void;
   onAddCardToDeck?: (deckId: string, card: Flashcard) => void;
   onUpdateCard?: (deckId: string, card: Flashcard) => void;
@@ -54,10 +57,22 @@ interface ActiveRecallStudioProps {
   focusedDeckJump?: { deckId: string; timestamp: number } | null;
 }
 
+const DAILY_GOAL_STORAGE_KEY = "meridian_recall_daily_goal_v1";
+const GOAL_PRESETS = [15, 25, 40, 60] as const;
+
+function getLocalDateKey(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   decks,
   track,
   weakSpots = [],
+  exams = [],
   onAddDeck,
   onAddCardToDeck,
   onUpdateCard,
@@ -87,6 +102,42 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [sessionReviewed, setSessionReviewed] = useState(0);
+  const [dailyGoalState, setDailyGoalState] = useState<{
+    goal: number;
+    dateKey: string;
+    count: number;
+  }>(() => {
+    const today = getLocalDateKey();
+    try {
+      const raw = localStorage.getItem(DAILY_GOAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const rawGoal = Number(parsed.goal);
+        const goal = Number.isFinite(rawGoal) && rawGoal >= 5 && rawGoal <= 120
+          ? Math.round(rawGoal)
+          : 25;
+        if (parsed.dateKey === today) {
+          return {
+            goal,
+            dateKey: today,
+            count: Math.max(0, Number(parsed.count) || 0),
+          };
+        }
+        return { goal, dateKey: today, count: 0 };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { goal: 25, dateKey: today, count: 0 };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DAILY_GOAL_STORAGE_KEY, JSON.stringify(dailyGoalState));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [dailyGoalState]);
 
   // Generator state
   const [showGenerator, setShowGenerator] = useState(false);
@@ -230,6 +281,12 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     if (!currentItem) return;
     onRateCard(currentItem.deckId, currentItem.card.id, quality);
     setSessionReviewed((n) => n + 1);
+    const today = getLocalDateKey();
+    setDailyGoalState((prev) => ({
+      goal: prev.goal,
+      dateKey: today,
+      count: (prev.dateKey === today ? prev.count : 0) + 1,
+    }));
     setRevealed(false);
     const leavesDueQueue =
       (isCombinedDueMode || studyFilter === "due") && quality !== "again";
@@ -594,7 +651,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     studyFilter === opt.id
-                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      ? "bg-[var(--color-accent)] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -685,13 +742,147 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 setShowGenerator((v) => !v);
                 setShowAddCardForm(false);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               New Deck (AI / Offline)
             </button>
           </div>
         </div>
+
+        {/* Daily Recall Goal Progress Strip */}
+        {(() => {
+          const today = getLocalDateKey();
+          const reviewedToday = dailyGoalState.dateKey === today ? dailyGoalState.count : 0;
+          const pct = Math.min(100, Math.round((reviewedToday / dailyGoalState.goal) * 100));
+          const goalReached = reviewedToday >= dailyGoalState.goal;
+
+          const startOfToday = new Date();
+          startOfToday.setHours(0, 0, 0, 0);
+          const upcomingExam = exams
+            .map((ex) => {
+              const target = new Date(`${ex.date}T00:00:00`);
+              const daysLeft = Math.ceil((target.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24));
+              return { ...ex, daysLeft };
+            })
+            .filter((ex) => ex.daysLeft >= 0)
+            .sort((a, b) => a.daysLeft - b.daysLeft)[0];
+
+          const unresolvedWeakCount = weakSpots.filter((w) => !w.resolved).length;
+          const horizonDays = upcomingExam ? Math.min(14, Math.max(1, upcomingExam.daysLeft)) : 7;
+          const crunchBonus = upcomingExam && upcomingExam.daysLeft <= 7 ? 10 : 0;
+          const recommendedGoal = Math.min(
+            80,
+            Math.max(15, Math.ceil((allDueItems.length + unresolvedWeakCount * 2) / horizonDays) + crunchBonus)
+          );
+          const showAdaptiveCue = Boolean(upcomingExam) || allDueItems.length > 0 || unresolvedWeakCount > 0;
+
+          return (
+            <section className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] px-5 py-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Target className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                  <span className="font-display font-semibold text-[var(--text-primary)]">
+                    Daily Recall Goal
+                  </span>
+                  <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                  <span className="font-mono tabular-nums font-semibold text-[var(--color-accent)]">
+                    {reviewedToday} / {dailyGoalState.goal}
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    cards today ({pct}%)
+                  </span>
+                  {goalReached && (
+                    <>
+                      <span aria-hidden="true" className="text-[var(--text-muted)]">·</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Goal Complete
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-[var(--text-muted)] mr-1">Target:</span>
+                  {GOAL_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        setDailyGoalState((prev) => ({
+                          ...prev,
+                          goal: preset,
+                        }))
+                      }
+                      className={`px-2 py-1 rounded-lg border font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        dailyGoalState.goal === preset
+                          ? "bg-[var(--color-accent)] border-[var(--color-accent)] text-white font-semibold"
+                          : "border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  {!GOAL_PRESETS.includes(dailyGoalState.goal as 15 | 25 | 40 | 60) && (
+                    <span className="px-2 py-1 rounded-lg border bg-[var(--color-accent)] border-[var(--color-accent)] text-white font-mono tabular-nums font-semibold whitespace-nowrap shrink-0">
+                      {dailyGoalState.goal}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    goalReached ? "bg-emerald-500" : "bg-[var(--color-accent)]"
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              {showAdaptiveCue && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[var(--text-muted)]">
+                  <span>
+                    {upcomingExam ? (
+                      <>
+                        Adaptive pacing for{" "}
+                        <strong className="text-[var(--text-primary)]">{upcomingExam.name}</strong>{" "}
+                        (<span className="font-mono tabular-nums">{upcomingExam.daysLeft === 0 ? "today" : `${upcomingExam.daysLeft}d`}</span>):{" "}
+                        <strong className="font-mono tabular-nums text-[var(--color-accent)]">{recommendedGoal} cards/day</strong>{" "}
+                        ({allDueItems.length} due · {unresolvedWeakCount} weak spots)
+                      </>
+                    ) : (
+                      <>
+                        Recommended load:{" "}
+                        <strong className="font-mono tabular-nums text-[var(--color-accent)]">{recommendedGoal} cards/day</strong>{" "}
+                        ({allDueItems.length} due · {unresolvedWeakCount} active weak spots)
+                      </>
+                    )}
+                  </span>
+                  {dailyGoalState.goal !== recommendedGoal ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDailyGoalState((prev) => ({
+                          ...prev,
+                          goal: recommendedGoal,
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-95 transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Apply {recommendedGoal}/day
+                    </button>
+                  ) : (
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                      Adaptive target active
+                    </span>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })()}
 
         {/* Collapsible 7-Day Review Forecast & Mastery Breakdown */}
         {showForecast && (
@@ -1131,7 +1322,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                   (item) => offlineQuizAnswers[item.id] === item.correctIndex
                 ).length;
                 return (
-                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-5">
+                  <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                       <div>
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
@@ -1232,7 +1423,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 );
               })()
             ) : currentItem ? (
-              <div className="rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6 shadow-xs">
+              <div className="rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
                 {/* Session Progress Bar */}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
@@ -1449,7 +1640,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                     <div className="flex items-center gap-3">
                       <button
                         onClick={() => setRevealed(true)}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all cursor-pointer shadow-xs"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Eye className="w-4 h-4" />
                         Reveal Answer
@@ -1572,7 +1763,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                 )}
               </div>
             ) : (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 sm:p-12 text-center space-y-4">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 sm:p-12 text-center space-y-4">
                 <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-[var(--color-accent)] flex items-center justify-center">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>

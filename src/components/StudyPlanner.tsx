@@ -355,6 +355,34 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
     [exams]
   );
 
+  const recallPacing = useMemo(() => {
+    const now = Date.now();
+    const dueCardsCount = decks.reduce(
+      (sum, d) => sum + d.cards.filter((c) => c.nextReviewAt <= now).length,
+      0
+    );
+    const unresolvedWeakCount = weakSpots.filter((w) => !w.resolved).length;
+    const nearest = upcomingExams[0] || null;
+    const horizon = nearest ? Math.min(14, Math.max(1, nearest.daysLeft)) : 7;
+    const crunchBonus = nearest && nearest.daysLeft <= 7 ? 10 : 0;
+    const recommendedCards = Math.min(
+      80,
+      Math.max(15, Math.ceil((dueCardsCount + unresolvedWeakCount * 2) / horizon) + crunchBonus)
+    );
+    const estimatedMinutes = Math.min(50, Math.max(15, Math.round(recommendedCards * 0.75)));
+    const todayRecallScheduled = tasks.some(
+      (t) => !t.completed && t.category === "recall" && t.dayLabel.toLowerCase() === "today"
+    );
+    return {
+      dueCardsCount,
+      unresolvedWeakCount,
+      nearest,
+      recommendedCards,
+      estimatedMinutes,
+      todayRecallScheduled,
+    };
+  }, [decks, weakSpots, upcomingExams, tasks]);
+
   const handleBuildCountdownPlan = () => {
     const nearest = upcomingExams[0];
     const spanDays = nearest ? Math.min(7, Math.max(2, nearest.daysLeft)) : 5;
@@ -551,6 +579,54 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
                 </span>
               </div>
             ))}
+          </div>
+        )}
+
+        {/* Adaptive Daily Active Recall Pacing Guidance */}
+        {(recallPacing.nearest || recallPacing.dueCardsCount > 0 || recallPacing.unresolvedWeakCount > 0) && (
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-semibold text-[var(--text-primary)]">
+                Adaptive Recall Pacing:{" "}
+                <span className="font-mono tabular-nums text-[var(--color-accent)]">
+                  {recallPacing.recommendedCards} cards/day (~{recallPacing.estimatedMinutes} min)
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {recallPacing.nearest
+                  ? `Tuned for ${recallPacing.nearest.name} (${recallPacing.nearest.daysLeft === 0 ? "today" : `${recallPacing.nearest.daysLeft}d left`}) · `
+                  : ""}
+                <span className="font-mono tabular-nums">{recallPacing.dueCardsCount}</span> due flashcards &middot;{" "}
+                <span className="font-mono tabular-nums">{recallPacing.unresolvedWeakCount}</span> active weak spots
+              </p>
+            </div>
+            {recallPacing.todayRecallScheduled ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Today&apos;s Recall Scheduled
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  onAddTask({
+                    title: `Daily Adaptive Recall (${recallPacing.recommendedCards} cards)`,
+                    category: "recall",
+                    dayLabel: "Today",
+                    suggestedTime: "08:30",
+                    durationMinutes: recallPacing.estimatedMinutes,
+                    gentleTip: recallPacing.nearest
+                      ? `Countdown sprint for ${recallPacing.nearest.name}`
+                      : "Clear due spaced-repetition queue & weak spots.",
+                    completed: false,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-95 transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Today&apos;s Recall Block
+              </button>
+            )}
           </div>
         )}
 
@@ -1127,7 +1203,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
       {/* Explicit Confirmation Modal Before Workspace Mutation */}
       {pendingSyncTask && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
-          <div className="w-full max-w-md rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] p-6 space-y-4">
             <h3 className="font-display text-lg font-semibold">
               {pendingSyncTask.target === "calendar"
                 ? "Add Study Block to Google Calendar?"

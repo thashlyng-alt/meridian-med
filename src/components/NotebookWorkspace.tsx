@@ -40,6 +40,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Network,
   PanelLeft,
   PanelRight,
@@ -63,6 +64,8 @@ import {
   Volume2,
   VolumeX,
   X,
+  Mic,
+  MicOff,
 } from "lucide-react";
 import { useFocusTimer } from "../FocusTimerContext";
 import type {
@@ -681,8 +684,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     formatTimer,
   } = useFocusTimer();
   const [expandedMsgActions, setExpandedMsgActions] = useState<Record<string, boolean>>({});
+  const [openSourceMenuId, setOpenSourceMenuId] = useState<string | null>(null);
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showAllStudioTools, setShowAllStudioTools] = useState(false);
-  const [showTokenDrawer, setShowTokenDrawer] = useState(false);
   const [showTuneAiPopover, setShowTuneAiPopover] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [showChatSearch, setShowChatSearch] = useState(false);
@@ -706,6 +710,48 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   // Chatbox File Dropbox & Drag-and-Drop State
   const [showChatDropbox, setShowChatDropbox] = useState(false);
   const [isChatDragOver, setIsChatDragOver] = useState(false);
+  const [isDictating, setIsDictating] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  const handleToggleDictation = () => {
+    const SpeechRecognitionAPI =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognitionAPI) {
+      alert("Speech recognition is not supported in this browser. Please use Chrome or Safari.");
+      return;
+    }
+    if (isDictating) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setIsDictating(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionAPI();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = "en-ZA";
+      recognitionRef.current = recognition;
+
+      recognition.onstart = () => setIsDictating(true);
+      recognition.onresult = (event: any) => {
+        let transcript = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      recognition.onerror = () => setIsDictating(false);
+      recognition.onend = () => setIsDictating(false);
+      recognition.start();
+    } catch {
+      setIsDictating(false);
+    }
+  };
   const [chatFileBusy, setChatFileBusy] = useState(false);
   const [saveDroppedToSources, setSaveDroppedToSources] = useState(true);
   const [isStudioDragOver, setIsStudioDragOver] = useState(false);
@@ -2243,7 +2289,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </p>
           </div>
 
-          <div className="space-y-2.5 pl-2 border-l-2 border-[var(--color-accent)]/30">
+          <div className="space-y-2.5 pl-1">
             {out.branches.map((br, i) => (
               <div
                 key={i}
@@ -2615,7 +2661,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             </button>
           </div>
         </div>
-        <div className="space-y-2.5 pl-3 border-l-2 border-[var(--color-accent)]/35">
+        <div className="space-y-2.5 pl-1">
           {out.steps.map((st, idx) => (
             <div
               key={idx}
@@ -2638,10 +2684,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 w-full max-w-full overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] transition-colors">
       {/* Sleek Mobile Segmented Control */}
-      <div className="lg:hidden flex items-center justify-center p-2 border-b border-[var(--border-dim)] bg-[var(--bg-surface)]">
-        <div className="flex items-center p-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-dim)] w-full max-w-sm">
+      <div className="lg:hidden flex items-center justify-center p-2 border-b border-[var(--border-dim)] bg-[var(--bg-surface)] min-w-0">
+        <div className="grid grid-cols-3 p-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] w-full max-w-sm min-w-0">
           {(
             [
               { id: "sources", label: `Sources (${selectedSources.length})` },
@@ -2652,7 +2698,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             <button
               key={tab.id}
               onClick={() => setMobileTab(tab.id)}
-              className={`flex-1 py-1 px-3 rounded-full text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`py-1.5 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold transition-all min-w-0 truncate cursor-pointer ${
                 mobileTab === tab.id
                   ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -2751,7 +2797,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 className="w-full py-2 px-2.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <GraduationCap className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)]" />
-                <span>Source from Main Courses</span>
+                <span>Import from Main Courses</span>
                 {courseUploads.length > 0 && (
                   <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
                     · {courseUploads.length}
@@ -2759,45 +2805,6 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 )}
               </button>
             </div>
-
-            {/* Quick Course Hub Import Card */}
-            {courseUploads.length > 0 && (
-              <div className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/70 space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-primary)]">
-                  <span className="flex items-center gap-1.5">
-                    <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                    Course Hub Notes ({courseUploads.length})
-                  </span>
-                  {onImportCourseUploads && (
-                    <button
-                      type="button"
-                      onClick={() => onImportCourseUploads(courseUploads)}
-                      className="text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
-                    >
-                      Load All
-                    </button>
-                  )}
-                </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-tight">
-                  {courseUploads.length === 1
-                    ? `"${courseUploads[0].title}" is available in Main Courses.`
-                    : `${courseUploads.length} notes (e.g. "${courseUploads[0].title}") ready to ground in Notebook.`}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const initial: Record<string, boolean> = {};
-                    courseUploads.forEach((u) => { initial[u.id] = true; });
-                    setSelectedCourseUploadIds(initial);
-                    setShowCourseSourcesModal(true);
-                  }}
-                  className="w-full py-1.5 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-bright)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-3 h-3 text-[var(--color-accent)]" />
-                  Select Notes to Ground
-                </button>
-              </div>
-            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
@@ -2920,7 +2927,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 const isGuideLoading = guideLoadingId === src.id;
 
                 return (
-                  <div key={src.id} className="space-y-1.5">
+                  <div key={src.id} className="space-y-1.5 relative">
                     <div
                       onClick={() => onToggleSource(src.id)}
                       role="button"
@@ -2934,7 +2941,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       className={`group p-2.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-2 ${
                         src.selected
                           ? "bg-[var(--bg-elevated)] border-[var(--border-bright)]"
-                          : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-65 hover:opacity-100"
+                          : "bg-[var(--bg-canvas)] border-[var(--border-dim)] opacity-70 hover:opacity-100"
                       }`}
                     >
                       <span className="mt-0.5 text-[var(--color-accent)] shrink-0">
@@ -2945,7 +2952,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                         )}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-1">
+                        <div className="flex items-start justify-between gap-1.5">
                           <p className="text-xs font-semibold text-[var(--text-primary)] leading-snug line-clamp-2">
                             {src.title}
                           </p>
@@ -2960,29 +2967,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               : src.kind.replace("_", " ")}{" "}
                             ·{" "}
                             <span className="font-mono tabular-nums">
-                              {Math.max(1, Math.round(src.content.length / 100))}00c
+                              {Math.max(1, Math.round(src.content.length / 1024))} KB
                             </span>
                           </p>
-                          <div className="flex items-center gap-0.5 shrink-0">
+                          <div
+                            className="flex items-center gap-0.5 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openSourceInspector(src);
-                              }}
-                              title="Read or edit extracted text & inspect token footprint"
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
-                            >
-                              <Eye className="w-2.5 h-2.5" />
-                              Read
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleLoadSourceGuide(src);
-                              }}
-                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                              onClick={() => handleLoadSourceGuide(src)}
+                              title="Summarize key concepts & questions from this source"
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer ${
                                 isGuideOpen
                                   ? "bg-[var(--color-accent)] text-white"
                                   : "text-[var(--color-accent)] hover:bg-[var(--bg-surface)]"
@@ -2995,90 +2991,113 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               )}
                               Guide
                             </button>
-                            {onEnrichSource &&
-                              (src.content.length < 350 ||
-                                /\[(?:File Archived|Archived|Scanned)/i.test(src.content)) && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onEnrichSource(src.id);
-                                  }}
-                                  title="Populate or enrich this stub source with full lecture notes"
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                                >
-                                  <Sparkles className="w-2.5 h-2.5" />
-                                  Enrich
-                                </button>
-                              )}
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleConvertTextToFlashcards(
-                                  src.title,
-                                  src.content,
-                                  src.systemTag && src.systemTag !== "all" ? src.systemTag : "Notebook Sources"
-                                );
-                              }}
-                              title="Convert this source directly into Active Recall flashcards"
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                              onClick={() =>
+                                setOpenSourceMenuId((cur) => (cur === src.id ? null : src.id))
+                              }
+                              aria-label="Source actions"
+                              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
                             >
-                              <Layers className="w-2.5 h-2.5" />
-                              Cards
+                              <MoreHorizontal className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
                       </div>
+                    </div>
 
+                    {openSourceMenuId === src.id && (
                       <div
-                        className="flex flex-col gap-0.5 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 shrink-0"
                         onClick={(e) => e.stopPropagation()}
+                        className="ml-6 p-1.5 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-lg space-y-0.5 text-[11px] z-20 relative"
                       >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenSourceMenuId(null);
+                            openSourceInspector(src);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer text-left"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                          Read &amp; Edit Text
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenSourceMenuId(null);
+                            handleConvertTextToFlashcards(
+                              src.title,
+                              src.content,
+                              src.systemTag && src.systemTag !== "all" ? src.systemTag : "Notebook Sources"
+                            );
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer text-left"
+                        >
+                          <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          Convert to Flashcards
+                        </button>
+                        {onEnrichSource &&
+                          (src.content.length < 350 ||
+                            /\[(?:File Archived|Archived|Scanned)/i.test(src.content)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenSourceMenuId(null);
+                              onEnrichSource(src.id);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 cursor-pointer text-left"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            Enrich Stub Notes
+                          </button>
+                        )}
                         {onTogglePinSource && (
                           <button
                             type="button"
-                            onClick={() => onTogglePinSource(src.id)}
-                            title={src.pinned ? "Unpin source" : "Pin to top"}
-                            className={`p-0.5 rounded cursor-pointer ${
-                              src.pinned
-                                ? "text-[var(--color-accent)]"
-                                : "text-[var(--text-muted)] hover:text-[var(--color-accent)]"
-                            }`}
+                            onClick={() => {
+                              setOpenSourceMenuId(null);
+                              onTogglePinSource(src.id);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer text-left"
                           >
-                            <Pin className="w-3 h-3" />
+                            <Pin className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            {src.pinned ? "Unpin Source" : "Pin to Top"}
                           </button>
                         )}
                         {onMoveSource && (
-                          <>
+                          <div className="grid grid-cols-2 gap-1 pt-0.5">
                             <button
                               type="button"
                               onClick={() => onMoveSource(src.id, "up")}
-                              title="Move up"
-                              className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                              className="flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                             >
                               <ArrowUp className="w-3 h-3" />
+                              Up
                             </button>
                             <button
                               type="button"
                               onClick={() => onMoveSource(src.id, "down")}
-                              title="Move down"
-                              className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                              className="flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                             >
                               <ArrowDown className="w-3 h-3" />
+                              Down
                             </button>
-                          </>
+                          </div>
                         )}
                         <button
                           type="button"
-                          onClick={() => onDeleteSource(src.id)}
-                          aria-label="Remove source"
-                          className="p-0.5 text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                          onClick={() => {
+                            setOpenSourceMenuId(null);
+                            onDeleteSource(src.id);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer text-left"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove Source
                         </button>
                       </div>
-                    </div>
+                    )}
 
                     {isGuideOpen && (
                       <div className="ml-3 p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5">
@@ -3160,7 +3179,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           }}
           className={`${
             mobileTab === "chat" ? "flex" : "hidden"
-          } lg:flex ${chatOrderCls} relative flex-1 flex-col min-w-0 bg-[var(--bg-surface)] lg:rounded-2xl lg:border overflow-hidden transition-colors ${
+          } lg:flex ${chatOrderCls} relative flex-1 flex-col min-w-0 w-full max-w-full bg-[var(--bg-surface)] lg:rounded-2xl lg:border overflow-hidden transition-colors ${
             isChatDragOver
               ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/30"
               : "border-[var(--border-dim)]"
@@ -3203,9 +3222,6 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     {selectedSources.length > 0
                       ? activeSourceScopeLabel
                       : "None checked (check files in Sources)"}
-                  </span>{" "}
-                  <span className="font-mono tabular-nums opacity-75">
-                    · ~{formatCompactTokens(sourcesTokensEst)} tok
                   </span>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
@@ -3235,7 +3251,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Download className="w-3 h-3" />
-                      Export Chat
+                      Export
                     </button>
                   )}
                   <button
@@ -3338,9 +3354,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           <div
             ref={chatScrollRef}
             onScroll={handleChatScroll}
-            className="flex-1 overflow-y-auto px-3 sm:px-7 pt-4 sm:pt-6 pb-4 relative"
+            className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-7 pt-4 sm:pt-6 pb-4 relative min-w-0"
           >
-            <div className="max-w-2xl mx-auto">
+            <div className="max-w-2xl w-full min-w-0 mx-auto">
               {messages.length === 0 ? (
               <div className="pt-6 sm:pt-8 pb-10 space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -3545,8 +3561,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   ).map((msg, msgIdx, visibleList) => {
                     if (msg.role === "user") {
                       return (
-                        <div key={msg.id} className="flex justify-end">
-                          <div className="max-w-[85%] space-y-2">
+                        <div key={msg.id} className="flex justify-end min-w-0 w-full">
+                          <div className="max-w-[88%] sm:max-w-[85%] min-w-0 space-y-2">
                             {msg.attachment && (
                               <div className="flex justify-end">
                                 {msg.attachment.previewUrl ? (
@@ -3554,17 +3570,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                                     src={msg.attachment.previewUrl}
                                     alt={msg.attachment.name}
                                     referrerPolicy="no-referrer"
-                                    className="max-h-48 rounded-2xl border border-[var(--border-dim)] object-contain"
+                                    className="max-h-48 max-w-full rounded-2xl border border-[var(--border-dim)] object-contain"
                                   />
                                 ) : (
-                                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs text-[var(--text-primary)]">
-                                    <FileText className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                                    {msg.attachment.name}
+                                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs text-[var(--text-primary)] max-w-full">
+                                    <FileText className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                                    <span className="truncate">{msg.attachment.name}</span>
                                   </div>
                                 )}
                               </div>
                             )}
-                            <div className="px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] text-sm sm:text-[14.5px] leading-relaxed whitespace-pre-wrap">
+                            <div className="px-3.5 sm:px-4 py-2.5 rounded-2xl rounded-tr-sm bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)] text-sm sm:text-[14.5px] leading-relaxed whitespace-pre-wrap break-words">
                               {msg.content}
                             </div>
                           </div>
@@ -3578,7 +3594,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       Boolean(msg.content);
 
                     return (
-                      <div key={msg.id} className="flex items-start gap-3">
+                      <div key={msg.id} className="flex items-start gap-2 sm:gap-3 min-w-0 w-full">
                         <div className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 mt-0.5 bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25">
                           <GeminiSpark size={15} />
                         </div>
@@ -3600,7 +3616,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
                           {msg.error ? (
                             <div className="rounded-2xl border border-red-200 dark:border-red-500/30 bg-red-50/70 dark:bg-red-500/10 p-3.5 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-3">
-                              <span>{msg.error}</span>
+                              <span className="min-w-0 break-words">{msg.error}</span>
                               {msgIdx === visibleList.length - 1 && onRegenerateLastResponse && (
                                 <button
                                   type="button"
@@ -3614,7 +3630,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                               )}
                             </div>
                         ) : msg.content ? (
-                            <div className="prose-medical text-[var(--text-primary)]">
+                            <div className="prose-medical w-full min-w-0 max-w-full text-[var(--text-primary)]">
                               <ReactMarkdown
                                 remarkPlugins={[remarkGfm]}
                                 components={MEDICAL_MARKDOWN_COMPONENTS}
@@ -3948,8 +3964,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           </div>
 
           {/* ===================== STUDIO COMPOSER & TOKEN INDEX BAR ===================== */}
-          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-3.5 pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)]">
-            <div className="max-w-2xl mx-auto space-y-1.5 sm:space-y-2 relative">
+          <div className="shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-3.5 pt-2 border-t border-[var(--border-dim)] bg-[var(--bg-surface)] min-w-0">
+            <div className="max-w-2xl w-full min-w-0 mx-auto space-y-1.5 sm:space-y-2 relative">
               {/* Quick Slash Command Menu */}
               {slashMatch && filteredSlashCommands.length > 0 && (
                 <div className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden">
@@ -3993,100 +4009,9 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   </div>
                 </div>
               )}
-              {/* Token, Context & Daily Response Index Bar */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowTokenDrawer((v) => !v)}
-                  className="w-full flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)]/65 hover:border-[var(--border-bright)] text-[11px] text-[var(--text-muted)] transition-colors cursor-pointer"
-                  title="Inspect active context tokens, session runway & daily response quota"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[var(--text-primary)] font-medium">Tokens</span>
-                      <span className="font-mono tabular-nums text-[var(--text-primary)]">
-                        {sessionTokenCount.toLocaleString()} / {formatCompactTokens(contextWindowMax)}
-                      </span>
-                    </div>
-                    <div className="hidden sm:block w-20 h-1 rounded-full bg-[var(--border-dim)] overflow-hidden shrink-0">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          sessionTokenPct > 80
-                            ? "bg-amber-500"
-                            : "bg-[var(--color-accent)]"
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(2, sessionTokenPct))}%` }}
-                      />
-                    </div>
-                    <span aria-hidden="true" className="opacity-50 hidden md:inline">
-                      ·
-                    </span>
-                    <span className="hidden md:inline font-mono tabular-nums truncate">
-                      ~{estimatedTurnsLeft > 400 ? "400+" : estimatedTurnsLeft} turns left in window
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono tabular-nums">
-                      <span className="text-[var(--text-primary)] font-medium">
-                        {dailyRemaining.toLocaleString()}
-                      </span>
-                      /{dailyLimit.toLocaleString()} responses left ({dailyRemainingPct}%)
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        showTokenDrawer ? "rotate-180" : ""
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {showTokenDrawer && (
-                  <div className="mt-1.5 p-3 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-elevated)] text-[11px] space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
-                        <p className="text-[var(--text-muted)]">Grounded Sources</p>
-                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
-                          ~{sourcesTokensEst.toLocaleString()} tok ({selectedSources.length} checked)
-                        </p>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
-                        <p className="text-[var(--text-muted)]">Chat Thread &amp; Draft</p>
-                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
-                          ~{(historyTokensEst + draftTokensEst).toLocaleString()} tok ({messages.length} msgs)
-                        </p>
-                      </div>
-                      <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
-                        <p className="text-[var(--text-muted)]">
-                          {lastAssistantUsage ? "Last Response" : "Daily Quota"}
-                        </p>
-                        <p className="font-mono tabular-nums text-xs font-semibold text-[var(--text-primary)] mt-0.5">
-                          {lastAssistantUsage
-                            ? `${(lastAssistantUsage.promptTokens ?? 0).toLocaleString()} in · ${(
-                                (lastAssistantUsage.outputTokens ?? 0) +
-                                (lastAssistantUsage.thoughtTokens ?? 0)
-                              ).toLocaleString()} out`
-                            : `${dailyRemaining.toLocaleString()} / ${dailyLimit.toLocaleString()} today`}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)]">
-                      <span>
-                        Engine: <span className="text-[var(--text-primary)] font-medium">Meridian Clinical Engine</span>
-                        {truncatedSourceCount > 0
-                          ? ` · ${truncatedSourceCount} large source(s) trimmed to 14k chars/source`
-                          : ""}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        {aiQuota?.minuteRemaining ?? 120}/{aiQuota?.minuteLimit ?? 120} req/min available
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
             <form
                 onSubmit={handleSubmit}
-                className="rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-bright)] focus-within:border-[var(--color-accent)] px-3 py-2 sm:px-4 sm:py-2.5 transition-colors"
+                className="min-w-0 w-full rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-bright)] focus-within:border-[var(--color-accent)] px-2.5 py-2 sm:px-4 sm:py-3 transition-colors"
               >
                 {showChatDropbox && (
                   <div className="mb-3 space-y-2">
@@ -4189,8 +4114,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   className="w-full resize-none bg-transparent text-sm sm:text-[15px] text-[var(--text-primary)] placeholder-[var(--text-muted)]/70 focus:outline-none leading-relaxed max-h-[140px]"
                 />
 
-                <div className="flex items-center justify-between gap-1.5 pt-1.5 sm:pt-2 border-t border-[var(--border-dim)] mt-1">
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-[var(--border-dim)] mt-1.5 relative">
+                  <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
                     <input
                       ref={chatFileInputRef}
                       type="file"
@@ -4198,19 +4123,79 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       onChange={handleChatFilePick}
                       className="hidden"
                     />
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowAttachMenu((v) => !v)}
+                        title="Attach local files, open dropzone, or pick from Cloud Drive"
+                        className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                          showAttachMenu || showChatDropbox
+                            ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)] font-medium"
+                            : "bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border-[var(--border-dim)]"
+                        }`}
+                      >
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                        <span>Attach</span>
+                        <ChevronDown className="w-3 h-3 opacity-60" />
+                      </button>
+
+                      {showAttachMenu && (
+                        <div className="absolute bottom-full left-0 mb-2 w-52 p-1.5 rounded-xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-xl space-y-0.5 text-xs z-30">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAttachMenu(false);
+                              chatFileInputRef.current?.click();
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+                          >
+                            <Paperclip className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            Upload Local File(s)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAttachMenu(false);
+                              setShowChatDropbox((v) => !v);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            {showChatDropbox ? "Hide Dropzone" : "Show File Dropzone"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAttachMenu(false);
+                              setShowCloudPicker(true);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+                          >
+                            <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                            Import from Cloud Drive
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       type="button"
-                      onClick={() => chatFileInputRef.current?.click()}
-                      title="Attach PDFs, slides, notes or clinical images"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={handleToggleDictation}
+                      title={isDictating ? "Stop voice dictation" : "Start voice-to-text dictation"}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs border transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        isDictating
+                          ? "bg-rose-500/15 border-rose-500/40 text-rose-600 animate-pulse font-semibold"
+                          : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
                     >
-                      <Paperclip className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                      Add File
+                      {isDictating ? <MicOff className="w-3.5 h-3.5 text-rose-500" /> : <Mic className="w-3.5 h-3.5 text-[var(--color-accent)]" />}
+                      <span className="hidden sm:inline">{isDictating ? "Listening..." : "Voice"}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
+                        setShowAttachMenu(false);
                         setInput((prev) => (prev.startsWith("/") ? "" : "/"));
                         requestAnimationFrame(() => textareaRef.current?.focus());
                       }}
@@ -4227,53 +4212,74 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setShowChatDropbox((v) => !v)}
-                      aria-label="Toggle file dropzone"
-                      title="Toggle dropbox & Save-to-Sources option"
-                      className={`p-1.5 rounded-lg border transition shrink-0 cursor-pointer ${
-                        showChatDropbox
-                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                      onClick={() => {
+                        setShowAttachMenu(false);
+                        setShowTuneAiPopover((v) => !v);
+                      }}
+                      title="Customize Reply Style, Year Level, and Explanation Lens"
+                      className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] border transition min-w-0 max-w-full cursor-pointer ${
+                        showTuneAiPopover ||
+                        mode !== "synthesis" ||
+                        learningLens !== "standard"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/35 text-[var(--color-accent)] font-medium"
                           : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCloudPicker(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] sm:text-xs bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--color-accent)] border border-[var(--border-dim)] transition whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Cloud className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Cloud Drive</span>
-                      <span className="sm:hidden">Drive</span>
+                      <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                      <span className="text-[var(--text-primary)] font-medium truncate max-w-[115px] sm:max-w-none">
+                        {MODE_META[mode].label}
+                      </span>
+                      <span aria-hidden="true" className="hidden md:inline opacity-45">·</span>
+                      <span className="hidden md:inline shrink-0">{getTrackLabel(track).short}</span>
                     </button>
                   </div>
 
-                  {isStreaming && onStopStreaming ? (
+                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
                     <button
                       type="button"
-                      onClick={onStopStreaming}
-                      aria-label="Stop generating"
-                      title="Stop generating response"
-                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-rose-500/15 border border-rose-500/40 text-rose-500 hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
-                    >
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={(!input.trim() && !attachment) || isStreaming}
-                      aria-label="Send message"
-                      className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-                        (!input.trim() && !attachment) || isStreaming
-                          ? "bg-[var(--border-dim)] text-[var(--text-muted)]"
-                          : "bg-[var(--color-accent)] text-white shadow-sm hover:brightness-110 active:scale-95"
+                      onClick={() =>
+                        onThinkingDepthChange(
+                          thinkingDepth === "balanced" ? "deep" : "balanced"
+                        )
+                      }
+                      title="Balanced: fast everyday answers · Deep reasoning: extra clinical verification steps"
+                      className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] border transition-colors whitespace-nowrap cursor-pointer ${
+                        thinkingDepth === "deep"
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/35 text-[var(--color-accent)] font-semibold"
+                          : "border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                      <Brain className="w-3 h-3" />
+                      <span className="hidden sm:inline">
+                        {thinkingDepth === "deep" ? "Deep" : "Balanced"}
+                      </span>
                     </button>
-                  )}
+
+                    {isStreaming && onStopStreaming ? (
+                      <button
+                        type="button"
+                        onClick={onStopStreaming}
+                        aria-label="Stop generating"
+                        title="Stop generating response"
+                        className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 bg-rose-500/15 border border-rose-500/40 text-rose-500 hover:bg-rose-500 hover:text-white transition-all cursor-pointer"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={(!input.trim() && !attachment) || isStreaming}
+                        aria-label="Send message"
+                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                          (!input.trim() && !attachment) || isStreaming
+                            ? "bg-[var(--border-dim)] text-[var(--text-muted)]"
+                            : "bg-[var(--color-accent)] text-white shadow-sm hover:brightness-110 active:scale-95"
+                        }`}
+                      >
+                        <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </form>
 
@@ -4285,7 +4291,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                         Response Settings
                       </p>
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        Optional — defaults work great out of the box, or customize how Study Buddy replies
+                        Customize reply style, year level, lens &amp; context footprint
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -4389,58 +4395,18 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  <div className="pt-2 border-t border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)] font-mono tabular-nums">
+                    <span>
+                      Context: ~{sourcesTokensEst.toLocaleString()} tok sources · {sessionTokenCount.toLocaleString()}/{formatCompactTokens(contextWindowMax)} window
+                      {truncatedSourceCount > 0 ? ` (${truncatedSourceCount} trimmed)` : ""}
+                    </span>
+                    <span>
+                      {dailyRemaining.toLocaleString()}/{dailyLimit.toLocaleString()} daily allowance ({dailyRemainingPct}%)
+                    </span>
+                  </div>
                 </div>
               )}
-
-              <div className="flex items-center justify-between gap-2 px-1 text-[10.5px] sm:text-[11px] text-[var(--text-muted)] overflow-x-auto no-scrollbar whitespace-nowrap">
-                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowTuneAiPopover((v) => !v)}
-                    title="Customize Reply Style, Year Level, and Explanation Lens"
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
-                      showTuneAiPopover ||
-                      mode !== "synthesis" ||
-                      learningLens !== "standard"
-                        ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/35 text-[var(--color-accent)] font-medium"
-                        : "bg-[var(--bg-elevated)]/70 border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3 h-3 shrink-0" />
-                    <span className="text-[var(--text-primary)] font-medium">
-                      {MODE_META[mode].label}
-                    </span>
-                    <span aria-hidden="true" className="opacity-50">·</span>
-                    <span>{getTrackLabel(track).short}</span>
-                    {learningLens !== "standard" && (
-                      <>
-                        <span aria-hidden="true" className="opacity-50">·</span>
-                        <span>
-                          {LEARNING_LENSES.find((l) => l.id === learningLens)?.label}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    onThinkingDepthChange(
-                      thinkingDepth === "balanced" ? "deep" : "balanced"
-                    )
-                  }
-                  title="Balanced: fast everyday answers · Deep reasoning: extra clinical verification steps"
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                    thinkingDepth === "deep"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                      : "hover:bg-[var(--bg-elevated)]"
-                  }`}
-                >
-                  <Brain className="w-3 h-3" />
-                  {thinkingDepth === "deep" ? "Deep reasoning" : "Balanced"}
-                </button>
-              </div>
             </div>
           </div>
         </section>
@@ -4727,13 +4693,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
             {/* Loading Card */}
             {studioLoading && (
-              <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--color-accent)]/30 space-y-2.5">
+              <div className="p-4 rounded-xl bg-[var(--bg-elevated)] border border-[var(--color-accent)]/30 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Building {studioLoadingLabel}...</span>
                 </div>
-                <div className="h-2.5 w-3/4 rounded bg-[var(--border-dim)]" />
-                <div className="h-2.5 w-1/2 rounded bg-[var(--border-dim)]" />
+                <div className="h-2.5 w-3/4 rounded skeleton-shimmer" />
+                <div className="h-2.5 w-1/2 rounded skeleton-shimmer" />
               </div>
             )}
 
@@ -4741,7 +4707,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             {studioLibrary.length > 0 && (
               <div className="space-y-2 pt-2 border-t border-[var(--border-dim)]">
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
                     Generated Studio Notes ({studioLibrary.length})
                   </span>
                 </div>

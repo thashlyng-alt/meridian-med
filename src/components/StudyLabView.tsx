@@ -930,21 +930,23 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden">
       {/* Top Header Strip */}
-      <div className="shrink-0 px-6 py-4 border-b border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[var(--color-accent)] text-white flex items-center justify-center shadow-sm">
-            <GraduationCap className="w-5 h-5" />
+      <div className="shrink-0 px-4 sm:px-6 py-3 border-b border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0">
+            <GraduationCap className="w-4 h-4" />
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">Study Lab & Cognitive Accelerator</h1>
+            <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+              Study Lab &amp; Cognitive Accelerator
+            </h1>
             <p className="text-xs text-[var(--text-muted)]">
-              Gentle, focused active practice at your own pace
+              Focused active practice at your own pace
             </p>
           </div>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center gap-1 bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-1 rounded-2xl overflow-x-auto">
+        <div className="flex items-center gap-1 bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-1 rounded-xl overflow-x-auto no-scrollbar">
           {[
             { id: "quiz", label: "Quiz Lab", icon: HelpCircle },
             { id: "exam_sim", label: "Timed Exam", icon: Clock },
@@ -961,10 +963,10 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as StudyLabTab)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--bg-surface)] text-[var(--color-accent)] border border-[var(--border-dim)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -983,7 +985,7 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         {activeTab === "quiz" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Generator Card with Drop Box */}
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />

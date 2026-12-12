@@ -20,6 +20,8 @@ interface Props {
   status: SyncStatus;
   error: string;
   lastSyncedAt: number | null;
+  pendingQueueCount?: number;
+  onOpenOfflineQueue?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
   onRetrySync?: () => void;
@@ -32,6 +34,8 @@ export const SyncButton: React.FC<Props> = ({
   status,
   error,
   lastSyncedAt,
+  pendingQueueCount = 0,
+  onOpenOfflineQueue,
   onSignIn,
   onSignOut,
   onRetrySync,
@@ -94,13 +98,23 @@ export const SyncButton: React.FC<Props> = ({
         title={user ? `Cloud Sync (${user.email})` : "Sign in with Google to sync across laptop, tablet & phone"}
         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
       >
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDotClass}`} />
         <Icon
           className={`w-3.5 h-3.5 ${
-            status === "error" ? "text-rose-600" : "text-[var(--color-accent)]"
+            status === "error"
+              ? "text-rose-600"
+              : status === "offline"
+              ? "text-amber-500"
+              : status === "synced"
+              ? "text-emerald-600 dark:text-emerald-400"
+              : "text-[var(--color-accent)]"
           } ${status === "syncing" || isPulling ? "animate-spin" : ""}`}
         />
         <span className="hidden sm:inline">{label}</span>
+        {pendingQueueCount > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono text-[10px] font-bold tabular-nums">
+            {pendingQueueCount}
+          </span>
+        )}
       </button>
 
       {!user && error && status === "error" && (
@@ -116,7 +130,7 @@ export const SyncButton: React.FC<Props> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -146,7 +160,17 @@ export const SyncButton: React.FC<Props> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--text-muted)]">Connection Status</span>
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                  <span className={`w-2 h-2 rounded-full ${statusDotClass}`} />
+                  <Icon
+                    className={`w-3.5 h-3.5 ${
+                      status === "error"
+                        ? "text-rose-600"
+                        : status === "offline"
+                        ? "text-amber-500"
+                        : status === "synced"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-[var(--color-accent)]"
+                    }`}
+                  />
                   {label}
                 </span>
               </div>
@@ -164,6 +188,26 @@ export const SyncButton: React.FC<Props> = ({
                 <span className="font-mono text-[11px] text-[var(--text-muted)] truncate max-w-[165px]">
                   {getDeviceId()}
                 </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-dim)]">
+                <span className="text-[var(--text-muted)]">Pending Offline AI Queue</span>
+                <div className="flex items-center gap-2">
+                  <span className={`font-mono tabular-nums font-semibold ${pendingQueueCount > 0 ? "text-amber-600 dark:text-amber-300" : "text-[var(--text-primary)]"}`}>
+                    {pendingQueueCount} pending
+                  </span>
+                  {onOpenOfflineQueue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenOfflineQueue();
+                      }}
+                      className="text-[11px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                    >
+                      Inspect
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 

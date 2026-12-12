@@ -33,6 +33,8 @@ export interface ExtractedFileResult {
   bookmarks?: VaultBookmark[];
   pageTexts?: PageTextChunk[];
   imageDataUrl?: string;
+  isScannedPdf?: boolean;
+  hasPresenterNotes?: boolean;
   extractionMethod: "pdf" | "office_xml" | "text" | "image" | "binary_archived";
 }
 
@@ -397,9 +399,16 @@ async function extractPdfComplete(
     if (p % 25 === 0) await yieldToUi();
   }
 
-  let fullText = fullChunks.join("\n\n");
+  const rawFullText = fullChunks.join("\n\n");
+  const isScannedPdf =
+    numPages > 0 &&
+    (!rawFullText.trim() ||
+      (pageTexts.length === 0) ||
+      (numPages >= 3 && rawFullText.replace(/\s+/g, "").length < numPages * 25));
+
+  let fullText = rawFullText;
   if (!fullText.trim()) {
-    fullText = `[Scanned / Image-based PDF: ${file.name} (${numPages} pages). Original PDF saved offline — attach screenshots or type key notes to summarize.]`;
+    fullText = `[Scanned / Image-based PDF: ${file.name} (${numPages} pages). Original PDF saved offline — run AI OCR inside Resources Vault to transcribe pages into searchable notes.]`;
   }
 
   try {
@@ -416,11 +425,12 @@ async function extractPdfComplete(
     sizeBytes: file.size,
     previewText: fullText.slice(0, 14000),
     // NOTE: fullText is capped for AI prompts. pageTexts below is NOT capped and is
-    // what the textbook index is built from.
+    // what the textbook index and smart retrieval are built from.
     fullText: fullText.slice(0, 400000),
     numPages,
     bookmarks,
     pageTexts,
+    isScannedPdf,
     extractionMethod: "pdf",
   };
 }
@@ -433,11 +443,28 @@ async function extractOfficeXml(
   const buffer = await file.arrayBuffer();
   const zip = await JSZip.loadAsync(buffer);
   const parts: string[] = [];
+  const pageTexts: PageTextChunk[] = [];
+  const bookmarks: VaultBookmark[] = [];
+  let numPages: number | undefined;
+  let hasPresenterNotes = false;
 
   if (ext === "docx") {
     onProgress?.(1, 1);
     const docXml = await zip.file("word/document.xml")?.async("string");
-    if (docXml) parts.push(stripXmlTags(docXml));
+    if (docXml) {
+      const mainTxt = stripXmlTags(docXml);
+      if (mainTxt) parts.push(mainTxt);
+    }
+    const footnotesXml = await zip.file("word/footnotes.xml")?.async("string");
+    if (footnotesXml) {
+      const fnTxt = stripXmlTags(footnotesXml);
+      if (fnTxt) parts.push(`[Footnotes]\n${fnTxt}`);
+    }
+    const commentsXml = await zip.file("word/comments.xml")?.async("string");
+    if (commentsXml) {
+      const cmTxt = stripXmlTags(commentsXml);
+      if (cmTxt) parts.push(`[Document Comments]\n${cmTxt}`);
+    }
   } else if (ext === "pptx") {
     const slideNames = Object.keys(zip.files)
       .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
@@ -447,14 +474,55 @@ async function extractOfficeXml(
         return na - nb;
       });
     const totalSlides = Math.max(1, slideNames.length);
+    numPages = slideNames.length || undefined;
+
     for (let i = 0; i < slideNames.length; i++) {
       const slideName = slideNames[i];
+      const slideNum = Number(slideName.match(/slide(\d+)\.xml/i)?.[1] || i + 1);
       const xml = await zip.file(slideName)?.async("string");
-      if (xml) {
-        const num = slideName.match(/slide(\d+)\.xml/i)?.[1] || "";
-        const txt = stripXmlTags(xml);
-        if (txt) parts.push(`[Slide ${num}]\n${txt}`);
+      const slideTxt = xml ? stripXmlTags(xml) : "";
+
+      // Resolve presenter/speaker notes via slide rels first, then direct index match
+      let notesTxt = "";
+      const relsPath = `ppt/slides/_rels/slide${slideNum}.xml.rels`;
+      const relsXml = await zip.file(relsPath)?.async("string");
+      let notesPath = `ppt/notesSlides/notesSlide${slideNum}.xml`;
+      if (relsXml) {
+        const match = relsXml.match(/Target=["']([^"']*notesSlide[^"']*\.xml)["']/i);
+        if (match?.[1]) {
+          notesPath = match[1].replace(/^\.\.\//, "ppt/").replace(/^\/+/, "");
+        }
       }
+      const notesXml = await zip.file(notesPath)?.async("string");
+      if (notesXml) {
+        const rawNotes = stripXmlTags(notesXml)
+          // Filter out standalone slide-number digits from notes master placeholder
+          .replace(/^\d+\s*$/gm, "")
+          .trim();
+        if (rawNotes.length > 1) {
+          notesTxt = rawNotes;
+          hasPresenterNotes = true;
+        }
+      }
+
+      const combinedSlide = [
+        slideTxt,
+        notesTxt ? `[Speaker Notes]\n${notesTxt}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      if (combinedSlide) {
+        parts.push(`[Slide ${slideNum}]\n${combinedSlide}`);
+        pageTexts.push({ page: slideNum, text: combinedSlide });
+        const firstLine = (slideTxt.split("\n")[0] || `Slide ${slideNum}`).trim().slice(0, 80);
+        bookmarks.push({
+          title: firstLine || `Slide ${slideNum}`,
+          pageNumber: slideNum,
+          depth: 0,
+        });
+      }
+
       if (onProgress && ((i + 1) % 5 === 0 || i === slideNames.length - 1)) {
         onProgress(i + 1, totalSlides);
       }
@@ -477,6 +545,10 @@ async function extractOfficeXml(
     sizeBytes: file.size,
     previewText: fullText.slice(0, 14000),
     fullText: fullText.slice(0, 300000),
+    numPages,
+    bookmarks: bookmarks.length > 0 ? bookmarks : undefined,
+    pageTexts: pageTexts.length > 0 ? pageTexts : undefined,
+    hasPresenterNotes,
     extractionMethod: "office_xml",
   };
 }
@@ -586,4 +658,192 @@ export function formatBytes(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export interface RenderedPdfPageImage {
+  page: number;
+  mimeType: "image/jpeg";
+  base64Data: string;
+}
+
+/**
+ * Renders specific pages of a PDF Blob into compact JPEG base64 images for server-side multimodal OCR.
+ */
+export async function renderPdfPagesForOcr(
+  blob: Blob,
+  startPage = 1,
+  maxPagesToRender = 6
+): Promise<{ images: RenderedPdfPageImage[]; totalPages: number }> {
+  ensurePdfWorker();
+  const buffer = await blob.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await loadingTask.promise;
+  const totalPages = pdf.numPages;
+  const safeStart = Math.max(1, Math.min(startPage, totalPages));
+  const safeEnd = Math.min(totalPages, safeStart + Math.max(1, maxPagesToRender) - 1);
+  const images: RenderedPdfPageImage[] = [];
+
+  try {
+    for (let p = safeStart; p <= safeEnd; p++) {
+      const page = await pdf.getPage(p);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(1.5, 1150 / Math.max(1, baseViewport.width));
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        const base64Data = dataUrl.split(",")[1] || "";
+        if (base64Data) {
+          images.push({ page: p, mimeType: "image/jpeg", base64Data });
+        }
+      }
+      page.cleanup();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  } finally {
+    try {
+      await pdf.cleanup();
+      await loadingTask.destroy();
+    } catch {
+      // ignore cleanup
+    }
+  }
+
+  return { images, totalPages };
+}
+
+const RETRIEVAL_STOPWORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "what", "when", "where",
+  "which", "how", "why", "who", "are", "was", "were", "have", "has", "had",
+  "can", "could", "would", "should", "about", "into", "explain", "summarize",
+  "please", "help", "tell", "give", "notes", "lecture", "case", "study",
+  "compare", "contrast", "using", "based", "strictly", "your", "these", "those",
+]);
+
+function extractQueryTerms(query: string): string[] {
+  const cleaned = query
+    .toLowerCase()
+    .replace(/[^a-z0-9α-ω₀-₉⁺⁻\s-]/gi, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3 && !RETRIEVAL_STOPWORDS.has(t));
+  return Array.from(new Set(cleaned)).slice(0, 14);
+}
+
+/**
+ * Searches full pageTexts inside IndexedDB for a vaultId and returns top query-relevant
+ * pages formatted with [Page X] citations so Notebook AI searches entire 100MB+ textbooks.
+ */
+export async function retrieveRelevantVaultContext(
+  vaultId: string,
+  query: string,
+  options?: { maxChars?: number; maxPages?: number }
+): Promise<{ text: string; matchedPages: number[]; totalPages: number } | null> {
+  const payload = await getVaultFilePayload(vaultId);
+  if (!payload) return null;
+
+  const maxChars = options?.maxChars ?? 16000;
+  const maxPages = options?.maxPages ?? 8;
+  const pageTexts = payload.pageTexts;
+
+  if (!pageTexts || pageTexts.length === 0) {
+    if (!payload.fullText?.trim()) return null;
+    return {
+      text: payload.fullText.slice(0, maxChars),
+      matchedPages: [],
+      totalPages: 0,
+    };
+  }
+
+  const terms = extractQueryTerms(query);
+  const queryNorm = query.toLowerCase().trim();
+
+  if (terms.length === 0) {
+    // Broad overview query: sample evenly from start, middle, and end instead of only page 1
+    const total = pageTexts.length;
+    const step = Math.max(1, Math.floor(total / maxPages));
+    const sampled: PageTextChunk[] = [];
+    for (let i = 0; i < total && sampled.length < maxPages; i += step) {
+      sampled.push(pageTexts[i]);
+    }
+    let out = "";
+    const pages: number[] = [];
+    for (const chunk of sampled) {
+      const entry = `[Page ${chunk.page}]\n${chunk.text.trim()}`;
+      if (out.length + entry.length > maxChars && out.length > 0) break;
+      out += (out ? "\n\n" : "") + entry;
+      pages.push(chunk.page);
+    }
+    return { text: out, matchedPages: pages, totalPages: total };
+  }
+
+  const scores = pageTexts.map((chunk, idx) => {
+    const lower = chunk.text.toLowerCase();
+    let score = 0;
+    let uniqueHits = 0;
+    for (const term of terms) {
+      if (lower.includes(term)) {
+        uniqueHits += 1;
+        // Count occurrences capped at 5 per term
+        let pos = 0;
+        let count = 0;
+        while (count < 5 && (pos = lower.indexOf(term, pos)) !== -1) {
+          count += 1;
+          pos += term.length;
+        }
+        score += 4 + count * 1.5;
+      }
+    }
+    score += uniqueHits * 6;
+    if (queryNorm.length >= 6 && lower.includes(queryNorm)) {
+      score += 20;
+    }
+    return { idx, page: chunk.page, score };
+  });
+
+  // Boost immediate neighbors of high-scoring pages so multi-page explanations stay intact
+  const boosted = scores.map((item) => ({ ...item }));
+  for (let i = 0; i < scores.length; i++) {
+    if (scores[i].score >= 12) {
+      if (i > 0) boosted[i - 1].score += 3;
+      if (i + 1 < boosted.length) boosted[i + 1].score += 3;
+    }
+  }
+
+  const ranked = boosted
+    .filter((b) => b.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, maxPages)
+    .sort((a, b) => a.page - b.page);
+
+  if (ranked.length === 0) {
+    // Fallback to sampled overview if no literal keyword hit
+    let out = "";
+    const pages: number[] = [];
+    for (const chunk of pageTexts.slice(0, Math.min(5, pageTexts.length))) {
+      const entry = `[Page ${chunk.page}]\n${chunk.text.trim()}`;
+      if (out.length + entry.length > maxChars && out.length > 0) break;
+      out += (out ? "\n\n" : "") + entry;
+      pages.push(chunk.page);
+    }
+    return { text: out, matchedPages: pages, totalPages: pageTexts.length };
+  }
+
+  let out = `[Smart Retrieval: ${ranked.length} highest-relevance page(s) out of ${pageTexts.length} total]\n\n`;
+  const matchedPages: number[] = [];
+  for (const r of ranked) {
+    const chunk = pageTexts[r.idx];
+    const entry = `[Page ${chunk.page}]\n${chunk.text.trim()}`;
+    if (out.length + entry.length > maxChars && matchedPages.length > 0) break;
+    out += (matchedPages.length > 0 ? "\n\n" : "") + entry;
+    matchedPages.push(chunk.page);
+  }
+
+  return { text: out, matchedPages, totalPages: pageTexts.length };
 }

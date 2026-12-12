@@ -177,31 +177,31 @@ export const RenalPhysiologyView: React.FC<{
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Activity className="w-3.5 h-3.5" />
-            <span>Preclinical Basic Sciences & Renal Physiology</span>
+            <span>Preclinical Basic Sciences · Renal Physiology</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-            Renal Physiology, Nephron & Diuretics Compass
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
+            Renal Physiology, Nephron &amp; Diuretics Compass
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-xs sm:text-sm text-[var(--text-muted)]">
             Segmental tubular transport, GFR clearance formulas, and diuretic electrolyte signatures.
           </p>
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-1">
+        <div className="flex items-center rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-1 overflow-x-auto no-scrollbar shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("diuretics")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "diuretics"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Pill className="w-3.5 h-3.5" />
@@ -210,10 +210,10 @@ export const RenalPhysiologyView: React.FC<{
           <button
             type="button"
             onClick={() => setActiveTab("nephron")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "nephron"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -222,10 +222,10 @@ export const RenalPhysiologyView: React.FC<{
           <button
             type="button"
             onClick={() => setActiveTab("clearance")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "clearance"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Calculator className="w-3.5 h-3.5" />
@@ -236,37 +236,37 @@ export const RenalPhysiologyView: React.FC<{
 
       {/* Diuretics Tab */}
       {activeTab === "diuretics" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
               Major Diuretic Classes
             </h3>
             {DIURETICS_DATA.map((d) => (
               <div
                 key={d.className}
                 onClick={() => setSelectedDiuretic(d)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedDiuretic.className === d.className
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">{d.className}</h4>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">{d.siteOfAction}</p>
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">{d.className}</h4>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">{d.siteOfAction}</p>
               </div>
             ))}
           </div>
 
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   {selectedDiuretic.siteOfAction}
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
                   {selectedDiuretic.className}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)]">
+                <p className="text-xs text-[var(--text-muted)]">
                   Agents: {selectedDiuretic.agents.join(", ")}
                 </p>
               </div>
@@ -275,10 +275,10 @@ export const RenalPhysiologyView: React.FC<{
                 type="button"
                 onClick={() => handleSaveDiureticCard(selectedDiuretic)}
                 disabled={savedStatus[selectedDiuretic.className]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                   savedStatus[selectedDiuretic.className]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedDiuretic.className] ? (
@@ -291,21 +291,21 @@ export const RenalPhysiologyView: React.FC<{
             </div>
 
             {/* Molecular Target & Acid Base */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-xs">
-              <div className="p-3.5 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] space-y-1">
-                <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-[var(--color-accent)] block">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                <span className="text-xs font-semibold text-[var(--color-accent)] block">
                   Molecular Transporter Target
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif leading-relaxed">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedDiuretic.molecularTarget}
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] space-y-1">
-                <span className="text-[11px] font-sans font-bold uppercase tracking-wider text-rose-600 block">
-                  Acid-Base & Potassium Effect
+              <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 block">
+                  Acid-Base &amp; Potassium Effect
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif leading-relaxed">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedDiuretic.acidBaseEffect}
                 </p>
               </div>
@@ -313,21 +313,21 @@ export const RenalPhysiologyView: React.FC<{
 
             {/* Calcium Handling Highlight */}
             <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/10 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-                Calcium Excretion & Handling
+              <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                Calcium Excretion &amp; Handling
               </div>
-              <p className="text-xs text-[var(--text-primary)] font-bold font-mono">
+              <p className="text-xs text-[var(--text-primary)] font-semibold font-mono">
                 {selectedDiuretic.calciumEffect}
               </p>
             </div>
 
             {/* Board Pearl */}
             <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
                 <Sparkles className="w-4 h-4" />
                 <span>Preclinical Renal Pharmacology Pearl</span>
               </div>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedDiuretic.pearl}
               </p>
             </div>
@@ -337,63 +337,63 @@ export const RenalPhysiologyView: React.FC<{
 
       {/* Nephron Segments Tab */}
       {activeTab === "nephron" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
               Tubular Segments
             </h3>
             {NEPHRON_SEGMENTS.map((seg) => (
               <div
                 key={seg.id}
                 onClick={() => setSelectedSegment(seg)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedSegment.id === seg.id
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">{seg.name}</h4>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">{seg.transporters[0]}</p>
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">{seg.name}</h4>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">{seg.transporters[0]}</p>
               </div>
             ))}
           </div>
 
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="border-b border-[var(--border-color)] pb-3">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="border-b border-[var(--border-dim)] pb-3">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 Nephron Transport Physiology
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+              <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
                 {selectedSegment.name}
               </h2>
             </div>
 
-            <div className="space-y-3 font-mono text-xs">
-              <div className="p-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-                <span className="font-sans font-bold text-[var(--color-accent)] block uppercase tracking-wider text-[11px]">
-                  Key Transporters & Channels
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+                <span className="font-semibold text-[var(--color-accent)] block text-xs">
+                  Key Transporters &amp; Channels
                 </span>
-                <ul className="text-xs text-[var(--text-primary)] font-serif list-disc list-inside space-y-0.5">
+                <ul className="text-xs text-[var(--text-primary)] list-disc list-inside space-y-0.5">
                   {selectedSegment.transporters.map((tr, i) => (
                     <li key={i}>{tr}</li>
                   ))}
                 </ul>
               </div>
 
-              <div className="p-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-                <span className="font-sans font-bold text-[var(--color-accent)] block uppercase tracking-wider text-[11px]">
-                  Water Permeability & Solute Transport
+              <div className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+                <span className="font-semibold text-[var(--color-accent)] block text-xs">
+                  Water Permeability &amp; Solute Transport
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedSegment.waterPermeability}
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 space-y-1">
-                <span className="font-sans font-bold text-rose-700 dark:text-rose-300 block uppercase tracking-wider text-[11px]">
+                <span className="font-semibold text-rose-700 dark:text-rose-300 block text-xs">
                   Clinical Genetic Correlate
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedSegment.clinicalRelevance}
                 </p>
               </div>
@@ -404,16 +404,16 @@ export const RenalPhysiologyView: React.FC<{
 
       {/* Clearance Calculator Tab */}
       {activeTab === "clearance" && (
-        <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
             <div>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 Quantitative Renal Clearance
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
-                GFR, RPF & Filtration Fraction (FF) Calculator
+              <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
+                GFR, RPF &amp; Filtration Fraction (FF) Calculator
               </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
+              <p className="text-xs text-[var(--text-muted)]">
                 Inulin Clearance = GFR · PAH Clearance = RPF · FF = GFR / RPF (~20%)
               </p>
             </div>
@@ -422,10 +422,10 @@ export const RenalPhysiologyView: React.FC<{
               type="button"
               onClick={handleSaveClearanceCard}
               disabled={savedStatus.clearance}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                 savedStatus.clearance
-                  ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                  : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                  ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
               }`}
             >
               {savedStatus.clearance ? <CheckCircle2 className="w-4 h-4" /> : <BookmarkPlus className="w-4 h-4" />}
@@ -434,10 +434,10 @@ export const RenalPhysiologyView: React.FC<{
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-mono">
-            <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-3">
-              <span className="font-bold font-sans text-[var(--text-primary)] block">Inulin Variables (GFR)</span>
+            <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-3">
+              <span className="font-semibold font-sans text-[var(--text-primary)] block">Inulin Variables (GFR)</span>
               <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Urine Inulin (U_inulin): {uInulin} mg/mL</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-1 tabular-nums">Urine Inulin (U_inulin): {uInulin} mg/mL</label>
                 <input
                   type="range" min={10} max={200} value={uInulin}
                   onChange={(e) => setUInulin(Number(e.target.value))}
@@ -445,7 +445,7 @@ export const RenalPhysiologyView: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Urine Flow Rate (V): {urineFlowV} mL/min</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-1 tabular-nums">Urine Flow Rate (V): {urineFlowV} mL/min</label>
                 <input
                   type="range" min={0.5} max={3.0} step={0.1} value={urineFlowV}
                   onChange={(e) => setUrineFlowV(Number(e.target.value))}
@@ -454,10 +454,10 @@ export const RenalPhysiologyView: React.FC<{
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-3">
-              <span className="font-bold font-sans text-[var(--text-primary)] block">PAH Variables (RPF)</span>
+            <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-3">
+              <span className="font-semibold font-sans text-[var(--text-primary)] block">PAH Variables (RPF)</span>
               <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Urine PAH (U_PAH): {uPah} mg/mL</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-1 tabular-nums">Urine PAH (U_PAH): {uPah} mg/mL</label>
                 <input
                   type="range" min={100} max={800} value={uPah}
                   onChange={(e) => setUPah(Number(e.target.value))}
@@ -465,7 +465,7 @@ export const RenalPhysiologyView: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Hematocrit (Hct): {Math.round(hematocrit * 100)}%</label>
+                <label className="block text-[11px] text-[var(--text-muted)] mb-1 tabular-nums">Hematocrit (Hct): {Math.round(hematocrit * 100)}%</label>
                 <input
                   type="range" min={0.25} max={0.60} step={0.01} value={hematocrit}
                   onChange={(e) => setHematocrit(Number(e.target.value))}
@@ -477,22 +477,22 @@ export const RenalPhysiologyView: React.FC<{
             {/* Computed Results */}
             <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col justify-center space-y-2 text-center">
               <div>
-                <span className="text-[11px] font-sans text-emerald-800 dark:text-emerald-300 font-bold block uppercase">
+                <span className="text-[11px] font-sans text-emerald-800 dark:text-emerald-300 font-semibold block">
                   Calculated GFR
                 </span>
-                <span className="text-2xl font-bold font-mono text-[var(--text-primary)]">
+                <span className="text-2xl font-bold font-mono tabular-nums text-[var(--text-primary)]">
                   {clearanceResults.gfr} mL/min
                 </span>
               </div>
               <div>
-                <span className="text-[11px] font-sans text-emerald-800 dark:text-emerald-300 font-bold block uppercase">
+                <span className="text-[11px] font-sans text-emerald-800 dark:text-emerald-300 font-semibold block">
                   Filtration Fraction (FF)
                 </span>
-                <span className="text-xl font-bold font-mono text-[var(--color-accent)]">
+                <span className="text-xl font-bold font-mono tabular-nums text-[var(--color-accent)]">
                   {clearanceResults.ff}%
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--text-secondary)] font-sans">
+              <div className="text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
                 RPF: {clearanceResults.rpf} mL/min · RBF: {clearanceResults.rbf} mL/min
               </div>
             </div>

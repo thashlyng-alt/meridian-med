@@ -812,9 +812,9 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   <button
                     key={tab.id}
                     onClick={() => setActivity(tab.id as ArcadeActivity)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                       activity === tab.id
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1152,7 +1152,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
                   { heading: "Down", list: puzzle.down },
                 ].map((section) => (
                   <div key={section.heading} className="space-y-2">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                       {section.heading} ({section.list.length})
                     </h3>
                     <div className="space-y-1.5">
@@ -1209,7 +1209,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 1. WARD BLITZ                                             */}
         {/* ========================================================= */}
         {activity === "blitz" && (
-          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6 shadow-xs">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between text-xs pb-3 border-b border-[var(--border-dim)]">
               <span className="font-bold text-[var(--color-accent)] tabular-nums">
                 Case {blitzIdx + 1} of {BLITZ_CASES.length} ·{" "}
@@ -1342,7 +1342,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 2. ECG & RHYTHM RUSH                                      */}
         {/* ========================================================= */}
         {activity === "ecg" && (
-          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
@@ -1487,7 +1487,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 3. ANTIBIOTIC BUG-TO-DRUG MATCH                           */}
         {/* ========================================================= */}
         {activity === "antibiotics" && (
-          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-xs font-mono text-[var(--text-muted)]">
@@ -1584,7 +1584,7 @@ export const MedArcade: React.FC<MedArcadeProps> = ({
         {/* 4. 4-7-8 PARASYMPATHETIC RESET                            */}
         {/* ========================================================= */}
         {activity === "breathe" && (
-          <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 flex flex-col items-center text-center space-y-6">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-8 flex flex-col items-center text-center space-y-6">
             <div className="space-y-1 max-w-md">
               <h2 className="font-display text-2xl font-bold">
                 4-7-8 Parasympathetic Vagal Reset

@@ -208,29 +208,29 @@ export const PhysiologyAutonomicsView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Heart className="w-3.5 h-3.5" />
             <span>Preclinical Basic Sciences & Hemodynamics</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Physiology & Autonomics Simulator
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Ventricular Pressure-Volume loops, Frank-Starling mechanics, and autonomic G-protein receptor pharmacodynamics.
           </p>
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-1">
+        <div className="flex items-center rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-1 overflow-x-auto no-scrollbar shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("pv_loops")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "pv_loops"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -239,10 +239,10 @@ export const PhysiologyAutonomicsView: React.FC<{
           <button
             type="button"
             onClick={() => setActiveTab("autonomics")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "autonomics"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
@@ -256,24 +256,24 @@ export const PhysiologyAutonomicsView: React.FC<{
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Preset Buttons */}
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
               Valvular & Hemodynamic States
             </h3>
             {PV_LOOP_PRESETS.map((loop) => (
               <div
                 key={loop.id}
                 onClick={() => setSelectedLoop(loop)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedLoop.id === loop.id
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{loop.name}</span>
-                  <span className="text-xs font-mono text-[var(--text-secondary)]">{loop.peakPressure} mmHg</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">{loop.name}</span>
+                  <span className="text-xs font-mono tabular-nums text-[var(--text-muted)] shrink-0">{loop.peakPressure} mmHg</span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   {loop.condition}
                 </p>
               </div>
@@ -281,26 +281,26 @@ export const PhysiologyAutonomicsView: React.FC<{
           </div>
 
           {/* PV Loop Diagrammatic Card */}
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   Hemodynamic PV Loop
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                   {selectedLoop.name}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)]">{selectedLoop.condition}</p>
+                <p className="text-xs text-[var(--text-muted)]">{selectedLoop.condition}</p>
               </div>
 
               <button
                 type="button"
                 onClick={() => handleSaveLoopCard(selectedLoop)}
                 disabled={savedStatus[selectedLoop.id]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                   savedStatus[selectedLoop.id]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedLoop.id] ? (
@@ -313,36 +313,36 @@ export const PhysiologyAutonomicsView: React.FC<{
             </div>
 
             {/* Loop Metric Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono text-xs">
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">End-Diastolic Vol (Preload)</span>
-                <span className="text-lg font-bold text-[var(--text-primary)]">{selectedLoop.edv} mL</span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums text-xs">
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">End-Diastolic Vol (Preload)</span>
+                <span className="text-lg font-semibold text-[var(--text-primary)]">{selectedLoop.edv} mL</span>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">End-Systolic Vol (ESV)</span>
-                <span className="text-lg font-bold text-[var(--text-primary)]">{selectedLoop.esv} mL</span>
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">End-Systolic Vol (ESV)</span>
+                <span className="text-lg font-semibold text-[var(--text-primary)]">{selectedLoop.esv} mL</span>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">Peak Systolic Pressure</span>
-                <span className="text-lg font-bold text-rose-600">{selectedLoop.peakPressure} mmHg</span>
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">Peak Systolic Pressure</span>
+                <span className="text-lg font-semibold text-rose-600 dark:text-rose-400">{selectedLoop.peakPressure} mmHg</span>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">Stroke Volume</span>
-                <span className="text-lg font-bold text-emerald-600">
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">Stroke Volume</span>
+                <span className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">
                   {selectedLoop.edv - selectedLoop.esv} mL
                 </span>
               </div>
             </div>
 
             {/* Simulated PV Loop Graph Canvas */}
-            <div className="p-6 rounded-2xl border border-[var(--border-color)] bg-neutral-950 text-neutral-100 font-mono text-xs space-y-4">
-              <div className="flex items-center justify-between text-neutral-400 border-b border-neutral-800 pb-2">
-                <span className="text-emerald-400 font-bold">LEFT VENTRICULAR PRESSURE (Y) vs VOLUME (X)</span>
-                <span>PULSE PRESSURE: {selectedLoop.pulsePressure}</span>
+            <div className="p-5 sm:p-6 rounded-2xl border border-neutral-800 bg-neutral-950 text-neutral-100 font-mono text-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-neutral-400 border-b border-neutral-800 pb-2">
+                <span className="text-emerald-400 font-semibold">Left Ventricular Pressure (Y) vs Volume (X)</span>
+                <span>Pulse Pressure: {selectedLoop.pulsePressure}</span>
               </div>
 
               <div className="p-4 rounded-xl bg-neutral-900 border border-neutral-800 space-y-2">
-                <div className="text-neutral-300 font-serif leading-relaxed">
+                <div className="text-neutral-200 font-sans leading-relaxed">
                   {selectedLoop.description}
                 </div>
                 <div className="text-amber-400 text-xs font-sans">
@@ -353,11 +353,11 @@ export const PhysiologyAutonomicsView: React.FC<{
 
             {/* Board Examination Pearl */}
             <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-                <Sparkles className="w-4 h-4" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+                <Sparkles className="w-4 h-4 shrink-0" />
                 <span>Preclinical Cardiovascular Physiology Pearl</span>
               </div>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedLoop.pearl}
               </p>
             </div>
@@ -368,7 +368,7 @@ export const PhysiologyAutonomicsView: React.FC<{
       {/* Autonomic Receptors Tab */}
       {activeTab === "autonomics" && (
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] text-xs text-[var(--text-secondary)]">
+          <div className="p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)] leading-relaxed">
             <strong className="text-[var(--text-primary)]">High-Yield G-Protein Rule:</strong> HAVe 1 M&M (H1, Alpha-1, V1, M1, M3 = Gq / Phospholipase C / Calcium). MAD 2s (M2, Alpha-2, D2 = Gi / Inhibits cAMP). All remaining receptors are Gs (Beta-1, Beta-2, Beta-3, D1, H2, V2 = Stimulates cAMP).
           </div>
 
@@ -376,51 +376,51 @@ export const PhysiologyAutonomicsView: React.FC<{
             {AUTONOMIC_RECEPTORS.map((rec) => (
               <div
                 key={rec.name}
-                className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-3 flex flex-col justify-between"
+                className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3 flex flex-col justify-between"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-mono font-semibold text-[var(--color-accent)]">
                       {rec.name}
                     </span>
-                    <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--text-primary)]">
+                    <span className="text-xs font-mono font-medium text-[var(--text-muted)] shrink-0">
                       {rec.gProtein} Linked
                     </span>
                   </div>
 
                   <div>
-                    <span className="text-[11px] font-mono text-[var(--text-secondary)] block">
+                    <span className="text-xs font-mono text-[var(--text-muted)] block">
                       Second Messenger: {rec.secondMessenger}
                     </span>
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Key Target Actions:
+                    <span className="text-xs font-semibold text-[var(--text-muted)] block">
+                      Key Target Actions
                     </span>
-                    <ul className="text-xs text-[var(--text-primary)] space-y-0.5 list-disc list-inside">
+                    <ul className="text-xs text-[var(--text-primary)] space-y-0.5 list-disc list-inside leading-relaxed">
                       {rec.keyPhysiologicalEffects.map((eff, i) => (
                         <li key={i}>{eff}</li>
                       ))}
                     </ul>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-xs space-y-1">
-                    <div className="text-[var(--color-accent)] font-bold">Representative Pharmacology:</div>
-                    <div><span className="text-[var(--text-secondary)]">Agonists:</span> {rec.pharmacologyAgents.agonists.join(", ")}</div>
-                    <div><span className="text-[var(--text-secondary)]">Antagonists:</span> {rec.pharmacologyAgents.antagonists.join(", ")}</div>
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs space-y-1">
+                    <div className="text-[var(--color-accent)] font-semibold">Representative Pharmacology</div>
+                    <div><span className="text-[var(--text-muted)]">Agonists:</span> {rec.pharmacologyAgents.agonists.join(", ")}</div>
+                    <div><span className="text-[var(--text-muted)]">Antagonists:</span> {rec.pharmacologyAgents.antagonists.join(", ")}</div>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-[var(--border-color)] flex justify-end">
+                <div className="pt-3 border-t border-[var(--border-dim)] flex justify-end">
                   <button
                     type="button"
                     onClick={() => handleSaveReceptorCard(rec)}
                     disabled={savedStatus[rec.name]}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                       savedStatus[rec.name]
-                        ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                        : "bg-[var(--surface-hover)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                        : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                     }`}
                   >
                     {savedStatus[rec.name] ? <CheckCircle2 className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}

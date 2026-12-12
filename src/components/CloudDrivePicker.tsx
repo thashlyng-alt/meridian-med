@@ -692,7 +692,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:hidden">
-      <div className="w-full max-w-2xl rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-primary)] p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-primary)] p-5 sm:p-6 space-y-4 shadow-2xl max-h-[90vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -769,7 +769,7 @@ export const CloudDrivePicker: React.FC<CloudDrivePickerProps> = ({
               }}
               className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 provider === tab.id
-                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >

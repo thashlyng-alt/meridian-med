@@ -154,29 +154,29 @@ export const HistologyAtlasView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Microscope className="w-3.5 h-3.5" />
             <span>Preclinical Basic Sciences & Pathology</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Medical Histology & Pathology Slide Atlas
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             High-yield microscopic architecture, diagnostic cellular buzzwords, and clinicopathological correlations.
           </p>
         </div>
 
         {/* Search */}
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-secondary)]" />
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search slides or buzzwords..."
-            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
           />
         </div>
       </div>
@@ -184,7 +184,7 @@ export const HistologyAtlasView: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Slide List Sidebar */}
         <div className="lg:col-span-4 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+          <h3 className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
             Histology Specimens ({filtered.length})
           </h3>
           <div className="space-y-2">
@@ -194,22 +194,22 @@ export const HistologyAtlasView: React.FC<{
                 <div
                   key={s.id}
                   onClick={() => setSelectedSlide(s)}
-                  className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1.5 ${
+                  className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1.5 ${
                     isSelected
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                      : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
+                      : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--surface-hover)] text-[var(--text-primary)] font-mono">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span className="font-mono font-semibold text-[var(--color-accent)]">
                       {s.stain}
                     </span>
-                    <span className="text-[11px] text-[var(--text-secondary)]">
+                    <span>
                       {s.organSystem}
                     </span>
                   </div>
-                  <h4 className="text-sm font-bold text-[var(--text-primary)]">{s.title}</h4>
-                  <p className="text-xs text-[var(--color-accent)] font-semibold line-clamp-1">
+                  <h4 className="text-sm font-semibold text-[var(--text-primary)]">{s.title}</h4>
+                  <p className="text-xs text-[var(--color-accent)] font-medium line-clamp-1">
                     "{s.buzzword}"
                   </p>
                 </div>
@@ -221,16 +221,16 @@ export const HistologyAtlasView: React.FC<{
         {/* Microscope Viewing Stage */}
         <div className="lg:col-span-8 space-y-5">
           {/* Virtual Slide Stage Card */}
-          <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   {selectedSlide.organSystem} Pathology · Stain: {selectedSlide.stain}
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                   {selectedSlide.title}
                 </h2>
-                <p className="text-xs text-[var(--text-secondary)] font-medium">
+                <p className="text-xs text-[var(--text-muted)] font-medium mt-0.5">
                   Associated Disease: {selectedSlide.pathology}
                 </p>
               </div>
@@ -239,10 +239,10 @@ export const HistologyAtlasView: React.FC<{
                 type="button"
                 onClick={() => handleSaveCard(selectedSlide)}
                 disabled={savedStatus[selectedSlide.id]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                   savedStatus[selectedSlide.id]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedSlide.id] ? (
@@ -255,19 +255,19 @@ export const HistologyAtlasView: React.FC<{
             </div>
 
             {/* Magnification Lens Objective Control */}
-            <div className="flex items-center justify-between p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)]">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--text-primary)]">
-                <Microscope className="w-4 h-4 text-[var(--color-accent)]" />
-                <span>Microscope Objective Lens:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                <Microscope className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                <span>Microscope Objective Lens</span>
               </div>
-              <div className="flex items-center rounded-lg border border-[var(--border-color)] bg-[var(--surface-color)] p-0.5 text-xs font-mono">
+              <div className="flex items-center rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] p-0.5 text-xs font-mono">
                 <button
                   type="button"
                   onClick={() => setPowerMode("low")}
-                  className={`px-3 py-1 rounded-md transition cursor-pointer ${
+                  className={`px-3 py-1 rounded-md transition cursor-pointer whitespace-nowrap shrink-0 ${
                     powerMode === "low"
-                      ? "bg-[var(--color-accent)] text-white font-bold"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-accent)] text-white font-semibold"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   Low Power (10x)
@@ -275,10 +275,10 @@ export const HistologyAtlasView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setPowerMode("high")}
-                  className={`px-3 py-1 rounded-md transition cursor-pointer ${
+                  className={`px-3 py-1 rounded-md transition cursor-pointer whitespace-nowrap shrink-0 ${
                     powerMode === "high"
-                      ? "bg-[var(--color-accent)] text-white font-bold"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      ? "bg-[var(--color-accent)] text-white font-semibold"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   High Power (40x / 100x Oil)
@@ -287,18 +287,18 @@ export const HistologyAtlasView: React.FC<{
             </div>
 
             {/* Virtual Slide Field of View */}
-            <div className="p-6 rounded-2xl border border-[var(--color-accent)]/30 bg-gradient-to-br from-[var(--surface-color)] via-[var(--color-accent-soft)]/20 to-[var(--surface-hover)] space-y-3 relative overflow-hidden">
-              <div className="flex items-center justify-between text-xs font-mono text-[var(--color-accent)] font-bold">
+            <div className="p-5 sm:p-6 rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--bg-elevated)] space-y-3 relative overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[var(--color-accent)] font-semibold">
                 <span className="flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>MICROSCOPIC FIELD ({powerMode === "low" ? "10x SCANNING" : "40x HIGH DRY"})</span>
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>Microscopic Field ({powerMode === "low" ? "10x Scanning" : "40x High Dry"})</span>
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--surface-color)] text-[var(--text-primary)] border border-[var(--border-color)]">
-                  BUZZWORD: "{selectedSlide.buzzword}"
+                <span className="text-[var(--text-primary)]">
+                  Buzzword: "{selectedSlide.buzzword}"
                 </span>
               </div>
 
-              <p className="text-sm text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                 {powerMode === "low"
                   ? selectedSlide.lowPowerDescription
                   : selectedSlide.highPowerDescription}
@@ -307,14 +307,14 @@ export const HistologyAtlasView: React.FC<{
 
             {/* Diagnostic Checklist */}
             <div className="space-y-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                 Pathognomonic Histopathologic Criteria
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {selectedSlide.keyFeatures.map((feat, idx) => (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] flex items-start gap-2.5"
+                    className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] flex items-start gap-2.5"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span className="leading-snug">{feat}</span>
@@ -324,22 +324,22 @@ export const HistologyAtlasView: React.FC<{
             </div>
 
             {/* Clinical Pathology Correlate */}
-            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] p-4 space-y-1.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-4 space-y-1.5">
+              <span className="text-xs font-semibold text-[var(--text-muted)] block">
                 Clinical Significance
               </span>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedSlide.clinicalSignificance}
               </p>
             </div>
 
             {/* High-Yield Pathology Examination Pearl */}
             <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-                <Sparkles className="w-4 h-4" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+                <Sparkles className="w-4 h-4 shrink-0" />
                 <span>Preclinical Histopathology Board Pearl</span>
               </div>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedSlide.pearl}
               </p>
             </div>

@@ -18,8 +18,24 @@ import {
   Volume2,
   Download,
   BookmarkPlus,
+  Sparkles,
+  Loader2,
 } from "lucide-react";
 import type { ClinicalCase, NotebookSource, UserProfile, OsceChecklistStation, WeakSpotTopic } from "../types";
+
+export interface OsceAiEvaluation {
+  overallScore: number;
+  domainScores: {
+    history: number;
+    clinicalReasoning: number;
+    redFlags: number;
+    communicationSbar: number;
+  };
+  strengths: string[];
+  missedItems: string[];
+  coachingFeedback: string;
+  sampleSbarUpgrade: string;
+}
 
 export interface OsceAttempt {
   id: string;
@@ -32,6 +48,7 @@ export interface OsceAttempt {
   missedSteps: string[];
   orderedLabs: string[];
   elapsedSeconds: number;
+  aiEvaluation?: OsceAiEvaluation;
 }
 
 interface OsceSimulatorViewProps {
@@ -379,6 +396,9 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
   const [completedSteps, setCompletedSteps] = useState<number[]>([]);
   const [evalSubmitted, setEvalSubmitted] = useState(false);
   const [showVitalsExam, setShowVitalsExam] = useState(false);
+  const [aiGrading, setAiGrading] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+  const [aiEvaluation, setAiEvaluation] = useState<OsceAiEvaluation | null>(null);
 
   // Station 7-minute countdown timer
   const [secondsLeft, setSecondsLeft] = useState<number>(INITIAL_STATIONS[0].durationMinutes * 60);
@@ -425,6 +445,8 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     setCompletedSteps([]);
     setEvalSubmitted(false);
     setShowVitalsExam(false);
+    setAiEvaluation(null);
+    setAiEvalError(null);
     setSecondsLeft(st.durationMinutes * 60);
     setTimerRunning(false);
     setShowHistory(false);
@@ -592,6 +614,19 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     );
   };
 
+  const persistAttemptList = (updated: OsceAttempt[]) => {
+    if (onSaveAttempts) {
+      onSaveAttempts(updated);
+    } else {
+      setLocalAttempts(updated);
+      try {
+        localStorage.setItem(OSCE_ATTEMPTS_STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage quota errors
+      }
+    }
+  };
+
   const handleScoreAndSaveStation = () => {
     setTimerRunning(false);
     setEvalSubmitted(true);
@@ -614,19 +649,10 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
       missedSteps,
       orderedLabs: [...orderedLabs],
       elapsedSeconds,
+      ...(aiEvaluation ? { aiEvaluation } : {}),
     };
 
-    const updated = [newAttempt, ...attempts].slice(0, 25);
-    if (onSaveAttempts) {
-      onSaveAttempts(updated);
-    } else {
-      setLocalAttempts(updated);
-      try {
-        localStorage.setItem(OSCE_ATTEMPTS_STORAGE_KEY, JSON.stringify(updated));
-      } catch {
-        // ignore storage quota errors
-      }
-    }
+    persistAttemptList([newAttempt, ...attempts].slice(0, 25));
 
     if (onLogWeakSpot && missedSteps.length > 0) {
       onLogWeakSpot(
@@ -637,6 +663,94 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     }
   };
 
+  const handleAiExaminerGrade = async () => {
+    if (aiGrading) return;
+    setAiGrading(true);
+    setAiEvalError(null);
+    setTimerRunning(false);
+    try {
+      const resp = await fetch("/api/ai/osce-grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stationTitle: activeStation.title,
+          scenario: activeStation.scenario,
+          steps: activeStation.steps,
+          completedSteps,
+          orderedLabs,
+          transcript: messages,
+          track: profile?.yearLabel || "clinical",
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || "Unable to grade OSCE consultation.");
+      }
+
+      const evaluation: OsceAiEvaluation = {
+        overallScore: Number(data.overallScore) || 0,
+        domainScores: {
+          history: Number(data.domainScores?.history) || 0,
+          clinicalReasoning: Number(data.domainScores?.clinicalReasoning) || 0,
+          redFlags: Number(data.domainScores?.redFlags) || 0,
+          communicationSbar: Number(data.domainScores?.communicationSbar) || 0,
+        },
+        strengths: Array.isArray(data.strengths) ? data.strengths : [],
+        missedItems: Array.isArray(data.missedItems) ? data.missedItems : [],
+        coachingFeedback: String(data.coachingFeedback || ""),
+        sampleSbarUpgrade: String(data.sampleSbarUpgrade || ""),
+      };
+
+      setAiEvaluation(evaluation);
+      setEvalSubmitted(true);
+
+      const total = activeStation.steps.length;
+      const completed = completedSteps.length;
+      const checklistPct = total > 0 ? Math.round((completed / total) * 100) : 0;
+      const missedSteps = activeStation.steps.filter((_, idx) => !completedSteps.includes(idx));
+      const totalSec = activeStation.durationMinutes * 60;
+      const elapsedSeconds = Math.max(0, totalSec - secondsLeft);
+
+      const existingIdx = attempts.findIndex(
+        (a) => a.stationId === activeStation.id && Date.now() - new Date(a.completedAt).getTime() < 5 * 60 * 1000
+      );
+
+      if (existingIdx >= 0) {
+        const updated = attempts.map((a, idx) =>
+          idx === existingIdx ? { ...a, aiEvaluation: evaluation } : a
+        );
+        persistAttemptList(updated);
+      } else {
+        const newAttempt: OsceAttempt = {
+          id: `osce_${Date.now()}`,
+          stationId: activeStation.id,
+          stationTitle: activeStation.title,
+          completedAt: new Date().toISOString(),
+          scorePct: checklistPct,
+          completedSteps: completed,
+          totalSteps: total,
+          missedSteps,
+          orderedLabs: [...orderedLabs],
+          elapsedSeconds,
+          aiEvaluation: evaluation,
+        };
+        persistAttemptList([newAttempt, ...attempts].slice(0, 25));
+      }
+
+      if (onLogWeakSpot && evaluation.missedItems.length > 0) {
+        onLogWeakSpot(
+          `OSCE Coach: ${activeStation.title}`,
+          "quiz",
+          evaluation.missedItems.slice(0, 2).join(" | ")
+        );
+      }
+    } catch (err) {
+      setAiEvalError(err instanceof Error ? err.message : "Failed to run AI OSCE examiner.");
+    } finally {
+      setAiGrading(false);
+    }
+  };
+
   const handleDownloadDebriefMarkdown = () => {
     const meta = getStationClinicalMeta(activeStation.id);
     const totalSec = activeStation.durationMinutes * 60;
@@ -644,6 +758,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     const lines: string[] = [
       `# OSCE Debrief: ${activeStation.title}`,
       `Score: ${currentScorePct}% (${completedSteps.length}/${activeStation.steps.length}) | Elapsed: ${formatCountdown(elapsed)}`,
+      ...(aiEvaluation ? [`AI Examiner Overall Score: ${aiEvaluation.overallScore}%`] : []),
       "",
       "## Case Scenario",
       activeStation.scenario,
@@ -658,6 +773,26 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
         (step, idx) => `- [${completedSteps.includes(idx) ? "x" : " "}] ${step}`
       ),
       "",
+      ...(aiEvaluation
+        ? [
+            "## AI Examiner Rubric Evaluation",
+            `- History: ${aiEvaluation.domainScores.history}%`,
+            `- Clinical Reasoning: ${aiEvaluation.domainScores.clinicalReasoning}%`,
+            `- Red Flags & Safety: ${aiEvaluation.domainScores.redFlags}%`,
+            `- Communication & SBAR: ${aiEvaluation.domainScores.communicationSbar}%`,
+            "",
+            `**Coaching Feedback:** ${aiEvaluation.coachingFeedback}`,
+            "",
+            "**Strengths:**",
+            ...aiEvaluation.strengths.map((s) => `- ${s}`),
+            "",
+            "**Missed Items:**",
+            ...aiEvaluation.missedItems.map((m) => `- ${m}`),
+            "",
+            `**Model SBAR Upgrade:** ${aiEvaluation.sampleSbarUpgrade}`,
+            "",
+          ]
+        : []),
       "## Examiner Pearls",
       ...activeStation.examinerPearls.map((p) => `- ${p}`),
       "",
@@ -718,7 +853,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
       <div className="w-full lg:w-96 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] flex flex-col bg-[var(--bg-surface)] lg:overflow-y-auto">
         <div className="p-4 border-b border-[var(--border-dim)] space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)]">
               <Stethoscope className="w-3.5 h-3.5" />
               OSCE Simulator
             </span>
@@ -764,7 +899,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
         {showHistory ? (
           <div className="p-4 space-y-3 flex-1 overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              <h2 className="text-xs font-semibold text-[var(--text-muted)]">
                 Past Station Attempts
               </h2>
               {averageScore !== null && (
@@ -808,10 +943,16 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
                       </div>
                       <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                         Rubric: {att.completedSteps}/{att.totalSteps} · Labs ordered: {att.orderedLabs.length}
+                        {att.aiEvaluation ? ` · AI Examiner: ${att.aiEvaluation.overallScore}%` : ""}
                       </p>
                       {att.missedSteps.length > 0 && (
                         <p className="text-[11px] text-rose-600 dark:text-rose-400 line-clamp-2">
                           Missed: {att.missedSteps[0]}
+                        </p>
+                      )}
+                      {att.aiEvaluation?.coachingFeedback && (
+                        <p className="text-[11px] text-[var(--text-muted)] line-clamp-2">
+                          Coach: {att.aiEvaluation.coachingFeedback}
                         </p>
                       )}
                       <button
@@ -973,7 +1114,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
         ) : (
           <>
             <div className="p-4 space-y-2.5">
-              <h2 className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
+              <h2 className="text-xs font-semibold text-[var(--text-muted)]">
                 Select Station ({stations.length})
               </h2>
               {stations.map((st) => {
@@ -1033,7 +1174,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
             {/* Rubric Checklist */}
             <div className="p-4 border-t border-[var(--border-dim)] mt-auto space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-[var(--text-muted)]">
+                <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                   Examiner Rubric
                 </h3>
                 <span className="text-xs font-bold tabular-nums text-[var(--text-primary)]">
@@ -1064,14 +1205,37 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={handleScoreAndSaveStation}
-                className="w-full py-2.5 px-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-opacity"
-              >
-                <Award className="w-4 h-4" />
-                {evalSubmitted ? "Saved · Score Again" : "Score & Save Station"}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleScoreAndSaveStation}
+                  className="w-full py-2.5 px-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-opacity cursor-pointer"
+                >
+                  <Award className="w-4 h-4" />
+                  {evalSubmitted ? "Saved · Score Again" : "Score & Save Station"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAiExaminerGrade}
+                  disabled={aiGrading}
+                  className="w-full py-2.5 px-3 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95 text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
+                >
+                  {aiGrading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Grading Consultation...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      {aiEvaluation ? "Re-run AI Examiner Coach" : "AI Examiner Grade & Coach"}
+                    </>
+                  )}
+                </button>
+                {aiEvalError && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400">{aiEvalError}</p>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -1166,9 +1330,9 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
           )}
         </div>
 
-        {/* Examiner Feedback Card (Shown after scoring) */}
-        {evalSubmitted && (
-          <div className="mx-6 mt-4 p-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--color-accent)]/40 shadow-xs space-y-2.5">
+        {/* Examiner Feedback Card (Shown after scoring or AI evaluation) */}
+        {(evalSubmitted || aiEvaluation) && (
+          <div className="mx-4 sm:mx-6 mt-4 p-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--color-accent)]/40 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Award className="w-4 h-4 text-[var(--color-accent)]" />
@@ -1176,8 +1340,19 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold tabular-nums text-[var(--color-accent)]">
-                  Score: {currentScorePct}% · {formatCountdown(totalDurationSec - secondsLeft)} elapsed
+                  Checklist: {currentScorePct}%{aiEvaluation ? ` · AI Coach: ${aiEvaluation.overallScore}%` : ""} · {formatCountdown(totalDurationSec - secondsLeft)} elapsed
                 </span>
+                {!aiEvaluation && (
+                  <button
+                    type="button"
+                    onClick={handleAiExaminerGrade}
+                    disabled={aiGrading}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                  >
+                    {aiGrading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                    {aiGrading ? "Grading..." : "AI Coach Grade"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleDownloadDebriefMarkdown}
@@ -1202,6 +1377,86 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                 {debriefSavedMsg}
               </p>
+            )}
+            {aiEvaluation && (
+              <div className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  {(
+                    [
+                      { label: "History", val: aiEvaluation.domainScores.history },
+                      { label: "Reasoning", val: aiEvaluation.domainScores.clinicalReasoning },
+                      { label: "Red Flags", val: aiEvaluation.domainScores.redFlags },
+                      { label: "SBAR / Comm", val: aiEvaluation.domainScores.communicationSbar },
+                    ] as const
+                  ).map((d) => (
+                    <div key={d.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-[var(--text-muted)]">{d.label}</span>
+                        <span className="font-mono tabular-nums font-semibold text-[var(--color-accent)]">
+                          {d.val}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[var(--color-accent)] transition-all"
+                          style={{ width: `${Math.min(100, Math.max(0, d.val))}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {aiEvaluation.coachingFeedback && (
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    <strong className="text-[var(--color-accent)]">Examiner Feedback: </strong>
+                    {aiEvaluation.coachingFeedback}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  {aiEvaluation.strengths.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        Observed Strengths
+                      </p>
+                      <ul className="space-y-1 text-[var(--text-muted)]">
+                        {aiEvaluation.strengths.map((s, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <span>{s}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {aiEvaluation.missedItems.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                        Priority Missed Questions / Actions
+                      </p>
+                      <ul className="space-y-1 text-[var(--text-muted)]">
+                        {aiEvaluation.missedItems.map((m, idx) => (
+                          <li key={idx} className="flex items-start gap-1.5">
+                            <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                            <span>{m}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+
+                {aiEvaluation.sampleSbarUpgrade && (
+                  <div className="p-2.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs">
+                    <span className="text-[11px] font-semibold text-[var(--color-accent)] block mb-0.5">
+                      Model SBAR Handover Upgrade
+                    </span>
+                    <p className="text-[var(--text-primary)] leading-relaxed">
+                      {aiEvaluation.sampleSbarUpgrade}
+                    </p>
+                  </div>
+                )}
+              </div>
             )}
             {activeStation.steps.some((_, idx) => !completedSteps.includes(idx)) && (
               <div className="space-y-1">
@@ -1257,8 +1512,8 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               <div
                 className={`max-w-xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                   m.role === "doctor"
-                    ? "bg-[var(--color-accent)] text-white rounded-tr-sm shadow-xs"
-                    : "bg-[var(--bg-surface)] border border-[var(--border-dim)] rounded-tl-sm shadow-xs"
+                    ? "bg-[var(--color-accent)] text-white rounded-tr-sm"
+                    : "bg-[var(--bg-surface)] border border-[var(--border-dim)] rounded-tl-sm"
                 }`}
               >
                 {m.text}
@@ -1302,7 +1557,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
           />
           <button
             type="submit"
-            className="p-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white transition-opacity shadow-xs shrink-0"
+            className="p-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white transition-opacity shrink-0 cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>

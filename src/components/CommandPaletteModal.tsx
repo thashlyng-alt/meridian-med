@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BookOpen,
   Box,
   Compass,
@@ -8,16 +9,19 @@ import {
   Layers,
   Moon,
   Palette,
+  Pill,
   Plus,
   Search,
   SlidersHorizontal,
   Stethoscope,
   Sun,
+  WifiOff,
   Wind,
   X,
 } from "lucide-react";
 import { STRUCTURE_CATALOG } from "../data/anatomyCatalog";
 import { SA_CLINICAL_LEXICON } from "../data/saLexiconData";
+import { SA_STG_FORMULARY } from "./WardLogView";
 import type {
   BodySystemId,
   ClinicalCase,
@@ -69,7 +73,54 @@ interface CommandPaletteModalProps {
   }) => void;
   onOpenCaseItem?: (clinicalCase: ClinicalCase) => void;
   onOpenDeckItem?: (deckId: string) => void;
+  pendingQueueCount?: number;
+  onOpenOfflineQueue?: () => void;
+  onOpenFormularyDrug?: (drugName: string) => void;
+  onOpenDiagnosticsPreset?: (drugs: string[]) => void;
 }
+
+const INTERACTION_PALETTE_PRESETS: Array<{ label: string; subtitle: string; drugs: string[] }> = [
+  {
+    label: "Interaction Check: SA TB / HIV Co-therapy",
+    subtitle: "Rifampicin + Dolutegravir + Tenofovir (TDF)",
+    drugs: ["Rifampicin", "Dolutegravir", "Tenofovir (TDF)"],
+  },
+  {
+    label: "Interaction Check: AKI 'Triple Whammy'",
+    subtitle: "Enalapril (ACEi) + Ibuprofen (NSAID) + Furosemide",
+    drugs: ["Enalapril (ACEi)", "Ibuprofen (NSAID)", "Furosemide"],
+  },
+  {
+    label: "Interaction Check: CHF Quadruple Therapy",
+    subtitle: "Enalapril (ACEi) + Spironolactone + Furosemide",
+    drugs: ["Enalapril (ACEi)", "Spironolactone", "Furosemide"],
+  },
+  {
+    label: "Interaction Check: Warfarin + Fluconazole",
+    subtitle: "CYP2C9 bleeding risk & INR surge",
+    drugs: ["Warfarin", "Fluconazole"],
+  },
+  {
+    label: "Interaction Check: Dual Nephrotoxicity",
+    subtitle: "Gentamicin + Vancomycin renal threshold check",
+    drugs: ["Gentamicin", "Vancomycin"],
+  },
+  {
+    label: "Interaction Check: ED + Nitrates Shock Risk",
+    subtitle: "Sildenafil + Isosorbide Mononitrate / GTN",
+    drugs: ["Sildenafil", "Isosorbide Mononitrate / GTN"],
+  },
+  {
+    label: "Interaction Check: QT Prolongation",
+    subtitle: "Amiodarone + Citalopram Torsades risk",
+    drugs: ["Amiodarone", "Citalopram"],
+  },
+  {
+    label: "Interaction Check: Methotrexate + Bactrim",
+    subtitle: "Pancytopenia & folate antagonism alert",
+    drugs: ["Methotrexate", "Bactrim (TMP-SMX)"],
+  },
+];
 
 interface PaletteCommand {
   id: string;
@@ -79,6 +130,8 @@ interface PaletteCommand {
     | "Clinical Cases"
     | "Flashcard Decks"
     | "3D Anatomy Structures"
+    | "SA STG Formulary"
+    | "Drug Interactions"
     | "SA Ward Lexicon"
     | "Quick Actions"
     | "Exam Tracks";
@@ -115,6 +168,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenSourceInNotebook,
   onOpenCaseItem,
   onOpenDeckItem,
+  pendingQueueCount = 0,
+  onOpenOfflineQueue,
+  onOpenFormularyDrug,
+  onOpenDiagnosticsPreset,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -274,6 +331,25 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               icon: Search,
               run: () => {
                 onOpenStudyLabTab("focus_stats");
+                onClose();
+              },
+            },
+          ] as PaletteCommand[])
+        : []),
+      ...(onOpenOfflineQueue
+        ? ([
+            {
+              id: "act-offline-queue",
+              group: "Quick Actions" as const,
+              title: "Open Offline Queue & Sync Hub",
+              subtitle:
+                pendingQueueCount > 0
+                  ? `${pendingQueueCount} queued AI task${pendingQueueCount === 1 ? "" : "s"} waiting for sync`
+                  : "Manage zero-signal downloads, 3D cache & backup",
+              keywords: "offline sync queue ask later backup cache storage",
+              icon: WifiOff,
+              run: () => {
+                onOpenOfflineQueue();
                 onClose();
               },
             },
@@ -448,6 +524,40 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     });
 
+    if (onOpenFormularyDrug) {
+      SA_STG_FORMULARY.forEach((drug) => {
+        list.push({
+          id: `stg-${drug.name}`,
+          group: "SA STG Formulary",
+          title: `${drug.name} · ${drug.drugClass}`,
+          subtitle: drug.adultDose,
+          keywords: `${drug.name} ${drug.drugClass} ${drug.adultDose} ${drug.renalNote} ${drug.saPearl} stg formulary drug dose`,
+          icon: Pill,
+          run: () => {
+            onOpenFormularyDrug(drug.name);
+            onClose();
+          },
+        });
+      });
+    }
+
+    if (onOpenDiagnosticsPreset) {
+      INTERACTION_PALETTE_PRESETS.forEach((preset, idx) => {
+        list.push({
+          id: `ddi-${idx}`,
+          group: "Drug Interactions",
+          title: preset.label,
+          subtitle: preset.subtitle,
+          keywords: `${preset.label} ${preset.subtitle} ${preset.drugs.join(" ")} interaction rx safety`,
+          icon: AlertTriangle,
+          run: () => {
+            onOpenDiagnosticsPreset(preset.drugs);
+            onClose();
+          },
+        });
+      });
+    }
+
     return list;
   }, [
     navItems,
@@ -473,6 +583,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     onOpenSourceInNotebook,
     onOpenCaseItem,
     onOpenDeckItem,
+    pendingQueueCount,
+    onOpenOfflineQueue,
+    onOpenFormularyDrug,
+    onOpenDiagnosticsPreset,
     onClose,
   ]);
 
@@ -483,6 +597,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         .filter(
           (c) =>
             c.group !== "3D Anatomy Structures" &&
+            c.group !== "SA STG Formulary" &&
+            c.group !== "Drug Interactions" &&
             c.group !== "SA Ward Lexicon" &&
             c.group !== "My Notes & Vault" &&
             c.group !== "Clinical Cases" &&

@@ -214,16 +214,16 @@ export const AbgAcidBaseView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Activity className="w-3.5 h-3.5" />
             <span>Acid-Base & Critical Care Diagnostics</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Arterial Blood Gas (ABG) & Acid-Base Wizard
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Automated 5-step diagnostic breakdown with Winter's formula compensation, albumin-adjusted Anion Gap, and Delta-Delta ratio.
           </p>
         </div>
@@ -232,10 +232,10 @@ export const AbgAcidBaseView: React.FC<{
           type="button"
           onClick={handleSaveCard}
           disabled={savedStatus}
-          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
             savedStatus
-              ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-              : "bg-[var(--color-accent)] text-white hover:brightness-110 shadow-sm"
+              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+              : "bg-[var(--color-accent)] border-transparent text-white hover:brightness-110"
           }`}
         >
           {savedStatus ? <CheckCircle2 className="w-4 h-4" /> : <BookmarkPlus className="w-4 h-4" />}
@@ -245,16 +245,16 @@ export const AbgAcidBaseView: React.FC<{
 
       {/* Preset Buttons */}
       <div className="space-y-2">
-        <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+        <span className="text-xs font-semibold text-[var(--text-muted)] block">
           Clinical Exam Presets
         </span>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {ABG_PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => handleSelectPreset(p)}
-              className="px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] transition cursor-pointer"
+              className="px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] transition cursor-pointer whitespace-nowrap shrink-0"
             >
               {p.name}
             </button>
@@ -264,16 +264,16 @@ export const AbgAcidBaseView: React.FC<{
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Input Laboratory Sliders & Values */}
-        <div className="lg:col-span-5 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Calculator className="w-4 h-4 text-[var(--color-accent)]" />
+        <div className="lg:col-span-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-[var(--border-dim)] pb-3">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+              <Calculator className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
               <span>Patient ABG & Electrolyte Inputs</span>
             </h3>
             <button
               type="button"
               onClick={() => handleSelectPreset(ABG_PRESETS[0])}
-              className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="Reset to default"
             >
               <RotateCcw className="w-3 h-3" />
@@ -284,9 +284,9 @@ export const AbgAcidBaseView: React.FC<{
           <div className="space-y-4">
             {/* pH */}
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-[var(--text-primary)] font-bold">Arterial pH</span>
-                <span className={`font-bold ${pH < 7.35 ? "text-rose-600" : pH > 7.45 ? "text-indigo-600" : "text-emerald-600"}`}>
+              <div className="flex justify-between text-xs font-mono tabular-nums">
+                <span className="text-[var(--text-primary)] font-semibold">Arterial pH</span>
+                <span className={`font-semibold ${pH < 7.35 ? "text-rose-600 dark:text-rose-400" : pH > 7.45 ? "text-indigo-600 dark:text-indigo-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                   {pH.toFixed(2)} (Normal: 7.35–7.45)
                 </span>
               </div>
@@ -303,9 +303,9 @@ export const AbgAcidBaseView: React.FC<{
 
             {/* PaCO2 */}
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-[var(--text-primary)] font-bold">PaCO₂ (mmHg)</span>
-                <span className="font-bold text-[var(--text-primary)]">
+              <div className="flex justify-between text-xs font-mono tabular-nums">
+                <span className="text-[var(--text-primary)] font-semibold">PaCO₂ (mmHg)</span>
+                <span className="font-semibold text-[var(--text-primary)]">
                   {pCO2} mmHg (Normal: 35–45)
                 </span>
               </div>
@@ -322,9 +322,9 @@ export const AbgAcidBaseView: React.FC<{
 
             {/* HCO3 */}
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-[var(--text-primary)] font-bold">HCO₃⁻ (mEq/L)</span>
-                <span className="font-bold text-[var(--text-primary)]">
+              <div className="flex justify-between text-xs font-mono tabular-nums">
+                <span className="text-[var(--text-primary)] font-semibold">HCO₃⁻ (mEq/L)</span>
+                <span className="font-semibold text-[var(--text-primary)]">
                   {hco3} mEq/L (Normal: 22–26)
                 </span>
               </div>
@@ -342,36 +342,36 @@ export const AbgAcidBaseView: React.FC<{
             {/* Electrolytes Grid */}
             <div className="grid grid-cols-3 gap-3 pt-2">
               <div>
-                <label className="block text-[11px] font-mono font-bold text-[var(--text-secondary)] mb-1">
+                <label className="block text-[11px] font-mono font-semibold text-[var(--text-muted)] mb-1">
                   Na⁺ (mEq/L)
                 </label>
                 <input
                   type="number"
                   value={na}
                   onChange={(e) => setNa(Number(e.target.value))}
-                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-mono font-bold text-[var(--text-secondary)] mb-1">
+                <label className="block text-[11px] font-mono font-semibold text-[var(--text-muted)] mb-1">
                   Cl⁻ (mEq/L)
                 </label>
                 <input
                   type="number"
                   value={cl}
                   onChange={(e) => setCl(Number(e.target.value))}
-                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-mono font-bold text-[var(--text-secondary)] mb-1">
+                <label className="block text-[11px] font-mono font-semibold text-[var(--text-muted)] mb-1">
                   Albumin (g/L)
                 </label>
                 <input
                   type="number"
                   value={albumin}
                   onChange={(e) => setAlbumin(Number(e.target.value))}
-                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+                  className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-mono tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 />
               </div>
             </div>
@@ -380,47 +380,47 @@ export const AbgAcidBaseView: React.FC<{
 
         {/* Diagnostic Analysis Output */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
             <div>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 Automated Diagnostic Result
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+              <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                 {interpretation.primaryDisorders.join(" + ")}
               </h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 {interpretation.primaryStatusText}
               </p>
             </div>
 
             {/* Metric Summary Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 font-mono text-xs">
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">Anion Gap</span>
-                <span className={`text-lg font-bold ${interpretation.hasHighAg ? "text-rose-600" : "text-emerald-600"}`}>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 font-mono tabular-nums text-xs">
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">Anion Gap</span>
+                <span className={`text-lg font-semibold ${interpretation.hasHighAg ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                   {interpretation.adjustedAg} mEq/L
                 </span>
-                <span className="block text-[10px] text-[var(--text-secondary)] font-sans">
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
                   {interpretation.hasHighAg ? "Elevated (>12)" : "Normal (8–12)"}
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">PaCO₂ Offset</span>
-                <span className="text-lg font-bold text-[var(--text-primary)]">
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">PaCO₂ Offset</span>
+                <span className="text-lg font-semibold text-[var(--text-primary)]">
                   {pCO2 < 35 ? "Hypocapnia" : pCO2 > 45 ? "Hypercapnia" : "Eucapnia"}
                 </span>
-                <span className="block text-[10px] text-[var(--text-secondary)] font-sans">
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
                   {pCO2} mmHg
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center col-span-2 sm:col-span-1">
-                <span className="block text-[11px] font-sans text-[var(--text-secondary)]">Delta-Delta Ratio</span>
-                <span className="text-lg font-bold text-[var(--color-accent)]">
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center col-span-2 sm:col-span-1">
+                <span className="block text-[11px] font-sans text-[var(--text-muted)]">Delta-Delta Ratio</span>
+                <span className="text-lg font-semibold text-[var(--color-accent)]">
                   {interpretation.deltaRatio > 0 ? interpretation.deltaRatio : "N/A"}
                 </span>
-                <span className="block text-[10px] text-[var(--text-secondary)] font-sans">
+                <span className="block text-[11px] text-[var(--text-muted)] font-sans">
                   ΔAG / ΔHCO₃⁻
                 </span>
               </div>
@@ -429,8 +429,8 @@ export const AbgAcidBaseView: React.FC<{
             {/* Compensation Details */}
             {interpretation.compensationText && (
               <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/10 space-y-1">
-                <div className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5" />
+                <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 shrink-0" />
                   <span>Winter's Formula & Compensation Status</span>
                 </div>
                 <p className="text-xs text-[var(--text-primary)] leading-relaxed">
@@ -442,8 +442,8 @@ export const AbgAcidBaseView: React.FC<{
             {/* Delta-Delta Explanation */}
             {interpretation.deltaText && (
               <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 space-y-1">
-                <div className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <div className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>Delta-Delta Ratio Mixed Disorder Analysis</span>
                 </div>
                 <p className="text-xs text-[var(--text-primary)] leading-relaxed">
@@ -453,16 +453,16 @@ export const AbgAcidBaseView: React.FC<{
             )}
 
             {/* Etiology Mnemonic Guide */}
-            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] p-4 space-y-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-4 space-y-2">
+              <span className="text-xs font-semibold text-[var(--text-muted)] block">
                 Clinical Etiology Memory Aids
               </span>
-              <div className="text-xs text-[var(--text-primary)] space-y-1 font-serif leading-relaxed">
+              <div className="text-xs text-[var(--text-primary)] space-y-1 leading-relaxed">
                 <p>
-                  <strong className="text-rose-600">High Anion Gap (GOLD MARK):</strong> Glycols, Oxoproline, L-lactate, D-lactate, Methanol, Aspirin (Salicylates), Renal Failure (Uremia), Ketoacidosis (DKA, AKA, Starvation).
+                  <strong className="text-rose-600 dark:text-rose-400">High Anion Gap (GOLD MARK):</strong> Glycols, Oxoproline, L-lactate, D-lactate, Methanol, Aspirin (Salicylates), Renal Failure (Uremia), Ketoacidosis (DKA, AKA, Starvation).
                 </p>
                 <p>
-                  <strong className="text-emerald-600">Normal Anion Gap (HARDCARP):</strong> Hyperalimentation, Acetazolamide, Renal Tubular Acidosis, Diarrhea, Chlorine (hyperchloremic), Addison's disease, Retroperitoneal fistulae, Pancreatic drainage.
+                  <strong className="text-emerald-600 dark:text-emerald-400">Normal Anion Gap (HARDCARP):</strong> Hyperalimentation, Acetazolamide, Renal Tubular Acidosis, Diarrhea, Chlorine (hyperchloremic), Addison's disease, Retroperitoneal fistulae, Pancreatic drainage.
                 </p>
               </div>
             </div>

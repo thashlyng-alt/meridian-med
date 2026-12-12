@@ -69,69 +69,73 @@ export const PharmacologyMatrixView: React.FC<{
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-8 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Pill className="w-3.5 h-3.5" />
-            <span>Clinical Pharmacology & Therapeutics</span>
+            <span>Clinical Pharmacology &amp; Therapeutics</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Pharmacology & Drug Interactions Matrix</h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">Explore high-yield drug classes, mechanisms of action, side effects, and save clinical flashcards.</p>
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
+            Pharmacology &amp; Drug Interactions Matrix
+          </h1>
+          <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
+            Explore high-yield drug classes, mechanisms of action, side effects, and save clinical flashcards.
+          </p>
         </div>
         <div className="relative">
-          <Search className="absolute left-3.5 top-3 w-4 h-4 text-[var(--text-secondary)]" />
+          <Search className="absolute left-3.5 top-3 w-4 h-4 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search drug class or example..."
-            className="w-full md:w-72 pl-10 pr-4 py-2.5 rounded-xl bg-[var(--surface-color)] border border-[var(--border-color)] text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="w-full md:w-72 pl-10 pr-4 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] text-xs sm:text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* List */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Drug Classes ({filtered.length})</h3>
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">Drug Classes ({filtered.length})</h3>
           {filtered.map(drug => (
             <div
               key={drug.id}
               onClick={() => setSelectedDrug(drug)}
-              className={`p-4 rounded-2xl border cursor-pointer transition space-y-2 ${
+              className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1.5 ${
                 selectedDrug.id === drug.id
-                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                  : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--text-primary)]">
+                <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-primary)]">
                   {drug.examples[0]}
                 </span>
-                <span className="text-xs text-[var(--text-secondary)]">{drug.examples.length} agents</span>
+                <span className="text-xs text-[var(--text-muted)] tabular-nums">{drug.examples.length} agents</span>
               </div>
-              <h4 className="font-bold text-sm text-[var(--text-primary)]">{drug.className}</h4>
+              <h4 className="font-semibold text-sm text-[var(--text-primary)]">{drug.className}</h4>
             </div>
           ))}
         </div>
 
         {/* Detail */}
-        <div className="lg:col-span-2 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-6">
-          <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-4">
+        <div className="lg:col-span-2 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
-              <h2 className="text-xl font-bold text-[var(--text-primary)]">{selectedDrug.className}</h2>
-              <p className="text-xs font-medium text-[var(--text-secondary)] mt-1">Examples: {selectedDrug.examples.join(", ")}</p>
+              <h2 className="font-display text-xl font-semibold text-[var(--text-primary)]">{selectedDrug.className}</h2>
+              <p className="text-xs font-medium text-[var(--text-muted)] mt-0.5">Examples: {selectedDrug.examples.join(", ")}</p>
             </div>
             <button
               type="button"
               onClick={() => handleSaveCard(selectedDrug)}
               disabled={savedStatus[selectedDrug.id]}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                 savedStatus[selectedDrug.id]
-                  ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                  : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                  ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
               }`}
             >
               {savedStatus[selectedDrug.id] ? <CheckCircle2 className="w-4 h-4" /> : <BookmarkPlus className="w-4 h-4" />}
@@ -141,15 +145,15 @@ export const PharmacologyMatrixView: React.FC<{
 
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Mechanism of Action</h3>
-              <p className="text-sm text-[var(--text-primary)] font-serif leading-relaxed">{selectedDrug.mechanism}</p>
+              <h3 className="text-xs font-semibold text-[var(--text-muted)]">Mechanism of Action</h3>
+              <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed">{selectedDrug.mechanism}</p>
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Primary Indications</h3>
+              <h3 className="text-xs font-semibold text-[var(--text-muted)]">Primary Indications</h3>
               <div className="flex flex-wrap gap-1.5">
                 {selectedDrug.indications.map((ind, i) => (
-                  <span key={i} className="px-3 py-1 rounded-full text-xs font-medium bg-[var(--surface-hover)] border border-[var(--border-color)] text-[var(--text-primary)]">
+                  <span key={i} className="px-2.5 py-1 rounded-md text-xs font-medium bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[var(--text-primary)]">
                     {ind}
                   </span>
                 ))}
@@ -157,8 +161,8 @@ export const PharmacologyMatrixView: React.FC<{
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-rose-600">Major Side Effects</h3>
-              <ul className="list-disc list-inside text-sm text-[var(--text-primary)] space-y-1">
+              <h3 className="text-xs font-semibold text-rose-600 dark:text-rose-400">Major Side Effects</h3>
+              <ul className="list-disc list-inside text-xs sm:text-sm text-[var(--text-primary)] space-y-1">
                 {selectedDrug.sideEffects.map((se, i) => (
                   <li key={i}>{se}</li>
                 ))}
@@ -166,8 +170,8 @@ export const PharmacologyMatrixView: React.FC<{
             </div>
 
             <div className="space-y-1.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-600">Contraindications</h3>
-              <ul className="list-disc list-inside text-sm text-[var(--text-primary)] space-y-1">
+              <h3 className="text-xs font-semibold text-amber-600 dark:text-amber-400">Contraindications</h3>
+              <ul className="list-disc list-inside text-xs sm:text-sm text-[var(--text-primary)] space-y-1">
                 {selectedDrug.contraindications.map((ci, i) => (
                   <li key={i}>{ci}</li>
                 ))}
@@ -175,12 +179,12 @@ export const PharmacologyMatrixView: React.FC<{
             </div>
           </div>
 
-          <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/40 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
+          <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/35 p-4 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
               <Sparkles className="w-4 h-4" />
               <span>High-Yield Pharmacology Pearl</span>
             </div>
-            <p className="text-sm text-[var(--text-primary)] font-serif leading-relaxed">{selectedDrug.pearl}</p>
+            <p className="text-xs sm:text-sm text-[var(--text-primary)] leading-relaxed">{selectedDrug.pearl}</p>
           </div>
         </div>
       </div>

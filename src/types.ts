@@ -165,6 +165,12 @@ export interface CourseUpload {
   caseId?: string;
   title: string;
   content: string;
+  vaultId?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  numPages?: number;
+  bookmarks?: Array<{ title: string; pageNumber: number; depth?: number }>;
   addedAt: number;
 }
 
@@ -210,6 +216,8 @@ export interface NotebookSource {
   kind: "lecture_notes" | "timetable" | "syllabus" | "case_excerpt" | "studio_saved";
   systemTag: BodySystemId;
   content: string;
+  vaultId?: string;
+  pageCount?: number;
   selected: boolean;
   pinned?: boolean;
   order?: number;
@@ -449,6 +457,7 @@ export type ResourceCategory =
 
 export interface ResourceVaultItem {
   id: string;
+  vaultId?: string;
   title: string;
   fileName: string;
   mimeType: string;
@@ -458,12 +467,14 @@ export interface ResourceVaultItem {
   examYear?: string;
   paperType?: string;
   numPages?: number;
-  bookmarks?: Array<{ title: string; pageNumber: number }>;
+  bookmarks?: Array<{ title: string; pageNumber: number; depth?: number }>;
   previewText: string;
   aiSummary?: string;
   keyTopics?: string[];
   blueprintNotes?: string;
   hasIndexedDbBlob?: boolean;
+  isCompacted?: boolean;
+  isScannedPdf?: boolean;
   googleDriveFileId?: string;
   googleDriveWebLink?: string;
   addedAt: number;

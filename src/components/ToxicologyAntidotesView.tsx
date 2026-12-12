@@ -107,16 +107,16 @@ export const ToxicologyAntidotesView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Skull className="w-3.5 h-3.5" />
             <span>Emergency Toxicology & Pharmacology</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Clinical Toxicology & Poisoning Antidote Compass
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Toxidrome physical identification, vital sign patterns, and targeted emergency antidote protocols.
           </p>
         </div>
@@ -126,7 +126,7 @@ export const ToxicologyAntidotesView: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Toxidromes List Sidebar */}
         <div className="lg:col-span-4 space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+          <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
             Clinical Toxidromes
           </h3>
           {TOXIDROMES_DATABASE.map((tox) => {
@@ -135,14 +135,14 @@ export const ToxicologyAntidotesView: React.FC<{
               <div
                 key={tox.id}
                 onClick={() => setSelectedToxidrome(tox)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   isSelected
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">{tox.name}</h4>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">{tox.name}</h4>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   Antidote: {tox.primaryAntidote.split("(")[0]}
                 </p>
               </div>
@@ -151,16 +151,16 @@ export const ToxicologyAntidotesView: React.FC<{
         </div>
 
         {/* Selected Toxidrome Details */}
-        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 Toxidrome Recognition
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+              <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                 {selectedToxidrome.name}
               </h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Culprits: {selectedToxidrome.culpritAgents.join(", ")}
               </p>
             </div>
@@ -169,10 +169,10 @@ export const ToxicologyAntidotesView: React.FC<{
               type="button"
               onClick={() => handleSaveCard(selectedToxidrome)}
               disabled={savedStatus[selectedToxidrome.id]}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                 savedStatus[selectedToxidrome.id]
-                  ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                  : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
               }`}
             >
               {savedStatus[selectedToxidrome.id] ? (
@@ -185,39 +185,39 @@ export const ToxicologyAntidotesView: React.FC<{
           </div>
 
           {/* Vitals Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono text-xs">
-            <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-              <span className="block text-[10px] text-[var(--text-secondary)] font-sans">Heart Rate</span>
-              <span className="font-bold text-[var(--text-primary)]">{selectedToxidrome.vitals.hr}</span>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono tabular-nums text-xs">
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+              <span className="block text-[11px] text-[var(--text-muted)] font-sans">Heart Rate</span>
+              <span className="font-semibold text-[var(--text-primary)]">{selectedToxidrome.vitals.hr}</span>
             </div>
-            <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-              <span className="block text-[10px] text-[var(--text-secondary)] font-sans">Blood Pressure</span>
-              <span className="font-bold text-[var(--text-primary)]">{selectedToxidrome.vitals.bp}</span>
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+              <span className="block text-[11px] text-[var(--text-muted)] font-sans">Blood Pressure</span>
+              <span className="font-semibold text-[var(--text-primary)]">{selectedToxidrome.vitals.bp}</span>
             </div>
-            <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-              <span className="block text-[10px] text-[var(--text-secondary)] font-sans">Respiratory</span>
-              <span className="font-bold text-[var(--text-primary)]">{selectedToxidrome.vitals.rr}</span>
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+              <span className="block text-[11px] text-[var(--text-muted)] font-sans">Respiratory</span>
+              <span className="font-semibold text-[var(--text-primary)]">{selectedToxidrome.vitals.rr}</span>
             </div>
-            <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-              <span className="block text-[10px] text-[var(--text-secondary)] font-sans">Temperature</span>
-              <span className="font-bold text-rose-600">{selectedToxidrome.vitals.temp}</span>
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+              <span className="block text-[11px] text-[var(--text-muted)] font-sans">Temperature</span>
+              <span className="font-semibold text-rose-600 dark:text-rose-400">{selectedToxidrome.vitals.temp}</span>
             </div>
-            <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] text-center col-span-2 sm:col-span-1">
-              <span className="block text-[10px] text-[var(--text-secondary)] font-sans">Pupil Size</span>
-              <span className="font-bold text-[var(--color-accent)]">{selectedToxidrome.vitals.pupils}</span>
+            <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center col-span-2 sm:col-span-1">
+              <span className="block text-[11px] text-[var(--text-muted)] font-sans">Pupil Size</span>
+              <span className="font-semibold text-[var(--color-accent)]">{selectedToxidrome.vitals.pupils}</span>
             </div>
           </div>
 
           {/* Physical Signs */}
           <div className="space-y-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <span className="text-xs font-semibold text-[var(--text-muted)] block">
               Cardinal Physical Signs & Clinical Mnemonics
             </span>
             <div className="space-y-1.5">
               {selectedToxidrome.cardinalSigns.map((sign, idx) => (
                 <div
                   key={idx}
-                  className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] font-serif"
+                  className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] leading-relaxed"
                 >
                   {sign}
                 </div>
@@ -227,25 +227,25 @@ export const ToxicologyAntidotesView: React.FC<{
 
           {/* Specific Antidote Box */}
           <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-1.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>Targeted Antidote & Reversal Protocol</span>
             </div>
-            <div className="text-sm font-bold text-[var(--text-primary)] font-mono">
+            <div className="text-sm font-semibold text-[var(--text-primary)] font-mono">
               {selectedToxidrome.primaryAntidote}
             </div>
-            <div className="text-xs text-[var(--text-secondary)] font-serif pt-1">
-              <strong>Pharmacological Mechanism:</strong> {selectedToxidrome.antidoteMechanism}
+            <div className="text-xs text-[var(--text-muted)] pt-1 leading-relaxed">
+              <strong className="text-[var(--text-primary)]">Pharmacological Mechanism:</strong> {selectedToxidrome.antidoteMechanism}
             </div>
           </div>
 
           {/* Toxicologist Examination Pearl */}
           <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+              <Sparkles className="w-4 h-4 shrink-0" />
               <span>Attending Medical Toxicologist Pearl</span>
             </div>
-            <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
               {selectedToxidrome.pearl}
             </p>
           </div>

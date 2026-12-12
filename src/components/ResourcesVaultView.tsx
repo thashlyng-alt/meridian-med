@@ -63,6 +63,7 @@ import {
   formatBytes,
   getVaultFilePayload,
   getVaultStorageEstimate,
+  renderPdfPagesForOcr,
   saveVaultFilePayload,
   type PageTextChunk,
   type StorageEstimateInfo,
@@ -150,7 +151,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [subTab, setSubTab] = useState<VaultSubTab>("resources");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Upload Settings
+  // Upload Settings & Smart Ingest
   const [uploadCategory, setUploadCategory] =
     useState<ResourceCategory>("ashraaf_basic_science");
   const [uploadSubject, setUploadSubject] = useState<string>(
@@ -158,6 +159,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   );
   const [uploadYear, setUploadYear] = useState<string>("2025");
   const [uploadPaperType, setUploadPaperType] = useState<string>("MCQ & SAQ");
+  const [smartIngestEnabled, setSmartIngestEnabled] = useState<boolean>(true);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
 
@@ -171,6 +173,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [storageInfo, setStorageInfo] = useState<StorageEstimateInfo | null>(null);
   const [showStorageGuide, setShowStorageGuide] = useState(false);
   const [compactingId, setCompactingId] = useState<string | null>(null);
+  const [ocrLoadingId, setOcrLoadingId] = useState<string | null>(null);
 
   const refreshStorageEstimate = () => {
     void getVaultStorageEstimate().then(setStorageInfo);
@@ -195,13 +198,36 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [manualYear, setManualYear] = useState("2025");
   const [manualBody, setManualBody] = useState("");
 
-  // Reader / Internal Search Modal (for Ashraaf's Notes & Large PDFs)
+  // Split-Pane Reader / TOC Explorer Modal
   const [inspectItem, setInspectItem] = useState<ResourceVaultItem | null>(null);
   const [inspectPages, setInspectPages] = useState<PageTextChunk[]>([]);
   const [inspectFullText, setInspectFullText] = useState<string>("");
   const [inspectQuery, setInspectQuery] = useState<string>("");
+  const [inspectPageStart, setInspectPageStart] = useState<number>(1);
+  const [inspectPageEnd, setInspectPageEnd] = useState<number>(9999);
+  const [activeBookmarkIdx, setActiveBookmarkIdx] = useState<number | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [makingModalFlashcards, setMakingModalFlashcards] = useState(false);
+
+  // Past Paper Cross-Analyzer Heatmap State
+  const [heatmapLoading, setHeatmapLoading] = useState(false);
+  const [heatmapError, setHeatmapError] = useState<string | null>(null);
+  const [heatmapResult, setHeatmapResult] = useState<{
+    papersAnalyzed: number;
+    recurringTopics: Array<{
+      topic: string;
+      paperCount: number;
+      papersCited: string[];
+      examWeight: string;
+      focusTip: string;
+    }>;
+    lectureVsExamGaps: Array<{
+      gapTitle: string;
+      whyItMatters: string;
+      recommendedAction: string;
+    }>;
+    topThreePriorities: string[];
+  } | null>(null);
 
   // AI Summary & One-Click Study Pack State
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
@@ -274,6 +300,38 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
 
+  const getEffectiveVaultId = (item: ResourceVaultItem) => item.vaultId || item.id;
+
+  const classifyUploadWithAi = async (
+    fileName: string,
+    sampleText: string,
+    outlineTitles: string[]
+  ): Promise<{
+    cleanTitle?: string;
+    suggestedCategory?: ResourceCategory;
+    suggestedSubject?: string;
+    examYear?: string;
+    synopsis?: string;
+  } | null> => {
+    if (!smartIngestEnabled || !navigator.onLine) return null;
+    try {
+      const resp = await fetch("/api/ai/classify-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName,
+          sampleText: sampleText.slice(0, 4500),
+          outlineTitles,
+          subjects: SUBJECT_OPTIONS,
+        }),
+      });
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch {
+      return null;
+    }
+  };
+
   const handleFilesUpload = async (
     files: File[],
     defaultCategoryOverride?: ResourceCategory
@@ -282,13 +340,23 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     setIsUploading(true);
     const chosenCat = defaultCategoryOverride ?? uploadCategory;
     const newItems: ResourceVaultItem[] = [];
+    let skippedDupes = 0;
 
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        const duplicateExists = items.some(
+          (ex) =>
+            ex.fileName.toLowerCase() === file.name.toLowerCase() &&
+            ex.sizeBytes === file.size
+        );
+        if (duplicateExists) {
+          skippedDupes += 1;
+        }
+
         setUploadProgressText(`Processing ${file.name} (${i + 1}/${files.length})...`);
         const extracted = await extractAnyFile(file, {
-          maxPdfPages: 2500, // Supports full 108MB Ashraaf notes without truncation
+          maxPdfPages: 2500, // Supports full 100MB+ textbooks without truncation
           onProgress: (done, total) => {
             setUploadProgressText(`Reading ${file.name}: page ${done} of ${total}...`);
           },
@@ -302,33 +370,74 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           extracted.pageTexts
         );
 
+        let finalTitle = extracted.title;
+        let finalCat = chosenCat;
+        let finalSubject = uploadSubject;
+        let finalYear =
+          chosenCat === "past_paper" || chosenCat === "past_paper_summary"
+            ? uploadYear
+            : undefined;
+        let aiSynopsis: string | undefined;
+
+        if (smartIngestEnabled && navigator.onLine && extracted.fullText.length > 40) {
+          setUploadProgressText(`Smart Ingest tagging "${extracted.title}"...`);
+          const aiMeta = await classifyUploadWithAi(
+            file.name,
+            extracted.previewText || extracted.fullText,
+            (extracted.bookmarks || []).slice(0, 20).map((b) => b.title)
+          );
+          if (aiMeta) {
+            if (aiMeta.cleanTitle?.trim()) finalTitle = aiMeta.cleanTitle.trim();
+            if (
+              !defaultCategoryOverride &&
+              aiMeta.suggestedCategory &&
+              aiMeta.suggestedCategory in CATEGORY_LABELS
+            ) {
+              finalCat = aiMeta.suggestedCategory;
+            }
+            if (
+              aiMeta.suggestedSubject &&
+              SUBJECT_OPTIONS.includes(aiMeta.suggestedSubject)
+            ) {
+              finalSubject = aiMeta.suggestedSubject;
+            }
+            if (
+              (finalCat === "past_paper" || finalCat === "past_paper_summary") &&
+              aiMeta.examYear?.trim()
+            ) {
+              finalYear = aiMeta.examYear.trim();
+            }
+            if (aiMeta.synopsis?.trim()) aiSynopsis = aiMeta.synopsis.trim();
+          }
+        }
+
         newItems.push({
           id,
-          title: extracted.title,
+          vaultId: id,
+          title: finalTitle,
           fileName: file.name,
           mimeType: extracted.mimeType,
           sizeBytes: extracted.sizeBytes,
-          category: chosenCat,
-          subjectTag: uploadSubject,
-          examYear:
-            chosenCat === "past_paper" || chosenCat === "past_paper_summary"
-              ? uploadYear
-              : undefined,
+          category: finalCat,
+          subjectTag: finalSubject,
+          examYear: finalYear,
           paperType:
-            chosenCat === "past_paper" || chosenCat === "past_paper_summary"
+            finalCat === "past_paper" || finalCat === "past_paper_summary"
               ? uploadPaperType
               : undefined,
           numPages: extracted.numPages,
-          bookmarks: storedOk ? extracted.bookmarks?.slice(0, 40) : extracted.bookmarks,
-          previewText: storedOk ? extracted.previewText.slice(0, 1500) : extracted.previewText,
+          bookmarks: storedOk ? extracted.bookmarks?.slice(0, 120) : extracted.bookmarks,
+          previewText: storedOk ? extracted.previewText.slice(0, 1800) : extracted.previewText,
+          aiSummary: aiSynopsis,
           hasIndexedDbBlob: storedOk,
+          isScannedPdf: extracted.isScannedPdf,
           addedAt: Date.now(),
         });
       }
 
       onSaveItems([...newItems, ...items]);
 
-      // Auto-sync uploaded lecture notes & guidelines into active Notebook AI sources
+      // Auto-sync uploaded lecture notes & guidelines into active Notebook AI sources with shared vaultId
       let syncedCount = 0;
       for (const item of newItems) {
         if (
@@ -337,13 +446,15 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           item.category === "clinical_guideline" ||
           item.category === "past_paper_summary"
         ) {
-          const payload = await getVaultFilePayload(item.id);
+          const payload = await getVaultFilePayload(getEffectiveVaultId(item));
           const textBody = payload?.fullText || item.previewText;
           if (textBody && textBody.trim().length > 20) {
             onAddSourceToNotebook({
               title: item.title.slice(0, 80),
               kind: "lecture_notes",
               systemTag: "all",
+              vaultId: getEffectiveVaultId(item),
+              pageCount: item.numPages,
               selected: true,
               content: textBody.slice(0, 24000),
             });
@@ -354,7 +465,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
       showToast(
         newItems.length === 1
-          ? `Uploaded "${newItems[0].title}" to Vault${syncedCount > 0 ? " & synced to Notebook AI" : ""}`
+          ? `Uploaded "${newItems[0].title}" to Vault${syncedCount > 0 ? " & synced to Notebook AI" : ""}${skippedDupes > 0 ? " (duplicate filename noted)" : ""}`
           : `Uploaded ${newItems.length} files to Vault${syncedCount > 0 ? ` (${syncedCount} synced to Notebook AI)` : ""}`
       );
     } catch {
@@ -402,10 +513,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     item: ResourceVaultItem,
     removeEverywhere: boolean
   ) => {
-    await deleteVaultFilePayload(item.id);
     if (onDeleteItemSynced) {
       onDeleteItemSynced(item, removeEverywhere);
     } else {
+      await deleteVaultFilePayload(getEffectiveVaultId(item));
       onSaveItems(items.filter((it) => it.id !== item.id));
     }
     setConfirmDeleteId(null);
@@ -454,27 +565,253 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
   const handleCompactFile = async (item: ResourceVaultItem) => {
     setCompactingId(item.id);
-    const ok = await compactVaultPayloadToCapsule(item.id);
+    const ok = await compactVaultPayloadToCapsule(getEffectiveVaultId(item));
     setCompactingId(null);
     if (ok) {
-      showToast(`Compacted "${item.title}" to Knowledge Capsule! Binary freed; text, outline & search 100% intact.`);
+      onSaveItems(
+        items.map((it) => (it.id === item.id ? { ...it, isCompacted: true } : it))
+      );
+      showToast(
+        `Compacted "${item.title}" to Knowledge Capsule! Heavy binary freed; text, outline & AI search remain 100% intact.`
+      );
       refreshStorageEstimate();
     } else {
-      showToast("Could not compact file or already pruned.");
+      showToast("No large offline binary found to compact.");
+    }
+  };
+
+  const handleRunOcrOnItem = async (item: ResourceVaultItem, startPage = 1) => {
+    if (!navigator.onLine) {
+      showToast("Connect to the internet to run AI OCR on scanned pages.");
+      return;
+    }
+    const vid = getEffectiveVaultId(item);
+    setOcrLoadingId(item.id);
+    try {
+      const payload = await getVaultFilePayload(vid);
+      if (!payload?.blob) {
+        throw new Error("Original offline PDF/image file is not in local storage.");
+      }
+
+      let ocrPagesPayload: Array<{ page: number; mimeType: string; base64Data: string }> = [];
+      if (item.mimeType.startsWith("image/") || payload.blob.type.startsWith("image/")) {
+        const dataUrl = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ""));
+          reader.onerror = () => resolve("");
+          reader.readAsDataURL(payload.blob);
+        });
+        const base64Data = dataUrl.split(",")[1] || "";
+        if (base64Data) {
+          ocrPagesPayload = [
+            { page: 1, mimeType: payload.blob.type || "image/jpeg", base64Data },
+          ];
+        }
+      } else {
+        const rendered = await renderPdfPagesForOcr(payload.blob, startPage, 6);
+        ocrPagesPayload = rendered.images;
+      }
+
+      if (ocrPagesPayload.length === 0) {
+        throw new Error("Could not render pages for OCR.");
+      }
+
+      const resp = await fetch("/api/ai/ocr-extract", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: item.title,
+          pages: ocrPagesPayload,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error || "OCR extraction failed.");
+
+      const newChunks: PageTextChunk[] = Array.isArray(data.pages)
+        ? data.pages.map((p: any) => ({
+            page: Number(p.page) || startPage,
+            text: String(p.extractedText || "").trim(),
+          }))
+        : [{ page: startPage, text: String(data.combinedNotes || "").trim() }];
+
+      const existingMap = new Map<number, string>();
+      for (const c of payload.pageTexts || []) {
+        existingMap.set(c.page, c.text);
+      }
+      for (const nc of newChunks) {
+        if (nc.text) existingMap.set(nc.page, nc.text);
+      }
+      const mergedPages = Array.from(existingMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([page, text]) => ({ page, text }));
+      const mergedFullText = mergedPages
+        .map((c) => `[Page ${c.page}]\n${c.text}`)
+        .join("\n\n");
+
+      await saveVaultFilePayload(vid, payload.blob, mergedFullText, mergedPages);
+
+      const previewSnippet = (data.combinedNotes || mergedFullText).slice(0, 1800);
+      const updatedItem: ResourceVaultItem = {
+        ...item,
+        previewText: previewSnippet,
+        aiSummary: item.aiSummary || String(data.combinedNotes || "").slice(0, 800),
+        isScannedPdf: false,
+      };
+      onSaveItems(items.map((it) => (it.id === item.id ? updatedItem : it)));
+
+      if (inspectItem?.id === item.id) {
+        setInspectItem(updatedItem);
+        setInspectPages(mergedPages);
+        setInspectFullText(mergedFullText);
+      }
+
+      onAddSourceToNotebook({
+        title: item.title.slice(0, 80),
+        kind: "lecture_notes",
+        systemTag: "all",
+        vaultId: vid,
+        pageCount: item.numPages,
+        selected: true,
+        content: mergedFullText.slice(0, 24000),
+      });
+
+      showToast(
+        `AI OCR transcribed ${newChunks.length} page(s) of "${item.title}" into searchable notes!`
+      );
+    } catch (err: any) {
+      showToast(err?.message || "Failed to transcribe pages via OCR.");
+    } finally {
+      setOcrLoadingId(null);
+    }
+  };
+
+  const handleBackupItemToDrive = async (item: ResourceVaultItem) => {
+    if (!navigator.onLine) {
+      showToast("Connect to the internet to back up notes to Google Drive.");
+      return;
+    }
+    setBackingUpToDrive(true);
+    try {
+      let token = getCachedToken();
+      if (!token) {
+        const authRes = await signInWithGoogleWorkspace();
+        token = authRes?.accessToken || null;
+      }
+      if (!token) {
+        throw new Error("Google Drive sign-in was cancelled or returned no access token.");
+      }
+      const folderId = await findOrCreateDriveFolder(token, "Meridian Med Vault");
+      const payload = await getVaultFilePayload(getEffectiveVaultId(item));
+      const exportBody = [
+        `# ${item.title}`,
+        `Category: ${CATEGORY_LABELS[item.category]} · Subject: ${item.subjectTag}`,
+        item.examYear ? `Exam Year: ${item.examYear}` : "",
+        "",
+        item.aiSummary ? `## AI Summary & Exam Blueprint\n${item.aiSummary}\n` : "",
+        `## Full Extracted Content\n${payload?.fullText || item.previewText}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const safeFileName = `${item.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 50).trim() || "meridian_note"}.md`;
+      const exportBlob = new Blob([exportBody], { type: "text/markdown;charset=utf-8" });
+      const uploaded = await uploadFileToGoogleDrive(
+        token,
+        exportBlob,
+        safeFileName,
+        "text/markdown",
+        folderId
+      );
+      onSaveItems(
+        items.map((it) =>
+          it.id === item.id
+            ? {
+                ...it,
+                googleDriveFileId: uploaded.id,
+                googleDriveWebLink: uploaded.webViewLink,
+              }
+            : it
+        )
+      );
+      setBackupConfirmItem(null);
+      showToast(`Backed up "${item.title}" to Google Drive!`);
+    } catch (err: any) {
+      showToast(err?.message || "Google Drive backup failed.");
+    } finally {
+      setBackingUpToDrive(false);
+    }
+  };
+
+  const handleAnalyzePastPapersHeatmap = async () => {
+    const pastPaperItems = items.filter(
+      (it) => it.category === "past_paper" || it.category === "past_paper_summary"
+    );
+    if (pastPaperItems.length === 0) {
+      setHeatmapError("Upload or paste at least one Past Paper or Past Paper Summary first.");
+      return;
+    }
+    if (!navigator.onLine) {
+      setHeatmapError("Connect to the internet to run cross-paper exam trend analysis.");
+      return;
+    }
+    setHeatmapLoading(true);
+    setHeatmapError(null);
+    try {
+      const papersPayload = await Promise.all(
+        pastPaperItems.slice(0, 10).map(async (it) => {
+          const payload = await getVaultFilePayload(getEffectiveVaultId(it));
+          const text = [it.aiSummary, payload?.fullText || it.previewText]
+            .filter(Boolean)
+            .join("\n\n");
+          return {
+            title: it.title,
+            year: it.examYear || "Unknown",
+            subjectTag: it.subjectTag,
+            content: text.slice(0, 5000),
+          };
+        })
+      );
+      const lectureCoverage = items
+        .filter((it) => it.category === "lecture_notes" || it.category === "ashraaf_basic_science")
+        .slice(0, 8)
+        .map((it) => `${it.title}: ${(it.aiSummary || it.previewText).slice(0, 400)}`)
+        .join("\n");
+
+      const resp = await fetch("/api/ai/past-paper-heatmap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          papers: papersPayload,
+          lectureNotesSummary: lectureCoverage,
+          track,
+          profile,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.error || "Failed to analyze past papers.");
+      setHeatmapResult(data);
+    } catch (err: any) {
+      setHeatmapError(err?.message || "Could not generate past paper heatmap.");
+    } finally {
+      setHeatmapLoading(false);
     }
   };
 
   const handleDownloadOriginal = async (item: ResourceVaultItem) => {
-    const payload = await getVaultFilePayload(item.id);
+    const payload = await getVaultFilePayload(getEffectiveVaultId(item));
     const blob =
-      payload?.blob ||
-      new Blob([item.aiSummary || item.previewText], {
-        type: "text/plain;charset=utf-8",
-      });
+      payload?.blob && !item.isCompacted
+        ? payload.blob
+        : new Blob([item.aiSummary || payload?.fullText || item.previewText], {
+            type: "text/plain;charset=utf-8",
+          });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = payload?.blob ? item.fileName || `${item.title}.pdf` : `${item.title}.txt`;
+    a.download =
+      payload?.blob && !item.isCompacted
+        ? item.fileName || `${item.title}.pdf`
+        : `${item.title}.txt`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -484,9 +821,12 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const handleOpenInspector = async (item: ResourceVaultItem) => {
     setInspectItem(item);
     setInspectQuery("");
+    setActiveBookmarkIdx(null);
+    setInspectPageStart(1);
+    setInspectPageEnd(item.numPages || 9999);
     setInspectLoading(true);
     try {
-      const payload = await getVaultFilePayload(item.id);
+      const payload = await getVaultFilePayload(getEffectiveVaultId(item));
       setInspectPages(payload?.pageTexts || []);
       setInspectFullText(payload?.fullText || item.previewText);
     } finally {
@@ -498,25 +838,34 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     if (!inspectItem) return [];
     const q = inspectQuery.trim().toLowerCase();
     if (inspectPages.length > 0) {
-      if (!q) return inspectPages.slice(0, 12);
-      return inspectPages.filter((p) => p.text.toLowerCase().includes(q)).slice(0, 20);
+      const inRange = inspectPages.filter(
+        (p) => p.page >= inspectPageStart && p.page <= inspectPageEnd
+      );
+      if (!q) return inRange.slice(0, 18);
+      return inspectPages
+        .filter((p) => p.text.toLowerCase().includes(q))
+        .slice(0, 24);
     }
     if (!inspectFullText) return [];
-    if (!q) return [{ page: 1, text: inspectFullText.slice(0, 6000) }];
+    if (!q) return [{ page: 1, text: inspectFullText.slice(0, 7000) }];
     const paragraphs = inspectFullText.split(/\n{2,}/);
     const matched = paragraphs.filter((para) => para.toLowerCase().includes(q));
-    return matched.slice(0, 15).map((t, idx) => ({ page: idx + 1, text: t }));
-  }, [inspectItem, inspectPages, inspectFullText, inspectQuery]);
+    return matched.slice(0, 18).map((t, idx) => ({ page: idx + 1, text: t }));
+  }, [inspectItem, inspectPages, inspectFullText, inspectQuery, inspectPageStart, inspectPageEnd]);
 
   const handleSendExcerptToNotebook = (
     title: string,
     content: string,
-    kind: NotebookSource["kind"] = "lecture_notes"
+    kind: NotebookSource["kind"] = "lecture_notes",
+    vaultId?: string,
+    pageCount?: number
   ) => {
     onAddSourceToNotebook({
       title: title.slice(0, 80),
       kind,
       systemTag: "all",
+      vaultId,
+      pageCount,
       selected: true,
       content: content.slice(0, 24000),
     });
@@ -524,7 +873,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   };
 
   const handleSendCardToNotebook = async (item: ResourceVaultItem, openNotebook = false) => {
-    const payload = await getVaultFilePayload(item.id);
+    const vid = getEffectiveVaultId(item);
+    const payload = await getVaultFilePayload(vid);
     const fullContent = [
       item.aiSummary ? `SUMMARY:\n${item.aiSummary}` : "",
       payload?.fullText || item.previewText,
@@ -536,6 +886,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       title: item.title.slice(0, 80),
       kind: "lecture_notes",
       systemTag: "all",
+      vaultId: vid,
+      pageCount: item.numPages,
       selected: true,
       content: fullContent.slice(0, 24000),
     });
@@ -554,7 +906,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     }
     setSummarizingId(item.id);
     try {
-      const payload = await getVaultFilePayload(item.id);
+      const payload = await getVaultFilePayload(getEffectiveVaultId(item));
       const richText = payload?.fullText || item.previewText;
       const resp = await fetch("/api/ai/past-paper-summary", {
         method: "POST",
@@ -610,7 +962,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     }
     setStudyPackLoadingId(item.id);
     try {
-      const payload = await getVaultFilePayload(item.id);
+      const payload = await getVaultFilePayload(getEffectiveVaultId(item));
       const richText = payload?.fullText || item.previewText;
       const upcomingExam = [...exams].sort((a, b) => a.date.localeCompare(b.date))[0];
 
@@ -688,7 +1040,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
       const materialsPayload = await Promise.all(
         chosenItems.slice(0, 8).map(async (it) => {
-          const payload = await getVaultFilePayload(it.id);
+          const payload = await getVaultFilePayload(getEffectiveVaultId(it));
           const combined = [
             it.aiSummary ? `SUMMARY:\n${it.aiSummary}` : "",
             it.blueprintNotes ? `BLUEPRINT:\n${it.blueprintNotes}` : "",
@@ -950,7 +1302,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "resources"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)]"
             }`}
           >
@@ -965,7 +1317,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "past_papers"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)]"
             }`}
           >
@@ -977,7 +1329,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             onClick={() => setSubTab("exam_studio")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               subTab === "exam_studio"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)]"
             }`}
           >
@@ -992,10 +1344,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         {(subTab === "resources" || subTab === "past_papers") && (
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Storage & IP Security Dashboard */}
-            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-5 shadow-xs">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
@@ -1003,8 +1355,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       <h3 className="font-bold text-sm text-[var(--text-primary)]">
                         Private On-Device Sandbox &amp; IP Protection
                       </h3>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300">
-                        <Lock className="w-2.5 h-2.5" /> 100% Private Offline
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        <Lock className="w-3 h-3" /> 100% Private Offline
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -1016,10 +1368,10 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                 <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                   {storageInfo && (
                     <div className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-right">
-                      <div className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                      <div className="text-[11px] font-semibold text-[var(--text-muted)]">
                         Device Storage
                       </div>
-                      <div className="text-xs font-bold text-[var(--text-primary)]">
+                      <div className="text-xs font-bold tabular-nums text-[var(--text-primary)]">
                         {formatBytes(storageInfo.usageBytes)} used · {storageInfo.quotaBytes > 0 ? `${formatBytes(storageInfo.quotaBytes - storageInfo.usageBytes)} free` : "Ample Space"}
                       </div>
                     </div>
@@ -1027,7 +1379,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowStorageGuide((v) => !v)}
-                    className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <HardDrive className="w-3.5 h-3.5" />
                     <span>{showStorageGuide ? "Hide Guide" : "Storage & IP Guide"}</span>
@@ -1079,6 +1431,14 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     : "Universal Resource Uploader (Lecture Notes, Ashraaf & Slides)"}
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDrivePicker(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    Import from Cloud Drive
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1181,19 +1541,120 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   </div>
                 ) : (
                   <div className="flex items-end">
-                    <p className="text-[11px] text-[var(--text-muted)] pb-2">
-                      Uploaded lecture notes &amp; Ashraaf files auto-sync into active Notebook AI sources.
-                    </p>
+                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium cursor-pointer w-full">
+                      <input
+                        type="checkbox"
+                        checked={smartIngestEnabled}
+                        onChange={(e) => setSmartIngestEnabled(e.target.checked)}
+                        className="accent-[var(--color-accent)]"
+                      />
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                      <span>AI Smart Ingest (auto-tag &amp; synopsis)</span>
+                    </label>
                   </div>
                 )}
               </div>
               <FileDropzone
                 isBusy={isUploading}
                 busyLabel={uploadProgressText || "Extracting & saving files offline..."}
-                title="Drop files here (supports large 100MB+ PDFs, DOCX, PPTX — auto-synced to AI)"
+                title="Drop files here (supports large 100MB+ PDFs, DOCX, PPTX with speaker notes, Images — auto-synced to AI)"
                 onFilesSelected={(files) => handleFilesUpload(files)}
               />
             </div>
+
+            {subTab === "past_papers" && (
+              <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)]">
+                      <BarChart3 className="w-4 h-4" />
+                      <span>Past Paper Cross-Analyzer &amp; Exam Gap Heatmap</span>
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                      Scan across all uploaded past papers to surface recurring topics, exam weightings, and gaps against your lecture notes.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={heatmapLoading}
+                    onClick={() => void handleAnalyzePastPapersHeatmap()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer shrink-0"
+                  >
+                    {heatmapLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    {heatmapLoading ? "Analyzing Papers..." : "Analyze Exam Trends"}
+                  </button>
+                </div>
+
+                {heatmapError && (
+                  <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-300 dark:border-red-800 text-xs text-red-700 dark:text-red-300">
+                    {heatmapError}
+                  </div>
+                )}
+
+                {heatmapResult && (
+                  <div className="space-y-4 pt-2 border-t border-[var(--border-dim)] text-xs">
+                    {heatmapResult.topThreePriorities?.length > 0 && (
+                      <div className="p-3.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 space-y-1.5">
+                        <div className="font-bold text-[var(--color-accent)]">
+                          Top Revision Priorities ({heatmapResult.papersAnalyzed} paper{heatmapResult.papersAnalyzed === 1 ? "" : "s"} analyzed)
+                        </div>
+                        <ul className="space-y-1 list-disc pl-4 text-[var(--text-primary)]">
+                          {heatmapResult.topThreePriorities.map((p, idx) => (
+                            <li key={idx}>{p}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="space-y-2">
+                        <div className="font-bold text-[var(--text-primary)]">
+                          Recurring Topic Frequency
+                        </div>
+                        <div className="space-y-2">
+                          {heatmapResult.recurringTopics.map((rt, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[var(--text-primary)]">{rt.topic}</span>
+                                <span className="font-mono tabular-nums text-[11px] font-semibold text-[var(--color-accent)]">
+                                  {rt.paperCount}/{heatmapResult.papersAnalyzed} papers · {rt.examWeight}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">{rt.focusTip}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="font-bold text-[var(--text-primary)]">
+                          Lecture vs. Exam Blind-Spot Gaps
+                        </div>
+                        <div className="space-y-2">
+                          {heatmapResult.lectureVsExamGaps.map((gap, idx) => (
+                            <div
+                              key={idx}
+                              className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1"
+                            >
+                              <div className="font-semibold text-amber-700 dark:text-amber-300">
+                                {gap.gapTitle}
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)]">{gap.whyItMatters}</p>
+                              <p className="text-[11px] font-medium text-[var(--text-primary)]">
+                                Action: {gap.recommendedAction}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Search & Category Filter Strip */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -1385,7 +1846,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSendCardToNotebook(item, true)}
-                      className="px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white hover:brightness-110 font-semibold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                      className="px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white hover:brightness-110 font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
                       Study in Notebook AI
@@ -1422,23 +1883,68 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
                     <button
                       type="button"
-                      disabled={compactingId === item.id}
+                      disabled={compactingId === item.id || item.isCompacted}
                       onClick={() => void handleCompactFile(item)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] font-medium inline-flex items-center gap-1 text-[11px] cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] font-medium inline-flex items-center gap-1 text-[11px] cursor-pointer disabled:opacity-60"
                       title="Prune the heavy binary PDF/PPTX from offline disk while retaining 100% of searchable text, page indices, and AI capabilities"
                     >
                       <Zap className="w-3 h-3 text-amber-500" />
-                      {compactingId === item.id ? "Compacting..." : "Compact (Capsule)"}
+                      {compactingId === item.id
+                        ? "Compacting..."
+                        : item.isCompacted
+                        ? "Capsule Compacted"
+                        : "Compact (Capsule)"}
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadOriginal(item)}
-                      className="p-1.5 rounded-lg border border-[var(--border-dim)] ml-auto cursor-pointer"
-                      title="Download original file"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
+                    {(item.isScannedPdf ||
+                      item.mimeType.startsWith("image/") ||
+                      /^\[Scanned \/ Image-based PDF/i.test(item.previewText)) && (
+                      <button
+                        type="button"
+                        disabled={ocrLoadingId === item.id}
+                        onClick={() => void handleRunOcrOnItem(item, 1)}
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300 font-semibold inline-flex items-center gap-1 text-[11px] cursor-pointer"
+                        title="Use multimodal AI OCR to transcribe scanned pages or image notes into searchable text"
+                      >
+                        {ocrLoadingId === item.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3 h-3" />
+                        )}
+                        {ocrLoadingId === item.id ? "Transcribing..." : "Run AI OCR"}
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-1 ml-auto">
+                      {item.googleDriveWebLink ? (
+                        <a
+                          href={item.googleDriveWebLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="p-1.5 rounded-lg border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                          title="Open backed up note in Google Drive"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setBackupConfirmItem(item)}
+                          className="p-1.5 rounded-lg border border-[var(--border-dim)] hover:border-[var(--color-accent)] cursor-pointer"
+                          title="Back up extracted notes & summary to Google Drive"
+                        >
+                          <CloudUpload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadOriginal(item)}
+                        className="p-1.5 rounded-lg border border-[var(--border-dim)] hover:border-[var(--color-accent)] cursor-pointer"
+                        title="Download original file"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -1862,165 +2368,260 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         )}
       </div>
 
-      {/* Reader / Search Modal for Ashraaf's Notes & Textbooks */}
+      {/* Split-Pane Reader / Chapter TOC Explorer Modal */}
       {inspectItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-3xl bg-[var(--bg-surface)] shadow-2xl border border-[var(--border-dim)] overflow-hidden">
-            <div className="px-6 py-4 border-b border-[var(--border-dim)] flex items-center justify-between gap-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-5">
+          <div className="w-full max-w-6xl h-[88vh] flex flex-col rounded-2xl bg-[var(--bg-surface)] shadow-2xl border border-[var(--border-dim)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
                 <h3 className="font-bold text-base truncate">{inspectItem.title}</h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {inspectItem.fileName} · {inspectItem.numPages ? `${inspectItem.numPages} pages indexed` : ""}
+                <p className="text-xs text-[var(--text-muted)] tabular-nums">
+                  {inspectItem.fileName}
+                  {inspectItem.numPages ? ` · ${inspectItem.numPages} pages/slides` : ""}
+                  {inspectItem.bookmarks?.length ? ` · ${inspectItem.bookmarks.length} chapters/sections` : ""}
                 </p>
               </div>
-              <button onClick={() => setInspectItem(null)} className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 border-b border-[var(--border-dim)] space-y-3">
-              {/* Ashraaf Semester 5 Chapter Shortcuts */}
-              <div className="space-y-1.5 pb-2 border-b border-[var(--border-dim)]">
-                <div className="text-xs font-semibold text-[var(--color-accent)]">
-                  Semester 5 Chapter Shortcuts (Ashraaf&apos;s Notes)
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { label: "Haematology (Cases 14 & 15)", query: "anaemia leukemia" },
-                    { label: "Endocrinology (Cases 16 & 17)", query: "diabetes ketoacidosis insulin" },
-                    { label: "Neurology (Cases 18–22)", query: "cranial nerve stroke motor neuron" },
-                    { label: "Cardiovascular (RHD & Murmurs)", query: "mitral stenosis cardiac cycle" },
-                    { label: "Respiratory (TB & Pleural)", query: "tuberculosis exudate pleural" },
-                    { label: "Renal Physiology & Acid-Base", query: "nephron anion gap tubular acidosis" },
-                  ].map((chip) => (
-                    <button
-                      key={chip.label}
-                      type="button"
-                      onClick={() => setInspectQuery(chip.query)}
-                      className="px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95 text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Search Bar & Action Buttons */}
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={inspectQuery}
-                    onChange={(e) => setInspectQuery(e.target.value)}
-                    placeholder="Search keywords inside this document..."
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
-                  />
-                </div>
-                <span className="inline-flex items-center px-2.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-mono tabular-nums text-[var(--text-muted)] whitespace-nowrap shrink-0">
-                  {inspectSearchMatches.length} {inspectQuery.trim() ? "matches" : "sections"}
-                </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {(inspectItem.isScannedPdf || inspectPages.length === 0) && (
+                  <button
+                    type="button"
+                    disabled={ocrLoadingId === inspectItem.id}
+                    onClick={() => void handleRunOcrOnItem(inspectItem, inspectPageStart || 1)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {ocrLoadingId === inspectItem.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    {ocrLoadingId === inspectItem.id
+                      ? "Transcribing..."
+                      : `Run AI OCR (pp. ${inspectPageStart}–${inspectPageStart + 5})`}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    const combined = inspectSearchMatches.slice(0, 6).map((m) => `[Page ${m.page}]\n${m.text}`).join("\n\n");
-                    handleSendExcerptToNotebook(`${inspectItem.title} Excerpt`, combined);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  onClick={() => setInspectItem(null)}
+                  className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
                 >
-                  Send to Notebook
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const combined = inspectSearchMatches
-                      .slice(0, 8)
-                      .map((m) => `## Page / Section ${m.page}\n\n${m.text}`)
-                      .join("\n\n");
-                    if (!combined.trim()) return;
-                    try {
-                      await navigator.clipboard.writeText(combined);
-                      showToast("Copied matched document excerpt!");
-                    } catch {
-                      // ignore clipboard restriction
-                    }
-                  }}
-                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                  Copy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const combined = [
-                      `# ${inspectItem.title}`,
-                      inspectQuery.trim() ? `Filter: "${inspectQuery.trim()}"` : "Document Excerpt",
-                      "",
-                      ...inspectSearchMatches.slice(0, 12).map((m) => `## Page / Section ${m.page}\n\n${m.text}`),
-                    ].join("\n\n");
-                    const blob = new Blob([combined], { type: "text/markdown;charset=utf-8" });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${inspectItem.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36) || "excerpt"}.md`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    showToast("Downloaded matched excerpt (.md)");
-                  }}
-                  className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                  .md
-                </button>
-                <button
-                  type="button"
-                  disabled={makingModalFlashcards}
-                  onClick={async () => {
-                    const combined = inspectSearchMatches.slice(0, 4).map((m) => m.text).join("\n\n");
-                    if (!combined.trim() || makingModalFlashcards) return;
-                    setMakingModalFlashcards(true);
-                    try {
-                      const resp = await fetch("/api/ai/flashcards", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ topicOrNotes: combined.slice(0, 4200), track, count: 6 }),
-                      });
-                      const data = await resp.json();
-                      if (resp.ok && Array.isArray(data.cards)) {
-                        onSaveCardsToRecall(data.deckTitle || inspectItem.title, inspectItem.subjectTag, data.cards);
-                        setInspectItem(null);
-                      }
-                    } finally {
-                      setMakingModalFlashcards(false);
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                  Make Flashcards
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {inspectLoading ? (
-                <div className="py-12 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading document text...
-                </div>
-              ) : inspectSearchMatches.length === 0 ? (
-                <p className="text-xs text-[var(--text-muted)] text-center py-8">
-                  No pages matched &ldquo;{inspectQuery}&rdquo;.
-                </p>
-              ) : (
-                inspectSearchMatches.map((m, idx) => (
-                  <div key={idx} className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2 text-xs">
-                    <span className="font-mono font-bold text-[var(--color-accent)]">Page / Section {m.page}</span>
-                    <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
+            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] overflow-hidden">
+              {/* Left Split-Pane: Dynamic TOC / Bookmarks + Page Range */}
+              <aside className="border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] bg-[var(--bg-elevated)] flex flex-col min-h-0 max-h-48 lg:max-h-none overflow-hidden">
+                <div className="p-3 border-b border-[var(--border-dim)] space-y-2 shrink-0">
+                  <div className="text-[11px] font-semibold text-[var(--text-muted)]">
+                    Page Range Filter
                   </div>
-                ))
-              )}
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <input
+                      type="number"
+                      min={1}
+                      max={inspectItem.numPages || 9999}
+                      value={inspectPageStart}
+                      onChange={(e) => setInspectPageStart(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-16 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-mono tabular-nums"
+                      aria-label="Start page"
+                    />
+                    <span className="text-[var(--text-muted)]">to</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={inspectItem.numPages || 9999}
+                      value={inspectPageEnd}
+                      onChange={(e) => setInspectPageEnd(Math.max(1, Number(e.target.value) || 9999))}
+                      className="w-16 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-mono tabular-nums"
+                      aria-label="End page"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveBookmarkIdx(null);
+                        setInspectPageStart(1);
+                        setInspectPageEnd(inspectItem.numPages || 9999);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] hover:bg-[var(--bg-surface)] cursor-pointer ml-auto"
+                    >
+                      All
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
+                    {inspectItem.bookmarks?.length ? "Document Outline" : "Quick Navigation"}
+                  </div>
+                  {inspectItem.bookmarks && inspectItem.bookmarks.length > 0 ? (
+                    inspectItem.bookmarks.map((bm, idx) => {
+                      const nextBm = inspectItem.bookmarks?.[idx + 1];
+                      const endPg = nextBm && nextBm.pageNumber > bm.pageNumber
+                        ? nextBm.pageNumber - 1
+                        : bm.pageNumber + 15;
+                      const isActive = activeBookmarkIdx === idx;
+                      const indentPx = Math.min(3, bm.depth || 0) * 10;
+                      return (
+                        <button
+                          key={`${bm.title}-${bm.pageNumber}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setActiveBookmarkIdx(idx);
+                            setInspectQuery("");
+                            setInspectPageStart(bm.pageNumber);
+                            setInspectPageEnd(endPg);
+                          }}
+                          style={{ paddingLeft: `${8 + indentPx}px` }}
+                          className={`w-full text-left pr-2 py-1.5 rounded-lg text-[11.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                              : "text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
+                          }`}
+                        >
+                          <span className="truncate">{bm.title}</span>
+                          <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)] shrink-0">
+                            p.{bm.pageNumber}
+                          </span>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <p className="px-2 py-2 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      No embedded PDF bookmarks found. Use the page range above or search keywords on the right to jump straight to any section.
+                    </p>
+                  )}
+                </div>
+              </aside>
+
+              {/* Right Split-Pane: Search, Study Actions & Extracted Pages */}
+              <div className="flex flex-col min-h-0 overflow-hidden">
+                <div className="p-4 border-b border-[var(--border-dim)] flex flex-col sm:flex-row gap-2 shrink-0">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={inspectQuery}
+                      onChange={(e) => setInspectQuery(e.target.value)}
+                      placeholder="Search keywords across ALL pages of this document..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs outline-none focus:border-[var(--color-accent)]"
+                    />
+                  </div>
+                  <span className="inline-flex items-center px-2.5 py-2 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-mono tabular-nums text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                    {inspectSearchMatches.length} {inspectQuery.trim() ? "matches" : "pages shown"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const combined = inspectSearchMatches
+                        .slice(0, 8)
+                        .map((m) => `[Page ${m.page}]\n${m.text}`)
+                        .join("\n\n");
+                      handleSendExcerptToNotebook(
+                        `${inspectItem.title} (${activeBookmarkIdx !== null && inspectItem.bookmarks?.[activeBookmarkIdx] ? inspectItem.bookmarks[activeBookmarkIdx].title : `pp. ${inspectPageStart}-${inspectPageEnd}`})`,
+                        combined,
+                        "lecture_notes",
+                        getEffectiveVaultId(inspectItem),
+                        inspectItem.numPages
+                      );
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    Send Selection to Notebook
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const combined = inspectSearchMatches
+                        .slice(0, 8)
+                        .map((m) => `## Page / Section ${m.page}\n\n${m.text}`)
+                        .join("\n\n");
+                      if (!combined.trim()) return;
+                      try {
+                        await navigator.clipboard.writeText(combined);
+                        showToast("Copied matched document excerpt!");
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={makingModalFlashcards}
+                    onClick={async () => {
+                      const combined = inspectSearchMatches.slice(0, 5).map((m) => m.text).join("\n\n");
+                      if (!combined.trim() || makingModalFlashcards) return;
+                      setMakingModalFlashcards(true);
+                      try {
+                        const resp = await fetch("/api/ai/flashcards", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ topicOrNotes: combined.slice(0, 4500), track, count: 6 }),
+                        });
+                        const data = await resp.json();
+                        if (resp.ok && Array.isArray(data.cards)) {
+                          onSaveCardsToRecall(
+                            data.deckTitle || inspectItem.title,
+                            inspectItem.subjectTag,
+                            data.cards
+                          );
+                          setInspectItem(null);
+                        }
+                      } finally {
+                        setMakingModalFlashcards(false);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    {makingModalFlashcards ? "Creating..." : "Make Flashcards"}
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                  {inspectLoading ? (
+                    <div className="py-12 text-center text-xs text-[var(--text-muted)] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Loading document text...
+                    </div>
+                  ) : inspectSearchMatches.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] text-center py-8">
+                      No pages matched &ldquo;{inspectQuery}&rdquo; in this range.
+                    </p>
+                  ) : (
+                    inspectSearchMatches.map((m, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold tabular-nums text-[var(--color-accent)]">
+                            Page / Slide {m.page}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSendExcerptToNotebook(
+                                `${inspectItem.title} · p.${m.page}`,
+                                `[Page ${m.page}]\n${m.text}`,
+                                "lecture_notes"
+                              )
+                            }
+                            className="text-[11px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                          >
+                            + Add p.{m.page} to Notebook
+                          </button>
+                        </div>
+                        <p className="leading-relaxed whitespace-pre-wrap">{m.text}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2030,7 +2631,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <form
             onSubmit={handleSaveManualEntry}
-            className="w-full max-w-xl rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div>
@@ -2135,7 +2736,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       {/* Printable Mock Exam & Marking Memo Preview Modal */}
       {showExamPrintModal && activeExam && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 print:static print:inset-auto print:bg-white print:p-0 print:block">
-          <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden print:max-h-none print:rounded-none print:border-0 print:shadow-none print:bg-white print:text-black">
+          <div className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden print:max-h-none print:rounded-none print:border-0 print:shadow-none print:bg-white print:text-black">
             <div className="px-6 py-4 border-b border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-3 print:hidden">
               <div>
                 <h3 className="font-bold text-base">Print / Save Exam Paper as PDF</h3>
@@ -2230,6 +2831,170 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Google Drive Backup Confirmation Modal */}
+      {backupConfirmItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-base">Back Up Notes to Google Drive</h3>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Exports a lightweight Markdown copy of &ldquo;{backupConfirmItem.title}&rdquo; (summary + extracted text) into your private <strong>Meridian Med Vault</strong> folder.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBackupConfirmItem(null)}
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBackupConfirmItem(null)}
+                className="px-4 py-2 rounded-xl border border-[var(--border-dim)] text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={backingUpToDrive}
+                onClick={() => void handleBackupItemToDrive(backupConfirmItem)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+              >
+                {backingUpToDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
+                {backingUpToDrive ? "Uploading..." : "Save to Drive"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud Drive Live Picker */}
+      <CloudDrivePicker
+        isOpen={showDrivePicker}
+        onClose={() => setShowDrivePicker(false)}
+        contextLabel="Resources & Exam Vault"
+        supportedAiActions={["none", "study_pack", "flashcards", "study_guide"]}
+        defaultAiAction="none"
+        maxPdfPages={2500}
+        onSelectFile={async (file: CloudPickedFile) => {
+          const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const blob =
+            file.rawFile ||
+            new Blob([file.content], { type: file.mimeType || "text/plain" });
+          const storedOk = await saveVaultFilePayload(
+            id,
+            blob,
+            file.content,
+            file.pageTexts
+          );
+          const created: ResourceVaultItem = {
+            id,
+            vaultId: id,
+            title: file.title,
+            fileName: file.fileName || `${file.title}.pdf`,
+            mimeType: file.mimeType || "application/pdf",
+            sizeBytes: file.sizeBytes || blob.size,
+            category: uploadCategory,
+            subjectTag: uploadSubject,
+            numPages: file.numPages,
+            bookmarks: file.bookmarks,
+            previewText: storedOk ? file.content.slice(0, 1800) : file.content.slice(0, 14000),
+            hasIndexedDbBlob: storedOk,
+            googleDriveFileId: file.driveFileId,
+            googleDriveWebLink: file.webViewLink,
+            addedAt: Date.now(),
+          };
+          onSaveItems([created, ...items]);
+          onAddSourceToNotebook({
+            title: created.title.slice(0, 80),
+            kind: "lecture_notes",
+            systemTag: "all",
+            vaultId: id,
+            pageCount: created.numPages,
+            selected: true,
+            content: file.content.slice(0, 24000),
+          });
+          showToast(`Imported "${created.title}" from Cloud Drive!`);
+        }}
+        onSelectFiles={async (
+          pickedFiles: CloudPickedFile[],
+          aiAction: CloudAiAction
+        ) => {
+          const createdItems: ResourceVaultItem[] = [];
+          for (const file of pickedFiles) {
+            const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            const blob =
+              file.rawFile ||
+              new Blob([file.content], { type: file.mimeType || "text/plain" });
+            const storedOk = await saveVaultFilePayload(
+              id,
+              blob,
+              file.content,
+              file.pageTexts
+            );
+            const created: ResourceVaultItem = {
+              id,
+              vaultId: id,
+              title: file.title,
+              fileName: file.fileName || `${file.title}.pdf`,
+              mimeType: file.mimeType || "application/pdf",
+              sizeBytes: file.sizeBytes || blob.size,
+              category: uploadCategory,
+              subjectTag: uploadSubject,
+              numPages: file.numPages,
+              bookmarks: file.bookmarks,
+              previewText: storedOk ? file.content.slice(0, 1800) : file.content.slice(0, 14000),
+              hasIndexedDbBlob: storedOk,
+              googleDriveFileId: file.driveFileId,
+              googleDriveWebLink: file.webViewLink,
+              addedAt: Date.now(),
+            };
+            createdItems.push(created);
+            onAddSourceToNotebook({
+              title: created.title.slice(0, 80),
+              kind: "lecture_notes",
+              systemTag: "all",
+              vaultId: id,
+              pageCount: created.numPages,
+              selected: true,
+              content: file.content.slice(0, 24000),
+            });
+          }
+          onSaveItems([...createdItems, ...items]);
+          showToast(`Imported ${createdItems.length} file(s) from Cloud Drive!`);
+
+          if (createdItems[0] && aiAction === "study_guide") {
+            await handleGenerateAiSummary(createdItems[0]);
+          } else if (createdItems[0] && aiAction === "study_pack") {
+            await handleGenerateStudyPack(createdItems[0]);
+          } else if (aiAction === "flashcards" && pickedFiles[0]?.content) {
+            const resp = await fetch("/api/ai/flashcards", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                topicOrNotes: pickedFiles.map((f) => f.content).join("\n\n").slice(0, 4500),
+                track,
+                count: 8,
+              }),
+            });
+            const data = await resp.json().catch(() => null);
+            if (resp.ok && Array.isArray(data?.cards)) {
+              onSaveCardsToRecall(
+                data.deckTitle || pickedFiles[0].title,
+                uploadSubject,
+                data.cards,
+                true
+              );
+              showToast(`Created ${data.cards.length} Recall flashcards from Cloud files!`);
+            }
+          }
+        }}
+      />
     </div>
   );
 };

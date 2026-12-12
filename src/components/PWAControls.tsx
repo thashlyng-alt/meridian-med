@@ -40,7 +40,7 @@ export const PWAInstallButton: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
+            className="w-full max-w-md rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">

@@ -157,8 +157,8 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
     <aside
       className={
         expanded
-          ? "fixed inset-4 z-50 flex flex-col rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden"
-          : "w-full lg:w-[460px] xl:w-[520px] shrink-0 h-full flex flex-col bg-[var(--bg-surface)] lg:rounded-3xl border border-[var(--border-dim)] shadow-xl overflow-hidden"
+          ? "fixed inset-4 z-50 flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-2xl overflow-hidden"
+          : "w-full lg:w-[460px] xl:w-[520px] shrink-0 h-full flex flex-col bg-[var(--bg-surface)] lg:rounded-2xl border border-[var(--border-dim)] overflow-hidden"
       }
     >
       {/* Header */}
@@ -180,7 +180,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
               onClick={() => setViewMode("preview")}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                 viewMode === "preview"
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-2xs"
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                   : "text-[var(--text-muted)]"
               }`}
             >
@@ -192,7 +192,7 @@ export const ArtifactStudioPanel: React.FC<ArtifactStudioPanelProps> = ({
               onClick={() => setViewMode("code")}
               className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
                 viewMode === "code"
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] shadow-2xs"
+                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                   : "text-[var(--text-muted)]"
               }`}
             >

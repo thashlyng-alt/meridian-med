@@ -105,7 +105,7 @@ export const ThemeModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-3xl bg-[var(--bg-surface)] border border-[var(--border-bright)] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-bright)] p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between pb-4 border-b border-[var(--border-dim)]">
           <div className="flex items-center gap-2.5">
@@ -143,7 +143,7 @@ export const ThemeModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                 onClick={() => setTheme(t.id)}
                 className={`w-full flex flex-col gap-2.5 p-3.5 rounded-2xl text-left border cursor-pointer transition-all ${
                   active
-                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs'
+                    ? 'border-[var(--color-accent)] bg-[var(--color-accent-soft)]'
                     : 'border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-bright)]'
                 }`}
               >
@@ -210,7 +210,7 @@ export const ThemeModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                   title={a.name}
                 >
                   <span
-                    className={`w-6 h-6 rounded-full shadow-xs flex items-center justify-center transition-transform ${
+                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
                       selected ? 'scale-110' : ''
                     }`}
                     style={{ backgroundColor: a.color }}

@@ -176,29 +176,29 @@ export const MedicalGeneticsView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Dna className="w-3.5 h-3.5" />
             <span>Preclinical Basic Sciences & Cytogenetics</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Medical Genetics & Chromosomal Syndromes Engine
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Aneuploidies, microdeletions, trinucleotide repeats, and non-Mendelian genomic imprinting syndromes.
           </p>
         </div>
 
         {/* Search */}
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-secondary)]" />
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search genetics syndromes..."
-            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
           />
         </div>
       </div>
@@ -206,7 +206,7 @@ export const MedicalGeneticsView: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Syndromes List */}
         <div className="lg:col-span-4 space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+          <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2 tabular-nums">
             Genetic Disorders ({filtered.length})
           </h3>
           {filtered.map((d) => {
@@ -215,19 +215,19 @@ export const MedicalGeneticsView: React.FC<{
               <div
                 key={d.id}
                 onClick={() => setSelectedDisorder(d)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   isSelected
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{d.name}</span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--color-accent)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">{d.name}</span>
+                  <span className="text-[11px] font-mono font-medium text-[var(--color-accent)] shrink-0">
                     {d.category.split(" ")[0]}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   {d.highYieldBuzzword}
                 </p>
               </div>
@@ -236,13 +236,13 @@ export const MedicalGeneticsView: React.FC<{
         </div>
 
         {/* Selected Disorder Details */}
-        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 {selectedDisorder.category} · {selectedDisorder.inheritance}
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+              <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                 {selectedDisorder.name}
               </h2>
             </div>
@@ -251,10 +251,10 @@ export const MedicalGeneticsView: React.FC<{
               type="button"
               onClick={() => handleSaveCard(selectedDisorder)}
               disabled={savedStatus[selectedDisorder.id]}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                 savedStatus[selectedDisorder.id]
-                  ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                  : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
               }`}
             >
               {savedStatus[selectedDisorder.id] ? (
@@ -267,8 +267,8 @@ export const MedicalGeneticsView: React.FC<{
           </div>
 
           {/* Molecular Defect */}
-          <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)] block">
+          <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+            <span className="text-xs font-semibold text-[var(--color-accent)] block">
               Cytogenetic / Molecular Defect
             </span>
             <p className="text-xs text-[var(--text-primary)] font-mono leading-relaxed">
@@ -278,14 +278,14 @@ export const MedicalGeneticsView: React.FC<{
 
           {/* Clinical Phenotype Features */}
           <div className="space-y-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <span className="text-xs font-semibold text-[var(--text-muted)] block">
               Cardinal Physical Phenotype
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {selectedDisorder.physicalPhenotype.map((pheno, idx) => (
                 <div
                   key={idx}
-                  className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] flex items-start gap-2"
+                  className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] flex items-start gap-2"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                   <span>{pheno}</span>
@@ -296,14 +296,14 @@ export const MedicalGeneticsView: React.FC<{
 
           {/* Systemic Organ Complications */}
           <div className="space-y-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-rose-600">
+            <span className="text-xs font-semibold text-rose-600 dark:text-rose-400 block">
               Systemic & Organ Complications
             </span>
             <div className="space-y-1.5">
               {selectedDisorder.systemicComplications.map((comp, idx) => (
                 <div
                   key={idx}
-                  className="p-3 rounded-xl border border-rose-500/20 bg-rose-500/5 text-xs text-[var(--text-primary)] font-serif"
+                  className="p-3 rounded-xl border border-rose-500/20 bg-rose-500/5 text-xs text-[var(--text-primary)] leading-relaxed"
                 >
                   {comp}
                 </div>
@@ -313,11 +313,11 @@ export const MedicalGeneticsView: React.FC<{
 
           {/* Preclinical Examination Pearl */}
           <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+              <Sparkles className="w-4 h-4 shrink-0" />
               <span>Preclinical Genetics Board Pearl</span>
             </div>
-            <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
               {selectedDisorder.pearl}
             </p>
           </div>

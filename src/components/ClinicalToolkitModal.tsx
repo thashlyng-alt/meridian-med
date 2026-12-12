@@ -537,7 +537,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
                 }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? "bg-[var(--color-accent)] text-white shadow-xs"
+                    ? "bg-[var(--color-accent)] text-white"
                     : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -592,7 +592,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
                     onClick={() => setCalcMode(m.id as CalcMode)}
                     className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs border border-[var(--border-dim)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] border border-[var(--border-dim)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1274,7 +1274,7 @@ export const ClinicalToolkitModal: React.FC<ClinicalToolkitModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowAddManual((v) => !v)}
-                className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold whitespace-nowrap self-stretch flex items-center justify-center shadow-xs shrink-0"
+                className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold whitespace-nowrap self-stretch flex items-center justify-center shrink-0"
               >
                 {showAddManual ? "Cancel" : "+ Add Manual"}
               </button>

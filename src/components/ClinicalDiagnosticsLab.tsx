@@ -58,6 +58,12 @@ interface ClinicalDiagnosticsLabProps {
     source: WeakSpotTopic["source"],
     detail: string
   ) => void;
+  jumpToModule?: {
+    tab: LabModule;
+    rxSubTab?: "stg" | "interactions";
+    presetDrugs?: string[];
+    timestamp: number;
+  } | null;
 }
 
 type LabModule = "ecg" | "differential" | "rx_advisor" | "abg" | "cxr" | "resus";
@@ -768,6 +774,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
   onSaveCardsToRecall,
   onAskTutor,
   onLogWeakSpot,
+  jumpToModule,
 }) => {
   const [activeTab, setActiveTab] = useState<LabModule>("ecg");
   const [labToast, setLabToast] = useState<string | null>(null);
@@ -898,6 +905,17 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
     "Fluconazole",
   ]);
   const [customDrugSearch, setCustomDrugSearch] = useState<string>("");
+
+  useEffect(() => {
+    if (!jumpToModule) return;
+    setActiveTab(jumpToModule.tab);
+    if (jumpToModule.rxSubTab) {
+      setRxSubTab(jumpToModule.rxSubTab);
+    }
+    if (jumpToModule.presetDrugs && jumpToModule.presetDrugs.length > 0) {
+      setSelectedInteractionDrugs(jumpToModule.presetDrugs);
+    }
+  }, [jumpToModule]);
 
   const detectedInteractions = useMemo(() => {
     const list: DrugInteractionItem[] = [];
@@ -1141,7 +1159,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("ecg")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "ecg"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1153,7 +1171,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("differential")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "differential"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1165,7 +1183,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("rx_advisor")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "rx_advisor"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1177,7 +1195,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("abg")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "abg"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1189,7 +1207,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("cxr")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "cxr"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1201,7 +1219,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             onClick={() => setActiveTab("resus")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === "resus"
-                ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs"
+                ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1215,7 +1233,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
         {/* Universal Diagnostic Drop Box */}
         <div className="max-w-5xl mx-auto">
-          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-3 shadow-xs">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-3">
             <FileDropzone
               compact
               title="Drop ECG strip, CXR report, ABG panel, or patient lab PDF here"
@@ -1253,7 +1271,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   }}
                   className={`text-left p-3.5 rounded-2xl border transition-colors ${
                     selectedEcg.id === item.id
-                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
                       : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--border-bright)]"
                   }`}
                 >
@@ -1269,7 +1287,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             </div>
 
             {/* Rhythm Strip Display (Standard ECG Grid) */}
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
                 <div className="flex items-center gap-2">
                   <Activity className="w-5 h-5 text-rose-600 dark:text-rose-400" />
@@ -1395,7 +1413,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
               {/* 5-Step Systematic Clinical Read Tool */}
               <div className="p-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3">
-                <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
+                <span className="text-xs text-[var(--color-accent)] font-bold">
                   Systematic 5-Step ECG Read Checklist
                 </span>
 
@@ -1412,7 +1430,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       onClick={() => setEcgReadStep(s.step)}
                       className={`p-2 rounded-xl text-left border transition-all ${
                         ecgReadStep === s.step
-                          ? "bg-[var(--bg-surface)] border-[var(--color-accent)] shadow-xs"
+                          ? "bg-[var(--bg-surface)] border-[var(--color-accent)]"
                           : "border-transparent hover:bg-[var(--bg-surface)]/70"
                       }`}
                     >
@@ -1472,9 +1490,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         {activeTab === "differential" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Chief Complaint Selector */}
-            <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
               <div>
-                <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
+                <span className="text-xs text-[var(--color-accent)] font-bold">
                   Clinical Diagnostic Probability Matrix
                 </span>
                 <h2 className="text-lg font-bold mt-1">Select Chief Complaint or Symptom Presentation</h2>
@@ -1490,7 +1508,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                     }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                       selectedDiffPreset.id === preset.id
-                        ? "bg-[var(--color-accent)] text-white shadow-xs"
+                        ? "bg-[var(--color-accent)] text-white"
                         : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--border-bright)] border border-[var(--border-dim)]"
                     }`}
                   >
@@ -1554,7 +1572,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             {/* Differential Breakdown: Can't Miss vs Most Likely vs Look-Alikes */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Column 1: Must Not Miss Emergencies */}
-              <div className="rounded-3xl border border-rose-200 dark:border-rose-900/40 bg-rose-50/30 dark:bg-rose-950/10 p-5 space-y-4">
+              <div className="rounded-2xl border border-rose-200 dark:border-rose-900/40 bg-rose-50/30 dark:bg-rose-950/10 p-5 space-y-4">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-rose-600" />
                   <div>
@@ -1570,7 +1588,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                     <div
                       key={idx}
                       onClick={() => setSelectedEmergency(em)}
-                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-rose-200 dark:border-rose-800/40 shadow-xs cursor-pointer hover:border-rose-500 transition-all space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-rose-200 dark:border-rose-800/40 cursor-pointer hover:border-rose-500 transition-all space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-xs">{em.name}</span>
@@ -1591,7 +1609,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
               </div>
 
               {/* Column 2: Most Likely Diagnoses */}
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 p-5 space-y-4">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-elevated)]/60 p-5 space-y-4">
                 <div className="flex items-center gap-2">
                   <ClipboardList className="w-5 h-5 text-[var(--color-accent)]" />
                   <div>
@@ -1606,7 +1624,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   {selectedDiffPreset.mostLikely.map((lk, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-xs">{lk.name}</span>
@@ -1627,7 +1645,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
               </div>
 
               {/* Column 3: Exam Traps & Look-Alikes */}
-              <div className="rounded-3xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/10 p-5 space-y-4">
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/10 p-5 space-y-4">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5 text-amber-600" />
                   <div>
@@ -1642,7 +1660,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   {selectedDiffPreset.lookAlikesTraps.map((tr, idx) => (
                     <div
                       key={idx}
-                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-amber-200 dark:border-amber-800/40 shadow-xs space-y-2"
+                      className="p-3.5 rounded-2xl bg-[var(--bg-surface)] border border-amber-200 dark:border-amber-800/40 space-y-2"
                     >
                       <span className="font-bold text-xs text-amber-900 dark:text-amber-200 block">
                         {tr.name}
@@ -1663,7 +1681,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
             {/* Emergency Detail Focus Modal / Card */}
             {selectedEmergency && (
-              <div className="p-5 rounded-3xl border border-[var(--color-accent)] bg-[var(--bg-surface)] shadow-md space-y-3 animate-in fade-in duration-200">
+              <div className="p-5 rounded-2xl border border-[var(--color-accent)] bg-[var(--bg-surface)] space-y-3 animate-in fade-in duration-200">
                 <div className="flex items-center justify-between border-b border-[var(--border-dim)] pb-2">
                   <div className="flex items-center gap-2">
                     <ShieldAlert className="w-5 h-5 text-rose-600" />
@@ -1714,14 +1732,14 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         {activeTab === "rx_advisor" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Sub-Tab Navigation Switcher */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)]">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRxSubTab("stg")}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     rxSubTab === "stg"
-                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      ? "bg-[var(--color-accent)] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -1730,17 +1748,17 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                 <button
                   type="button"
                   onClick={() => setRxSubTab("interactions")}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     rxSubTab === "interactions"
-                      ? "bg-[var(--color-accent)] text-white shadow-xs"
+                      ? "bg-[var(--color-accent)] text-white"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   <span>Drug-Drug Interaction Checker</span>
                   {detectedInteractions.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-rose-600 text-white font-bold leading-none">
-                      {detectedInteractions.length}
+                    <span className={`font-mono tabular-nums font-bold ${rxSubTab === "interactions" ? "text-white/90" : "text-rose-600 dark:text-rose-400"}`}>
+                      · {detectedInteractions.length}
                     </span>
                   )}
                 </button>
@@ -1755,9 +1773,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             {rxSubTab === "stg" && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Prescribing Selector */}
-                <div className="lg:col-span-2 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                <div className="lg:col-span-2 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
                   <div>
-                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
+                    <span className="text-xs text-[var(--color-accent)] font-bold">
                       South African STG/EML Hospital Prescribing
                     </span>
                     <h2 className="text-lg font-bold mt-1">Select Clinical Condition</h2>
@@ -1770,7 +1788,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       onClick={() => setSelectedRx(g)}
                       className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                         selectedRx.id === g.id
-                          ? "bg-[var(--color-accent)] text-white shadow-xs"
+                          ? "bg-[var(--color-accent)] text-white"
                           : "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-dim)] hover:border-[var(--border-bright)]"
                       }`}
                     >
@@ -1830,8 +1848,8 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
                   {/* High-Yield Clinical Pearls */}
                   <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-2">
-                    <span className="text-xs font-mono uppercase tracking-wider text-[var(--color-accent)] font-bold">
-                      National STG Clinical Pearls & Ward Rules:
+                    <span className="text-xs text-[var(--color-accent)] font-bold">
+                      National STG Clinical Pearls &amp; Ward Rules:
                     </span>
                     <ul className="space-y-1.5 text-xs text-[var(--text-primary)]">
                       {selectedRx.highYieldStgPearls.map((pearl, idx) => (
@@ -1846,7 +1864,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
               </div>
 
               {/* Side Panel: Cockcroft-Gault Renal Function Calculator */}
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex items-center gap-2">
                   <Calculator className="w-5 h-5 text-[var(--color-accent)]" />
                   <div>
@@ -1947,7 +1965,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
           {rxSubTab === "interactions" && (
             <div className="space-y-6">
               {/* Control Header & Presets */}
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
@@ -2045,7 +2063,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
                 {/* Polypharmacy & SA Ward Regimen Quick Presets */}
                 <div className="space-y-2">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold block">
+                  <span className="text-xs text-[var(--text-muted)] font-semibold block">
                     SA Ward Regimens &amp; High-Yield Scenarios (1-Click Presets)
                   </span>
                   <div className="flex flex-wrap gap-2">
@@ -2093,7 +2111,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       selectedInteractionDrugs.map((drug) => (
                         <span
                           key={drug}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-2xs animate-in fade-in"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold animate-in fade-in"
                         >
                           <Pill className="w-3 h-3" />
                           <span>{drug}</span>
@@ -2114,7 +2132,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                 {/* Available Drugs Filter & Chip Bank */}
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--text-muted)] font-semibold">
+                    <span className="text-xs text-[var(--text-muted)] font-semibold">
                       Available Hospital Medications Database
                     </span>
                     <div className="relative w-48 sm:w-60">
@@ -2228,7 +2246,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   {detectedInteractions.map((item) => (
                     <div
                       key={item.id}
-                      className={`rounded-3xl border p-5 shadow-xs space-y-3 transition-all ${
+                      className={`rounded-2xl border p-5 space-y-3 transition-all ${
                         item.severity === "critical"
                           ? "border-rose-300 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20"
                           : item.severity === "major"
@@ -2248,12 +2266,12 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                           <h3 className="text-sm font-bold">{item.title}</h3>
                         </div>
                         <span
-                          className={`text-[10px] font-mono uppercase font-bold px-2 py-0.5 rounded-full self-start sm:self-auto ${
+                          className={`text-[11px] font-semibold capitalize self-start sm:self-auto ${
                             item.severity === "critical"
-                              ? "bg-rose-600 text-white"
+                              ? "text-rose-600 dark:text-rose-400"
                               : item.severity === "major"
-                              ? "bg-amber-600 text-white"
-                              : "bg-blue-600 text-white"
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-blue-600 dark:text-blue-400"
                           }`}
                         >
                           {item.severity} Risk
@@ -2303,7 +2321,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         {activeTab === "abg" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Presets Header */}
-            <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-5 shadow-xs space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
@@ -2327,7 +2345,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                     onClick={() => handleSelectAbgPreset(preset)}
                     className={`p-2.5 rounded-2xl border text-left transition-all ${
                       selectedAbgPreset.id === preset.id
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
                         : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)]"
                     }`}
                   >
@@ -2352,7 +2370,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             {/* Interactive Grid: Sliders / Inputs & Real-Time Math */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left Column: Blood Gas & Electrolyte Inputs */}
-              <div className="lg:col-span-5 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="lg:col-span-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
                   <h3 className="font-bold text-sm flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[var(--color-accent)]" />
@@ -2498,7 +2516,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
               {/* Right Column: Real-time Analysis, Winter's Compensation, AG & Management */}
               <div className="lg:col-span-7 space-y-5">
                 {/* Primary Diagnosis Banner */}
-                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                     <div>
                       <span className="text-[10px] font-mono uppercase text-[var(--color-accent)] font-bold">
@@ -2649,7 +2667,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                 </div>
 
                 {/* High-Yield Board Exam Differential Mnemonics Card */}
-                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-xs space-y-3">
+                <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
                   <h4 className="font-bold text-xs flex items-center gap-2">
                     <Flame className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                     High-Yield Acidosis Differential Pearls (GOLD MARK & MUDPILES)
@@ -2698,7 +2716,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         {activeTab === "cxr" && (
           <div className="max-w-5xl mx-auto space-y-6">
             {/* Header & Case Picker */}
-            <div className="bg-[var(--bg-surface)] rounded-3xl border border-[var(--border-dim)] p-5 shadow-xs space-y-4">
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-base font-bold flex items-center gap-2">
@@ -2725,7 +2743,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                     }}
                     className={`p-3.5 rounded-2xl border text-left transition-all ${
                       selectedCxr.id === item.id
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] shadow-xs"
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
                         : "border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--border-bright)]"
                     }`}
                   >
@@ -2744,7 +2762,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             {/* Systematic Review Workspace */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left Column: Interactive Anatomical Radiographic Schematic */}
-              <div className="lg:col-span-6 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs flex flex-col space-y-4">
+              <div className="lg:col-span-6 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 flex flex-col space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Eye className="w-4 h-4 text-[var(--color-accent)]" />
@@ -2771,7 +2789,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       onClick={() => setActiveAbcdeStep(step.key)}
                       className={`flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                         activeAbcdeStep === step.key
-                          ? "bg-[var(--color-accent)] text-white shadow-xs"
+                          ? "bg-[var(--color-accent)] text-white"
                           : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
@@ -2987,7 +3005,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
               {/* Right Column: Step Breakdown, Pearls & SA STG Emergency Protocols */}
               <div className="lg:col-span-6 space-y-5">
                 {/* Active ABCDE Step Finding Card */}
-                <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-4">
+                <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center font-bold text-xs uppercase">
@@ -3097,7 +3115,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
         {activeTab === "resus" && (
           <div className="max-w-6xl mx-auto space-y-6">
             {/* Resus Header & Protocol Switcher */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)]">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
                   <Zap className="w-5 h-5" />
@@ -3199,7 +3217,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                     onClick={() => setSelectedResus(proto.id as any)}
                     className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-colors border ${
                       active
-                        ? "bg-[var(--color-accent)] border-transparent text-white shadow-xs"
+                        ? "bg-[var(--color-accent)] border-transparent text-white"
                         : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -3214,10 +3232,10 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
             {selectedResus === "acls_arrest" && (
               <div className="space-y-6">
                 {/* 2-Minute CPR & Code Command Center */}
-                <div className="p-6 rounded-3xl border border-rose-300 dark:border-rose-900/60 bg-gradient-to-br from-rose-50/50 via-[var(--bg-surface)] to-[var(--bg-surface)] dark:from-rose-950/20 dark:via-[var(--bg-surface)] dark:to-[var(--bg-surface)] shadow-xs space-y-5">
+                <div className="p-6 rounded-2xl border border-rose-300 dark:border-rose-900/60 bg-gradient-to-br from-rose-50/50 via-[var(--bg-surface)] to-[var(--bg-surface)] dark:from-rose-950/20 dark:via-[var(--bg-surface)] dark:to-[var(--bg-surface)] space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <span className="text-[10px] font-mono font-semibold tracking-wider uppercase text-rose-600 dark:text-rose-400">
+                      <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">
                         Code Command Center · High-Quality CPR Loop
                       </span>
                       <h4 className="font-display text-lg font-bold text-[var(--text-primary)]">
@@ -3230,7 +3248,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
                     {/* Digital Countdown Timer & Metronome Control */}
                     <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] shadow-xs">
+                      <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)]">
                         <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                         <span className="font-mono text-xl font-bold tabular-nums text-[var(--text-primary)]">
                           {Math.floor(cprSeconds / 60)}:
@@ -3241,7 +3259,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       <button
                         type="button"
                         onClick={() => setCprRunning((r) => !r)}
-                        className={`p-2.5 rounded-2xl text-white shadow-xs transition-colors ${
+                        className={`p-2.5 rounded-2xl text-white transition-colors ${
                           cprRunning
                             ? "bg-amber-600 hover:bg-amber-700"
                             : "bg-rose-600 hover:bg-rose-700"
@@ -3266,9 +3284,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                       <button
                         type="button"
                         onClick={() => setMetronomeActive((m) => !m)}
-                        className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold border transition-colors ${
+                        className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                           metronomeActive
-                            ? "bg-emerald-600 border-transparent text-white shadow-xs"
+                            ? "bg-emerald-600 border-transparent text-white"
                             : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                         title="Audio CPR Metronome (110 bpm clicks)"
@@ -3292,7 +3310,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-[var(--border-dim)]">
                     {/* Rhythm Branch Selector */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold block text-[var(--text-muted)] uppercase tracking-wide">
+                      <label className="text-xs font-semibold block text-[var(--text-muted)]">
                         Arrest Rhythm Branch
                       </label>
                       <div className="grid grid-cols-2 gap-2">
@@ -3301,7 +3319,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                           onClick={() => setArrestRhythmType("shockable")}
                           className={`p-3 rounded-2xl text-left border transition-colors ${
                             arrestRhythmType === "shockable"
-                              ? "bg-rose-600 text-white border-transparent shadow-xs"
+                              ? "bg-rose-600 text-white border-transparent"
                               : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)]"
                           }`}
                         >
@@ -3315,7 +3333,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                           onClick={() => setArrestRhythmType("non_shockable")}
                           className={`p-3 rounded-2xl text-left border transition-colors ${
                             arrestRhythmType === "non_shockable"
-                              ? "bg-indigo-600 text-white border-transparent shadow-xs"
+                              ? "bg-indigo-600 text-white border-transparent"
                               : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-primary)]"
                           }`}
                         >
@@ -3329,7 +3347,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
                     {/* Resus Medication & Shock Counters */}
                     <div className="space-y-2">
-                      <label className="text-xs font-semibold block text-[var(--text-muted)] uppercase tracking-wide">
+                      <label className="text-xs font-semibold block text-[var(--text-muted)]">
                         Quick Action Counters
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
@@ -3337,7 +3355,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                           <button
                             type="button"
                             onClick={() => setShocksDelivered((s) => s + 1)}
-                            className="flex-1 px-3 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                            className="flex-1 px-3 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors whitespace-nowrap tabular-nums"
                           >
                             <Zap className="w-3.5 h-3.5" />
                             <span>Shock Delivered (200J): {shocksDelivered}</span>
@@ -3346,7 +3364,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                         <button
                           type="button"
                           onClick={() => setEpiDoseCount((d) => d + 1)}
-                          className="flex-1 px-3 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                          className="flex-1 px-3 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors whitespace-nowrap tabular-nums"
                         >
                           <Pill className="w-3.5 h-3.5" />
                           <span>Epinephrine 1mg IV: {epiDoseCount}</span>
@@ -3359,7 +3377,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                 {/* Step-by-Step Flowchart Card for Selected Rhythm */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Left: Stepwise Protocol Steps */}
-                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xs">
+                  <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-[var(--border-dim)]">
                       <h5 className="font-display text-sm font-bold">
                         {arrestRhythmType === "shockable" ? "⚡ VF / Pulseless VT Protocol" : "🛑 PEA / Asystole Protocol"}
@@ -3421,7 +3439,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                   </div>
 
                   {/* Right: Interactive 5 H's and 5 T's Elimination Tracker */}
-                  <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-3 shadow-xs">
+                  <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-3">
                     <div className="flex items-center justify-between pb-2 border-b border-[var(--border-dim)]">
                       <div>
                         <h5 className="font-display text-sm font-bold">5 H's &amp; 5 T's Reversible Causes</h5>
@@ -3486,7 +3504,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
             {/* PROTOCOL 2: ACUTE ANAPHYLAXIS */}
             {selectedResus === "anaphylaxis" && (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
                   <div>
                     <h4 className="font-display text-base font-bold text-rose-600 dark:text-rose-400">
@@ -3548,7 +3566,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
             {/* PROTOCOL 3: SEPSIS-6 & HOUR-1 BUNDLE */}
             {selectedResus === "sepsis6" && (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
                   <div>
                     <h4 className="font-display text-base font-bold text-emerald-700 dark:text-emerald-400">
@@ -3566,9 +3584,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Give 3 */}
                   <div className="space-y-3">
-                    <h5 className="font-bold text-xs uppercase tracking-wide text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                    <h5 className="font-bold text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" />
-                      3 Interventions to GIVE:
+                      3 Interventions to Give:
                     </h5>
                     <div className="space-y-2 text-xs">
                       <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
@@ -3585,9 +3603,9 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
                   {/* Take 3 */}
                   <div className="space-y-3">
-                    <h5 className="font-bold text-xs uppercase tracking-wide text-sky-700 dark:text-sky-400 flex items-center gap-1.5">
+                    <h5 className="font-bold text-xs text-sky-700 dark:text-sky-400 flex items-center gap-1.5">
                       <ClipboardList className="w-4 h-4" />
-                      3 Investigations to TAKE:
+                      3 Investigations to Take:
                     </h5>
                     <div className="space-y-2 text-xs">
                       <div className="p-3 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
@@ -3611,7 +3629,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
             {/* PROTOCOL 4: STATUS EPILEPTICUS */}
             {selectedResus === "status_epilepticus" && (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
                   <div>
                     <h4 className="font-display text-base font-bold text-indigo-600 dark:text-indigo-400">
@@ -3664,7 +3682,7 @@ export const ClinicalDiagnosticsLab: React.FC<ClinicalDiagnosticsLabProps> = ({
 
             {/* PROTOCOL 5: HYPERKALEMIA (C-BIG-K-DROP) */}
             {selectedResus === "hyperkalemia" && (
-              <div className="rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 shadow-xs space-y-5">
+              <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--border-dim)]">
                   <div>
                     <h4 className="font-display text-base font-bold text-amber-600 dark:text-amber-400">

@@ -4493,7 +4493,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <div className="max-h-48 overflow-y-auto space-y-1">
                     {glbSearchResults.length > 0 && (
                       <>
-                        <div className="px-2 pt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
+                        <div className="px-2 pt-0.5 text-[11px] font-semibold text-[var(--color-accent)]">
                           3D GLB Meshes ({glbMeshEntries.length})
                         </div>
                         {glbSearchResults.map((entry) => (
@@ -4522,7 +4522,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         ))}
                       </>
                     )}
-                    <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <div className="px-2 pt-1 text-[11px] font-semibold text-[var(--text-muted)]">
                       Atlas Regions &amp; Structures
                     </div>
                     {searchResults.map((s) => (
@@ -4698,7 +4698,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => setPlateTab(t.id)}
                         className={`flex-1 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap ${
                           plateTab === t.id
-                            ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                            ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -4726,7 +4726,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       </p>
                       {crossLinkedStructures.length > 0 && (
                         <div className="pt-1">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
+                          <span className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
                             Jump to Related Structure
                           </span>
                           <div className="flex flex-wrap gap-1">
@@ -4962,7 +4962,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               {searchOpen && (
                 <div className="mt-1.5 rounded-2xl bg-[var(--bg-surface)]/98 border border-[var(--border-dim)] shadow-2xl p-2 max-h-72 overflow-y-auto space-y-1">
                   <div className="flex items-center justify-between px-2 pb-1 border-b border-[var(--border-dim)]">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                       Quick Jump, Isolate & Pop Out
                     </span>
                     <button
@@ -4975,7 +4975,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   </div>
                   {glbSearchResults.length > 0 && (
                     <>
-                      <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--color-accent)]">
+                      <div className="px-2 pt-1 text-[11px] font-semibold text-[var(--color-accent)]">
                         3D Z-Anatomy Meshes ({glbMeshEntries.length})
                       </div>
                       {glbSearchResults.map((entry) => {
@@ -5024,7 +5024,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                       })}
                     </>
                   )}
-                  <div className="px-2 pt-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <div className="px-2 pt-1 text-[11px] font-semibold text-[var(--text-muted)]">
                     Gray&apos;s Regional Topics
                   </div>
                   {searchResults.slice(0, 10).map((s) => (
@@ -6045,7 +6045,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => handleChangeBiologicalSex("male")}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
                       biologicalSex === "male"
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
                     }`}
                   >
@@ -6057,7 +6057,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => handleChangeBiologicalSex("female")}
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
                       biologicalSex === "female"
-                        ? "bg-[var(--bg-surface)] text-[#d4708a] shadow-2xs"
+                        ? "bg-[var(--bg-surface)] text-[#d4708a]"
                         : "text-[var(--text-muted)]"
                     }`}
                   >
@@ -6080,7 +6080,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => setFilterMode("systems")}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                       filterMode === "systems"
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
                     }`}
                   >
@@ -6091,7 +6091,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     onClick={() => setFilterMode("regions")}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
                       filterMode === "regions"
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-2xs"
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
                     }`}
                   >

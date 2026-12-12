@@ -158,44 +158,44 @@ export const WardLexiconView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <BookA className="w-3.5 h-3.5" />
             <span>Hospital Ward Dictionary</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Ward Acronyms & Clinical Slang Lexicon
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Decipher cryptic hospital abbreviations, prescription jargon, and public sector hospital terminology.
           </p>
         </div>
 
         {/* Search Input */}
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-secondary)]" />
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-muted)]" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search acronym or term..."
-            className="w-full md:w-72 pl-9 pr-3 py-2 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="w-full md:w-72 pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
           />
         </div>
       </div>
 
-      {/* Category Pills */}
-      <div className="flex flex-wrap gap-2">
+      {/* Category Filter Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         {categories.map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setSelectedCategory(cat)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               selectedCategory === cat
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "border border-[var(--border-color)] bg-[var(--surface-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             {cat === "all" ? "All Categories" : cat}
@@ -208,45 +208,45 @@ export const WardLexiconView: React.FC<{
         {filteredEntries.map((item) => (
           <div
             key={item.id}
-            className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-3 flex flex-col justify-between"
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3 flex flex-col justify-between"
           >
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-semibold text-[var(--color-accent)]">
                   {item.term}
                 </span>
-                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                <span className="text-xs font-medium text-[var(--text-muted)]">
                   {item.category}
                 </span>
               </div>
 
               <div>
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   {item.expansion}
                 </h3>
-                <p className="text-xs text-[var(--text-primary)] leading-relaxed mt-1 font-serif">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed mt-1">
                   {item.definition}
                 </p>
               </div>
 
               {/* Intern Practical Tip */}
-              <div className="p-3 rounded-xl bg-[var(--surface-hover)] border border-[var(--border-color)] space-y-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-accent)] uppercase">
-                  <Sparkles className="w-3 h-3" />
+              <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-accent)]">
+                  <Sparkles className="w-3 h-3 shrink-0" />
                   <span>Ward Round Survival Tip</span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                <p className="text-xs text-[var(--text-muted)] leading-relaxed">
                   {item.internTip}
                 </p>
               </div>
             </div>
 
             {/* Bottom Actions */}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-color)]">
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--border-dim)]">
               <button
                 type="button"
                 onClick={() => handleCopy(item)}
-                className="p-1.5 rounded-lg border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                className="p-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
                 title="Copy term definition"
               >
                 {copiedId === item.id ? (
@@ -259,10 +259,10 @@ export const WardLexiconView: React.FC<{
                 type="button"
                 onClick={() => handleSaveCard(item)}
                 disabled={savedStatus[item.id]}
-                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                   savedStatus[item.id]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] border border-[var(--border-color)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[item.id] ? (

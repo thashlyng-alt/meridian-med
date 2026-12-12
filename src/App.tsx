@@ -4,6 +4,7 @@ import {
   BookOpen,
   Box,
   CalendarCheck,
+  Check,
   ChevronDown,
   ChevronRight,
   FolderArchive,
@@ -45,6 +46,7 @@ import {
   Heart,
   Skull,
   Brain,
+  Star,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -100,6 +102,10 @@ import {
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
 import { buildOfflineDeckFromNotes } from "./utils/offlineStudyEngine";
+import {
+  deleteVaultFilePayload,
+  retrieveRelevantVaultContext,
+} from "./utils/fileVault";
 import { NotebookWorkspace, type SavedStudioEntry } from "./components/NotebookWorkspace";
 import { CaseOrganizer } from "./components/CaseOrganizer";
 import { CoursesHub } from "./components/CoursesHub";
@@ -757,6 +763,10 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [toolsDrawerOpen, setToolsDrawerOpen] = useState<boolean>(false);
+  const [sidebarToolQuery, setSidebarToolQuery] = useState<string>("");
+  const [pinnedToolIds, setPinnedToolIds] = useState<WorkspaceView[]>(() =>
+    loadFromStorage<WorkspaceView[]>("mm_pinned_tools_v1", [])
+  );
   const [showAllSessions, setShowAllSessions] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
@@ -812,6 +822,12 @@ export default function App() {
   const [wardJumpTarget, setWardJumpTarget] = useState<{
     subTab: "drugs" | "nhls" | "lexicon";
     search: string;
+    timestamp: number;
+  } | null>(null);
+  const [diagnosticsJumpTarget, setDiagnosticsJumpTarget] = useState<{
+    tab: "ecg" | "differential" | "rx_advisor" | "abg" | "cxr" | "resus";
+    rxSubTab?: "stg" | "interactions";
+    presetDrugs?: string[];
     timestamp: number;
   } | null>(null);
   const [focusedCaseJump, setFocusedCaseJump] = useState<{
@@ -1572,6 +1588,8 @@ export default function App() {
                 ...s,
                 content:
                   src.content.length > s.content.length ? src.content : s.content,
+                vaultId: src.vaultId || s.vaultId,
+                pageCount: src.pageCount ?? s.pageCount,
                 selected: true,
               }
             : s
@@ -1644,9 +1662,31 @@ export default function App() {
       let capturedUsage: TokenUsageSnapshot | undefined;
 
       try {
-        const activeSources = sources
-          .filter((s) => s.selected)
-          .map((s) => ({ title: s.title, kind: s.kind, content: s.content }));
+        const selectedSources = sources.filter((s) => s.selected);
+        const vaultByTitle = new Map(
+          resourceVault.map((r) => [r.title.toLowerCase().trim(), r.vaultId || r.id])
+        );
+        const activeSources = await Promise.all(
+          selectedSources.map(async (s) => {
+            const candidateVaultId =
+              s.vaultId || vaultByTitle.get(s.title.toLowerCase().trim());
+            if (candidateVaultId) {
+              const retrieved = await retrieveRelevantVaultContext(
+                candidateVaultId,
+                text,
+                { maxChars: 16000, maxPages: 8 }
+              );
+              if (retrieved?.text) {
+                return {
+                  title: s.title,
+                  kind: s.kind,
+                  content: retrieved.text,
+                };
+              }
+            }
+            return { title: s.title, kind: s.kind, content: s.content };
+          })
+        );
 
         const nowMs = Date.now();
         const dueDecks = decks
@@ -2120,7 +2160,12 @@ export default function App() {
           (u) => u.title.toLowerCase().trim() === s.title.toLowerCase().trim()
         );
         if (match) {
-          return { ...s, selected: true };
+          return {
+            ...s,
+            selected: true,
+            vaultId: match.vaultId || s.vaultId,
+            pageCount: match.numPages ?? s.pageCount,
+          };
         }
         return s;
       });
@@ -2133,6 +2178,8 @@ export default function App() {
             kind: "lecture_notes",
             systemTag: "all",
             content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${u.content}`,
+            vaultId: u.vaultId,
+            pageCount: u.numPages,
             selected: true,
             pinned: false,
             addedAt: Date.now(),
@@ -2167,28 +2214,36 @@ export default function App() {
     };
     setCourseUploads((prev) => [created, ...prev]);
 
-    // Mirror into Notebook Sources (active) and Resources Vault so AI & Vault immediately see it
-    if (safeContent.trim().length > 20) {
+    // Mirror into Notebook Sources (active) and Resources Vault sharing vaultId so massive payloads stay in IndexedDB
+    if (safeContent.trim().length > 20 || u.vaultId) {
       handleAddSource({
         title: u.title,
         kind: "lecture_notes",
         systemTag: "all",
         selected: true,
-        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${safeContent.slice(0, 32000)}`,
+        vaultId: u.vaultId,
+        pageCount: u.numPages,
+        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${safeContent.slice(0, u.vaultId ? 12000 : 32000)}`,
       });
       setResourceVault((prev) => {
         const norm = u.title.toLowerCase().trim();
         if (prev.some((r) => r.title.toLowerCase().trim() === norm)) return prev;
         const newVaultItem: ResourceVaultItem = {
           id: `rv-${created.id}`,
+          vaultId: u.vaultId,
           title: u.title,
-          fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim() || "notes"}.md`,
-          mimeType: "text/markdown",
-          sizeBytes: new TextEncoder().encode(safeContent).length,
+          fileName:
+            u.fileName ||
+            `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim() || "notes"}.md`,
+          mimeType: u.mimeType || "text/markdown",
+          sizeBytes: u.sizeBytes || new TextEncoder().encode(safeContent).length,
           category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
           subjectTag: getCourseMeta(u.courseId, profile).shortTitle || "Basic Sciences (Integrated)",
-          previewText: safeContent.slice(0, 12000),
+          numPages: u.numPages,
+          bookmarks: u.bookmarks?.slice(0, 80),
+          previewText: safeContent.slice(0, u.vaultId ? 2000 : 12000),
           aiSummary: safeContent.slice(0, 600),
+          hasIndexedDbBlob: Boolean(u.vaultId),
           addedAt: now,
         };
         return [newVaultItem, ...prev];
@@ -2274,19 +2329,38 @@ export default function App() {
       setSources((prev) =>
         prev.filter((s) => s.title.toLowerCase().trim() !== oldNorm)
       );
+      if (target.vaultId) {
+        void deleteVaultFilePayload(target.vaultId);
+      }
     }
   };
 
   const handleDeleteVaultItemUnified = (item: ResourceVaultItem, removeEverywhere = false) => {
-    setResourceVault((prev) => prev.filter((r) => r.id !== item.id));
+    const nextVault = resourceVault.filter((r) => r.id !== item.id);
+    setResourceVault(nextVault);
+    const effectiveVaultId = item.vaultId || item.id;
+    const remainingCourses = removeEverywhere
+      ? courseUploads.filter(
+          (c) =>
+            c.id !== `cu-rv-${item.id}` &&
+            `rv-${c.id}` !== item.id &&
+            c.title.toLowerCase().trim() !== item.title.toLowerCase().trim()
+        )
+      : courseUploads;
+
     if (removeEverywhere) {
       const oldNorm = item.title.toLowerCase().trim();
-      setCourseUploads((prev) =>
-        prev.filter((c) => c.id !== `cu-rv-${item.id}` && `rv-${c.id}` !== item.id && c.title.toLowerCase().trim() !== oldNorm)
-      );
+      setCourseUploads(remainingCourses);
       setSources((prev) =>
         prev.filter((s) => s.title.toLowerCase().trim() !== oldNorm)
       );
+    }
+
+    const stillLinked =
+      nextVault.some((r) => (r.vaultId || r.id) === effectiveVaultId) ||
+      remainingCourses.some((c) => c.vaultId === effectiveVaultId);
+    if (!stillLinked) {
+      void deleteVaultFilePayload(effectiveVaultId);
     }
   };
 
@@ -2295,7 +2369,7 @@ export default function App() {
     const added = next.filter((n) => !prevById.has(n.id));
     setResourceVault(next);
 
-    // Sync any inline title renames from Vault back to Main Courses & Notebook AI
+    // Sync any inline title renames or enriched AI summaries from Vault back to Main Courses & Notebook AI
     const renamedPairs: Array<{ oldNorm: string; newTitle: string }> = [];
     for (const item of next) {
       const old = prevById.get(item.id);
@@ -2330,16 +2404,25 @@ export default function App() {
           const textBody = (item.aiSummary || item.previewText || "").trim();
           if (
             !seenTitles.has(norm) &&
-            textBody.length > 20 &&
+            (textBody.length > 20 || item.hasIndexedDbBlob) &&
             !/^\[(?:File Archived|Archived)/i.test(textBody)
           ) {
             newCourseItems.push({
               id: `cu-rv-${item.id}`,
               courseId: "biomedical",
-              kind: item.category === "clinical_guideline" ? "resource" : "lecture_notes",
+              kind:
+                item.category === "clinical_guideline" || item.category === "past_paper"
+                  ? "resource"
+                  : "lecture_notes",
               termPeriod: "sem5",
               title: item.title,
-              content: textBody,
+              content: textBody.slice(0, 12000),
+              vaultId: item.vaultId || (item.hasIndexedDbBlob ? item.id : undefined),
+              fileName: item.fileName,
+              mimeType: item.mimeType,
+              sizeBytes: item.sizeBytes,
+              numPages: item.numPages,
+              bookmarks: item.bookmarks,
               addedAt: item.addedAt || Date.now(),
             });
           }
@@ -2354,21 +2437,27 @@ export default function App() {
     const additions: ResourceVaultItem[] = [];
     for (const u of [...courseUploads, ...INITIAL_COURSE_UPLOADS]) {
       const norm = u.title.toLowerCase().trim();
-      if (!seenTitles.has(norm) && u.content.trim().length > 20) {
+      if (!seenTitles.has(norm) && (u.content.trim().length > 20 || u.vaultId)) {
         seenTitles.add(norm);
         additions.push({
           id: `rv-${u.id}`,
+          vaultId: u.vaultId,
           title: u.title,
-          fileName: `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim()}.md`,
-          mimeType: "text/markdown",
-          sizeBytes: new TextEncoder().encode(u.content).length,
+          fileName:
+            u.fileName ||
+            `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim()}.md`,
+          mimeType: u.mimeType || "text/markdown",
+          sizeBytes: u.sizeBytes || new TextEncoder().encode(u.content).length,
           category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
           subjectTag:
             u.courseId === "biomedical"
               ? "Basic Sciences (Integrated)"
               : getCourseMeta(u.courseId, profile).shortTitle,
-          previewText: u.content,
+          numPages: u.numPages,
+          bookmarks: u.bookmarks,
+          previewText: u.content.slice(0, u.vaultId ? 2000 : 12000),
           aiSummary: u.content.slice(0, 600),
+          hasIndexedDbBlob: Boolean(u.vaultId),
           addedAt: u.addedAt,
         });
       }
@@ -2385,13 +2474,15 @@ export default function App() {
       const body = [item.aiSummary ? `SUMMARY:\n${item.aiSummary}` : "", item.previewText]
         .filter(Boolean)
         .join("\n\n");
-      if (body.trim()) {
+      if (body.trim() || item.hasIndexedDbBlob || item.vaultId) {
         handleAddSource({
           title: item.title.slice(0, 80),
           kind: "lecture_notes",
           systemTag: "all",
           selected: true,
-          content: body.slice(0, 24000),
+          vaultId: item.vaultId || (item.hasIndexedDbBlob ? item.id : undefined),
+          pageCount: item.numPages,
+          content: body.slice(0, 24000) || `[Indexed Document: ${item.title}]`,
         });
       }
     });
@@ -2419,15 +2510,19 @@ export default function App() {
         kind: "lecture_notes" as const,
         systemTag: "all" as const,
         selected: true,
+        vaultId: u.vaultId,
+        pageCount: u.numPages,
         content: `[Course Resource: ${u.courseId}]\n${u.content}`,
       })),
       ...resourceVault
-        .filter((r) => (r.aiSummary || r.previewText).trim().length > 30)
+        .filter((r) => (r.aiSummary || r.previewText).trim().length > 30 || r.hasIndexedDbBlob)
         .map((r) => ({
           title: r.title,
           kind: "lecture_notes" as const,
           systemTag: "all" as const,
           selected: true,
+          vaultId: r.vaultId || (r.hasIndexedDbBlob ? r.id : undefined),
+          pageCount: r.numPages,
           content: r.aiSummary ? `${r.aiSummary}\n\n${r.previewText}` : r.previewText,
         })),
     ];
@@ -2446,6 +2541,8 @@ export default function App() {
           next[existingIdx] = {
             ...cur,
             selected: true,
+            vaultId: cand.vaultId || cur.vaultId,
+            pageCount: cand.pageCount ?? cur.pageCount,
             content: isStub && cand.content.length > cur.content.length ? cand.content : cur.content,
           };
         } else {
@@ -2456,6 +2553,8 @@ export default function App() {
             kind: cand.kind,
             systemTag: cand.systemTag,
             content: cand.content,
+            vaultId: cand.vaultId,
+            pageCount: cand.pageCount,
             selected: true,
             pinned: false,
             addedAt: Date.now(),
@@ -3163,6 +3262,73 @@ export default function App() {
     [navItems]
   );
 
+  const togglePinTool = useCallback((id: WorkspaceView) => {
+    setPinnedToolIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [id, ...prev].slice(0, 6);
+      saveToStorage("mm_pinned_tools_v1", next);
+      return next;
+    });
+  }, []);
+
+  const categorizedExtraNav = useMemo(() => {
+    const studyLibraryIds = new Set<WorkspaceView>([
+      "courses",
+      "resources_vault",
+      "osce_sim",
+      "ward_log",
+      "mastery_analytics",
+      "ai_vignettes",
+      "podcast_mode",
+      "peer_discussion",
+      "arcade",
+      "offline_backup",
+    ]);
+    const preclinicalIds = new Set<WorkspaceView>([
+      "biochem_pathways",
+      "histology_atlas",
+      "physiology_autonomics",
+      "medical_genetics",
+      "immunology_lab",
+      "renal_physiology",
+    ]);
+
+    const q = sidebarToolQuery.trim().toLowerCase();
+    const filtered = q
+      ? extraNavItems.filter(
+          (item) =>
+            item.label.toLowerCase().includes(q) ||
+            item.shortLabel.toLowerCase().includes(q)
+        )
+      : extraNavItems;
+
+    return [
+      {
+        title: "Library & Study Tools",
+        items: filtered.filter((item) => studyLibraryIds.has(item.id)),
+      },
+      {
+        title: "Bedside & Clinical Labs",
+        items: filtered.filter(
+          (item) => !studyLibraryIds.has(item.id) && !preclinicalIds.has(item.id)
+        ),
+      },
+      {
+        title: "Pre-Clinical Sciences",
+        items: filtered.filter((item) => preclinicalIds.has(item.id)),
+      },
+    ].filter((group) => group.items.length > 0);
+  }, [extraNavItems, sidebarToolQuery]);
+
+  const pinnedExtraNavItems = useMemo(
+    () =>
+      pinnedToolIds
+        .map((id) => extraNavItems.find((item) => item.id === id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item)),
+    [pinnedToolIds, extraNavItems]
+  );
+
   const topBarNavItems = useMemo(() => {
     const activeExtra = extraNavItems.find((item) => item.id === activeView);
     return activeExtra ? [...coreNavItems, activeExtra] : coreNavItems;
@@ -3248,14 +3414,59 @@ export default function App() {
           })}
         </div>
 
+        {pinnedExtraNavItems.length > 0 && (
+          <div className="space-y-0.5 pt-1">
+            <p className="px-2.5 mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+              Pinned Tools
+            </p>
+            {pinnedExtraNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeView === item.id;
+              return (
+                <div key={`pin-${item.id}`} className="group flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveView(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex-1 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap min-w-0 cursor-pointer ${
+                      active
+                        ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-bright)]"
+                        : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active ? "text-[var(--color-accent)]" : ""
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePinTool(item.id)}
+                    title="Unpin tool"
+                    className="p-1 rounded-md text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                  >
+                    <Star className="w-3 h-3" fill="currentColor" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {extraNavItems.length > 0 && (
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => setToolsDrawerOpen((o) => !o)}
               className="w-full flex items-center justify-between px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              <span>Clinical &amp; Library Tools</span>
+              <span>Clinical &amp; Library Tools ({extraNavItems.length})</span>
               {toolsDrawerOpen ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
@@ -3264,39 +3475,89 @@ export default function App() {
             </button>
 
             {toolsDrawerOpen && (
-              <div className="space-y-0.5 pt-0.5">
-                {extraNavItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeView === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        setActiveView(item.id);
-                        setMobileMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        active
-                          ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-bright)]"
-                          : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            active ? "text-[var(--color-accent)]" : ""
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.badge !== undefined && item.badge > 0 && (
-                        <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
-                          {item.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <div className="space-y-2 pt-0.5">
+                <div className="px-1">
+                  <div className="relative">
+                    <Search className="w-3 h-3 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={sidebarToolQuery}
+                      onChange={(e) => setSidebarToolQuery(e.target.value)}
+                      placeholder="Filter labs & tools..."
+                      className="w-full pl-7 pr-6 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    {sidebarToolQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSidebarToolQuery("")}
+                        aria-label="Clear tool filter"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {categorizedExtraNav.length === 0 ? (
+                  <p className="px-2.5 py-2 text-[11px] text-[var(--text-muted)]">
+                    No matching tools
+                  </p>
+                ) : (
+                  categorizedExtraNav.map((group) => (
+                    <div key={group.title} className="space-y-0.5">
+                      <p className="px-2.5 pt-1 text-[10px] font-medium text-[var(--text-muted)]/85">
+                        {group.title}
+                      </p>
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = activeView === item.id;
+                        const isPinned = pinnedToolIds.includes(item.id);
+                        return (
+                          <div key={item.id} className="group flex items-center gap-0.5">
+                            <button
+                              onClick={() => {
+                                setActiveView(item.id);
+                                setMobileMenuOpen(false);
+                              }}
+                              className={`flex-1 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap min-w-0 cursor-pointer ${
+                                active
+                                  ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-bright)]"
+                                  : "text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 min-w-0">
+                                <Icon
+                                  className={`w-4 h-4 shrink-0 ${
+                                    active ? "text-[var(--color-accent)]" : ""
+                                  }`}
+                                />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              {item.badge !== undefined && item.badge > 0 && (
+                                <span className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => togglePinTool(item.id)}
+                              title={isPinned ? "Unpin tool" : "Pin to quick tools"}
+                              className={`p-1 rounded-md transition-opacity cursor-pointer shrink-0 ${
+                                isPinned
+                                  ? "text-[var(--color-accent)] opacity-100"
+                                  : "text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--color-accent)]"
+                              }`}
+                            >
+                              <Star className="w-3 h-3" fill={isPinned ? "currentColor" : "none"} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))
+                )}
               </div>
             )}
           </div>
@@ -3424,9 +3685,9 @@ export default function App() {
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0 h-full print:h-auto print:overflow-visible print:block">
+      <div className="flex-1 flex flex-col min-w-0 max-w-full overflow-x-hidden h-full print:h-auto print:overflow-visible print:block">
         {/* Clean Studio-Inspired Meridian Med Top Bar (3 calm zones) */}
-        <header className="h-13 shrink-0 px-2.5 sm:px-4 flex items-center justify-between gap-2 sm:gap-4 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)] transition-colors print:hidden">
+        <header className="h-13 shrink-0 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-4 border-b border-[var(--border-dim)] bg-[var(--bg-canvas)] transition-colors print:hidden min-w-0">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
             <button
               onClick={() => setMobileMenuOpen(true)}
@@ -3447,7 +3708,7 @@ export default function App() {
               )}
             </button>
 
-            <span className="inline-flex items-center gap-2 font-display text-[15px] sm:text-[16px] font-semibold tracking-tight whitespace-nowrap min-w-0">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 font-display text-[14px] sm:text-[16px] font-semibold tracking-tight whitespace-nowrap min-w-0 shrink">
               <img
                 src="/icon.svg"
                 alt="Meridian Med"
@@ -3455,23 +3716,50 @@ export default function App() {
               />
               <span className="truncate">Meridian Med</span>
             </span>
+
+            {sidebarOpen && (
+              <div className="hidden md:flex items-center gap-2 text-xs text-[var(--text-muted)] min-w-0">
+                <span aria-hidden="true">/</span>
+                <span className="font-medium text-[var(--text-primary)] truncate">
+                  {VIEW_FRIENDLY_LABELS[activeView] || activeView}
+                </span>
+              </div>
+            )}
           </div>
 
-          <nav className="hidden lg:flex items-center gap-5 text-[13px] font-medium text-[var(--text-muted)] min-w-0 overflow-x-auto no-scrollbar">
-            {topBarNavItems.map((item) => (
+          {!sidebarOpen ? (
+            <nav className="hidden lg:flex items-center gap-5 text-[13px] font-medium text-[var(--text-muted)] min-w-0 overflow-x-auto no-scrollbar">
+              {topBarNavItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveView(item.id)}
+                  className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeView === item.id
+                      ? "border-[var(--color-accent)] text-[var(--text-primary)] font-semibold"
+                      : "border-transparent hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {item.shortLabel}
+                </button>
+              ))}
+            </nav>
+          ) : (
+            <div className="hidden lg:flex flex-1 max-w-md mx-4">
               <button
-                key={item.id}
-                onClick={() => setActiveView(item.id)}
-                className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeView === item.id
-                    ? "border-[var(--color-accent)] text-[var(--text-primary)] font-semibold"
-                    : "border-transparent hover:text-[var(--text-primary)]"
-                }`}
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--border-bright)] text-xs text-[var(--text-muted)] transition-colors cursor-pointer"
               >
-                {item.shortLabel}
+                <span className="flex items-center gap-2 truncate">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Search notes, cases, anatomy, labs...</span>
+                </span>
+                <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono shrink-0">
+                  ⌘K
+                </kbd>
               </button>
-            ))}
-          </nav>
+            </div>
+          )}
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <TopBarFocusBadge
@@ -3480,18 +3768,30 @@ export default function App() {
                 setActiveView("study_lab");
               }}
             />
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              title="Command Palette (Ctrl/Cmd + K)"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-              <span className="hidden xl:inline">Jump</span>
-              <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono">
-                ⌘K
-              </kbd>
-            </button>
+            {!sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                title="Command Palette (Ctrl/Cmd + K)"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                <span className="hidden xl:inline">Search</span>
+                <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
+            {sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                title="Command Palette (Ctrl/Cmd + K)"
+                className="lg:hidden inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+            )}
 
             <SyncButton
               user={sync.user}
@@ -3503,6 +3803,8 @@ export default function App() {
               onRetrySync={sync.syncNow}
               onPullFromCloud={sync.pullLatestFromCloud}
               onPushToCloud={sync.forcePushAll}
+              pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
+              onOpenOfflineQueue={() => setActiveView("offline_backup")}
             />
 
             <button
@@ -3530,7 +3832,7 @@ export default function App() {
             <button
               onClick={() => setShowProfileModal(true)}
               title="Workspace settings & profile"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
               <span className="hidden md:inline max-w-[130px] truncate">{studentDisplay}</span>
@@ -3539,7 +3841,7 @@ export default function App() {
         </header>
 
         {/* Active View */}
-        <main className="flex-1 flex min-h-0 overflow-hidden print:overflow-visible print:block print:h-auto">
+        <main className="flex-1 flex min-h-0 min-w-0 w-full max-w-full overflow-hidden print:overflow-visible print:block print:h-auto">
           {activeView === "notebook" && activeSession && (
             <NotebookWorkspace
               profile={profile}
@@ -3733,6 +4035,7 @@ export default function App() {
               decks={decks}
               track={track}
               weakSpots={weakSpots}
+              exams={exams}
               focusedDeckJump={focusedDeckJump}
               onAddDeck={(deck) => setDecks((p) => [deck, ...p])}
               onAddCardToDeck={(deckId, card) =>
@@ -3769,6 +4072,7 @@ export default function App() {
           {activeView === "diagnostics_lab" && (
             <ClinicalDiagnosticsLab
               profile={profile}
+              jumpToModule={diagnosticsJumpTarget}
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
@@ -4019,7 +4323,13 @@ export default function App() {
             />
           )}
 
-          {activeView === "podcast_mode" && <AudioPodcastView />}
+          {activeView === "podcast_mode" && (
+            <AudioPodcastView
+              sources={sources}
+              resourceVault={resourceVault}
+              track={track}
+            />
+          )}
 
           {activeView === "peer_discussion" && <PeerDiscussionView />}
 
@@ -4443,6 +4753,21 @@ export default function App() {
           setFocusedDeckJump({ deckId, timestamp: Date.now() });
           setActiveView("recall");
         }}
+        pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
+        onOpenOfflineQueue={() => setActiveView("offline_backup")}
+        onOpenFormularyDrug={(drugName) => {
+          setWardJumpTarget({ subTab: "drugs", search: drugName, timestamp: Date.now() });
+          setActiveView("ward_log");
+        }}
+        onOpenDiagnosticsPreset={(drugs) => {
+          setDiagnosticsJumpTarget({
+            tab: "rx_advisor",
+            rxSubTab: "interactions",
+            presetDrugs: drugs,
+            timestamp: Date.now(),
+          });
+          setActiveView("diagnostics_lab");
+        }}
       />
 
       <ReadinessBriefingModal
@@ -4482,7 +4807,7 @@ export default function App() {
             deletedSessionUndo ? "bottom-16" : "bottom-5"
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+          <Check className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
           <span className="max-w-[260px] truncate">{globalToast}</span>
           <button
             type="button"

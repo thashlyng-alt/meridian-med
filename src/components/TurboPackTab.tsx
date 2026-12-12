@@ -295,7 +295,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Generator Card */}
-      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+      <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-[var(--color-accent)]" />
@@ -378,7 +378,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
                 type="button"
                 onClick={handleGenerate}
                 disabled={isGenerating || (!topic.trim() && !notes.trim())}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold transition-all shadow-sm disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold transition-all disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isGenerating ? (
                   <>
@@ -412,7 +412,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
       {/* Saved Turbo Packs Library */}
       {packs.length > 0 && (
-        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 shadow-sm space-y-3">
+        <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <History className="w-4 h-4 text-[var(--color-accent)]" />
@@ -472,7 +472,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
       {activePack && (
         <div className="space-y-5">
           {/* Header & One-Click Transfers */}
-          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="text-xs text-[var(--color-accent)] font-semibold">
@@ -529,7 +529,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 1. High-Yield Cheat Sheet */}
           {activePack.cheatSheet.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 text-[var(--color-accent)]" />
                 <h3 className="text-sm font-bold">High-Yield Cheat Sheet</h3>
@@ -561,7 +561,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 2. Interactive Cloze / Memorize Cards */}
           {activePack.clozeCards.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-3">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -632,7 +632,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 3. Podcast Audio Overview Player + Script */}
           {activePack.podcastScript.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Headphones className="w-4 h-4 text-[var(--color-accent)]" />
@@ -702,7 +702,7 @@ export const TurboPackTab: React.FC<TurboPackTabProps> = ({
 
           {/* 4. Quick Check Questions Preview */}
           {activePack.questions.length > 0 && (
-            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
               {(() => {
                 const answeredList = activePack.questions.filter((q) => quizAnswers[q.id] !== undefined);
                 const correctCount = answeredList.filter((q) => quizAnswers[q.id] === q.correctIndex).length;

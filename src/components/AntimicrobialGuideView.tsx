@@ -97,29 +97,29 @@ export const AntimicrobialGuideView: React.FC<{
   return (
     <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Pill className="w-3.5 h-3.5" />
             <span>Infectious Diseases & Pharmacology</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
             Antimicrobial Stewardship & Empiric Compass
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-sm text-[var(--text-muted)]">
             Syndrome-based empiric antibiotic regimens, pathogen spectrum coverage, and Hour-1 sepsis protocols.
           </p>
         </div>
 
         {/* Search */}
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-secondary)]" />
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search syndrome or antibiotic..."
-            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+            className="w-full md:w-64 pl-9 pr-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
           />
         </div>
       </div>
@@ -128,7 +128,7 @@ export const AntimicrobialGuideView: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Syndromes List Sidebar */}
         <div className="lg:col-span-4 space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+          <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2 tabular-nums">
             Clinical Infection Syndromes ({filtered.length})
           </h3>
           {filtered.map((syn) => {
@@ -137,19 +137,19 @@ export const AntimicrobialGuideView: React.FC<{
               <div
                 key={syn.id}
                 onClick={() => setSelectedSyndrome(syn)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   isSelected
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{syn.name}</span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[var(--surface-hover)] text-[var(--color-accent)]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">{syn.name}</span>
+                  <span className="text-[11px] font-medium text-[var(--color-accent)] shrink-0">
                     {syn.severity}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   {syn.commonPathogens.slice(0, 2).join(", ")}
                 </p>
               </div>
@@ -158,13 +158,13 @@ export const AntimicrobialGuideView: React.FC<{
         </div>
 
         {/* Selected Syndrome Details */}
-        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+        <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
             <div>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+              <span className="text-xs font-medium text-[var(--color-accent)]">
                 Acquired Infection · {selectedSyndrome.severity}
               </span>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+              <h2 className="text-xl font-semibold text-[var(--text-primary)] mt-1">
                 {selectedSyndrome.name}
               </h2>
             </div>
@@ -173,10 +173,10 @@ export const AntimicrobialGuideView: React.FC<{
               type="button"
               onClick={() => handleSaveCard(selectedSyndrome)}
               disabled={savedStatus[selectedSyndrome.id]}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 border ${
                 savedStatus[selectedSyndrome.id]
-                  ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                  : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
               }`}
             >
               {savedStatus[selectedSyndrome.id] ? (
@@ -190,39 +190,32 @@ export const AntimicrobialGuideView: React.FC<{
 
           {/* Pathogen Spectrum */}
           <div className="space-y-1.5">
-            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            <span className="text-xs font-semibold text-[var(--text-muted)] block">
               Predominant Causative Pathogens
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedSyndrome.commonPathogens.map((path, idx) => (
-                <span
-                  key={idx}
-                  className="px-3 py-1 rounded-full text-xs font-mono font-medium bg-[var(--surface-hover)] border border-[var(--border-color)] text-[var(--text-primary)]"
-                >
-                  {path}
-                </span>
-              ))}
-            </div>
+            <p className="text-xs font-mono text-[var(--text-primary)] bg-[var(--bg-elevated)] border border-[var(--border-dim)] rounded-xl px-3.5 py-2.5 leading-relaxed">
+              {selectedSyndrome.commonPathogens.join(" · ")}
+            </p>
           </div>
 
           {/* First Line Empiric Therapy */}
           <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 space-y-1.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
+            <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>First-Line Empiric Antimicrobial Regimen</span>
             </div>
-            <p className="text-sm font-mono font-bold text-[var(--text-primary)]">
+            <p className="text-sm font-mono font-semibold text-[var(--text-primary)]">
               {selectedSyndrome.firstLineTherapy}
             </p>
-            <div className="text-xs text-[var(--text-secondary)] font-sans pt-1">
-              <strong>Duration of Therapy:</strong> {selectedSyndrome.duration}
+            <div className="text-xs text-[var(--text-muted)] pt-1">
+              <strong className="text-[var(--text-primary)]">Duration of Therapy:</strong> {selectedSyndrome.duration}
             </div>
           </div>
 
           {/* Penicillin Allergy Alternative */}
           <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 space-y-1.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5" />
+            <div className="text-xs font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               <span>Severe Penicillin Allergy Alternative</span>
             </div>
             <p className="text-xs font-mono font-semibold text-[var(--text-primary)]">
@@ -232,11 +225,11 @@ export const AntimicrobialGuideView: React.FC<{
 
           {/* Clinical Pearls */}
           <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" />
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+              <Sparkles className="w-4 h-4 shrink-0" />
               <span>Infectious Disease Attending Pearl</span>
             </div>
-            <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+            <p className="text-xs text-[var(--text-primary)] leading-relaxed">
               {selectedSyndrome.clinicalPearls}
             </p>
           </div>

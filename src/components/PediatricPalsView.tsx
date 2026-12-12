@@ -199,31 +199,31 @@ export const PediatricPalsView: React.FC<{
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5 animate-fadeIn">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <Baby className="w-3.5 h-3.5" />
             <span>Pediatric Clinical Medicine</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-            Pediatric Resuscitation & Milestones Toolkit
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
+            Pediatric Resuscitation &amp; Milestones Toolkit
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
+          <p className="text-xs sm:text-sm text-[var(--text-muted)]">
             Broselow-aligned PALS emergency weight and drug dosing, alongside developmental red flag surveillance.
           </p>
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-1">
+        <div className="flex items-center rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-1 overflow-x-auto no-scrollbar shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("resus")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "resus"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
@@ -232,10 +232,10 @@ export const PediatricPalsView: React.FC<{
           <button
             type="button"
             onClick={() => setActiveTab("milestones")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "milestones"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Baby className="w-3.5 h-3.5" />
@@ -246,16 +246,16 @@ export const PediatricPalsView: React.FC<{
 
       {/* PALS Resuscitation Tab */}
       {activeTab === "resus" && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Controls Card */}
-          <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h3 className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
                   <Calculator className="w-4 h-4 text-[var(--color-accent)]" />
-                  <span>Patient Demographics & Weight Calculator</span>
+                  <span>Patient Demographics &amp; Weight Calculator</span>
                 </h3>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   Uses the validated pediatric formula: Weight (kg) = (Age in years + 4) × 2
                 </p>
               </div>
@@ -265,10 +265,10 @@ export const PediatricPalsView: React.FC<{
                   type="button"
                   onClick={handleSaveResusCard}
                   disabled={savedStatus.resus}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                     savedStatus.resus
-                      ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                      : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                      ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                      : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                   }`}
                 >
                   {savedStatus.resus ? <CheckCircle2 className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
@@ -277,9 +277,9 @@ export const PediatricPalsView: React.FC<{
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1 tabular-nums">
                   Age in Years ({ageYears} yo)
                 </label>
                 <input
@@ -293,7 +293,7 @@ export const PediatricPalsView: React.FC<{
                   }}
                   className="w-full accent-[var(--color-accent)] cursor-pointer"
                 />
-                <div className="flex justify-between text-[11px] font-mono text-[var(--text-secondary)] mt-1">
+                <div className="flex justify-between text-[11px] font-mono tabular-nums text-[var(--text-muted)] mt-1">
                   <span>1 yo</span>
                   <span>6 yo</span>
                   <span>12 yo</span>
@@ -301,7 +301,7 @@ export const PediatricPalsView: React.FC<{
               </div>
 
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-1">
+                <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">
                   Exact Scale Weight (Optional Override)
                 </label>
                 <div className="relative">
@@ -310,9 +310,9 @@ export const PediatricPalsView: React.FC<{
                     value={customWeight}
                     onChange={(e) => setCustomWeight(e.target.value)}
                     placeholder={`Estimated: ${calculatedWeight} kg`}
-                    className="w-full px-3 py-1.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                   />
-                  <span className="absolute right-3 top-2 text-xs text-[var(--text-secondary)] font-mono">
+                  <span className="absolute right-3 top-2.5 text-xs text-[var(--text-muted)] font-mono">
                     kg
                   </span>
                 </div>
@@ -320,16 +320,16 @@ export const PediatricPalsView: React.FC<{
 
               <div className="p-3 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 flex items-center justify-between">
                 <div>
-                  <span className="block text-[11px] font-bold text-[var(--color-accent)] uppercase">
+                  <span className="block text-[11px] font-semibold text-[var(--color-accent)]">
                     Calculated Weight
                   </span>
-                  <span className="text-2xl font-mono font-bold text-[var(--text-primary)]">
+                  <span className="text-2xl font-mono tabular-nums font-bold text-[var(--text-primary)]">
                     {palsData.weightKg} kg
                   </span>
                 </div>
-                <div className="text-right text-[11px] font-mono text-[var(--text-secondary)]">
+                <div className="text-right text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                   <span>Systolic 5th %ile:</span>
-                  <span className="block font-bold text-[var(--text-primary)]">≥ {palsData.minSystolic} mmHg</span>
+                  <span className="block font-semibold text-[var(--text-primary)]">≥ {palsData.minSystolic} mmHg</span>
                 </div>
               </div>
             </div>
@@ -338,77 +338,77 @@ export const PediatricPalsView: React.FC<{
           {/* Dosing & Equipment Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Airway & Tube Sizing */}
-            <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-3">
-              <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2 text-[var(--text-primary)]">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="flex items-center gap-2 border-b border-[var(--border-dim)] pb-2 text-[var(--text-primary)]">
                 <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                <h4 className="text-sm font-bold">Airway & ETT Equipment</h4>
+                <h4 className="text-sm font-semibold">Airway &amp; ETT Equipment</h4>
               </div>
-              <div className="space-y-2 text-xs font-mono">
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Uncuffed ETT:</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.ettUncuffed} mm ID</span>
+              <div className="space-y-2 text-xs font-mono tabular-nums">
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Uncuffed ETT:</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.ettUncuffed} mm ID</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Cuffed ETT:</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.ettCuffed} mm ID</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Cuffed ETT:</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.ettCuffed} mm ID</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Depth at Lip:</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.ettDepth} cm</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Depth at Lip:</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.ettDepth} cm</span>
                 </div>
-                <div className="text-[11px] text-[var(--text-secondary)] font-sans pt-1">
+                <div className="text-[11px] text-[var(--text-muted)] font-sans pt-1">
                   Formula: Uncuffed = (Age/4) + 4 · Depth = ETT × 3
                 </div>
               </div>
             </div>
 
             {/* Defibrillation & Resus Energy */}
-            <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-3">
-              <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2 text-[var(--text-primary)]">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="flex items-center gap-2 border-b border-[var(--border-dim)] pb-2 text-[var(--text-primary)]">
                 <Zap className="w-4 h-4 text-amber-500" />
-                <h4 className="text-sm font-bold">Defibrillation Joules</h4>
+                <h4 className="text-sm font-semibold">Defibrillation Joules</h4>
               </div>
-              <div className="space-y-2 text-xs font-mono">
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">1st Shock (2 J/kg):</span>
-                  <span className="font-bold text-amber-600 dark:text-amber-400">{palsData.defibFirst} Joules</span>
+              <div className="space-y-2 text-xs font-mono tabular-nums">
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">1st Shock (2 J/kg):</span>
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">{palsData.defibFirst} Joules</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Subsequent (4 J/kg):</span>
-                  <span className="font-bold text-rose-600 dark:text-rose-400">{palsData.defibSubsequent} Joules</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Subsequent (4 J/kg):</span>
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">{palsData.defibSubsequent} Joules</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Sync Cardioversion (1 J/kg):</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.cardioversion} Joules</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Sync Cardioversion (1 J/kg):</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.cardioversion} Joules</span>
                 </div>
-                <div className="text-[11px] text-[var(--text-secondary)] font-sans pt-1">
+                <div className="text-[11px] text-[var(--text-muted)] font-sans pt-1">
                   Max subsequent shock is 10 J/kg or adult max (200 J).
                 </div>
               </div>
             </div>
 
             {/* Emergency Drugs & Fluids */}
-            <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-5 shadow-sm space-y-3">
-              <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2 text-[var(--text-primary)]">
+            <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="flex items-center gap-2 border-b border-[var(--border-dim)] pb-2 text-[var(--text-primary)]">
                 <Syringe className="w-4 h-4 text-rose-500" />
-                <h4 className="text-sm font-bold">Emergency Drugs & Fluids</h4>
+                <h4 className="text-sm font-semibold">Emergency Drugs &amp; Fluids</h4>
               </div>
-              <div className="space-y-2 text-xs font-mono">
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Epi (1:10,000 IV/IO):</span>
-                  <span className="font-bold text-rose-600">{palsData.epiVolMl} mL ({palsData.epiDoseMg} mg)</span>
+              <div className="space-y-2 text-xs font-mono tabular-nums">
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Epi (1:10,000 IV/IO):</span>
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">{palsData.epiVolMl} mL ({palsData.epiDoseMg} mg)</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Fluid Bolus (20 mL/kg):</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.fluidBolus} mL Saline</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Fluid Bolus (20 mL/kg):</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.fluidBolus} mL Saline</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">D10W for Hypoglycemia:</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.d10wMl} mL (2 mL/kg)</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">D10W Hypoglycemia:</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.d10wMl} mL (2 mL/kg)</span>
                 </div>
-                <div className="flex justify-between p-2 rounded-lg bg-[var(--surface-hover)]">
-                  <span className="text-[var(--text-secondary)]">Amiodarone (5 mg/kg):</span>
-                  <span className="font-bold text-[var(--text-primary)]">{palsData.amiodaroneMg} mg</span>
+                <div className="flex justify-between p-2 rounded-lg bg-[var(--bg-elevated)]">
+                  <span className="text-[var(--text-muted)]">Amiodarone (5 mg/kg):</span>
+                  <span className="font-semibold text-[var(--text-primary)]">{palsData.amiodaroneMg} mg</span>
                 </div>
               </div>
             </div>
@@ -418,27 +418,27 @@ export const PediatricPalsView: React.FC<{
 
       {/* Developmental Milestones Tab */}
       {activeTab === "milestones" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Milestone Age Picker */}
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
               Developmental Screening Stages
             </h3>
             {MILESTONES_DATA.map((m) => (
               <div
                 key={m.ageLabel}
                 onClick={() => setSelectedMilestone(m)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedMilestone.ageLabel === m.ageLabel
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{m.ageLabel}</span>
-                  <span className="text-xs text-rose-500 font-semibold">{m.redFlags.length} Red Flags</span>
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">{m.ageLabel}</span>
+                  <span className="text-xs text-rose-500 font-medium tabular-nums">{m.redFlags.length} Red Flags</span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   {m.grossMotor[0]} · {m.speechLanguage[0]}
                 </p>
               </div>
@@ -446,13 +446,13 @@ export const PediatricPalsView: React.FC<{
           </div>
 
           {/* Milestone Details Card */}
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   Developmental Assessment
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
                   Milestones at {selectedMilestone.ageLabel}
                 </h2>
               </div>
@@ -460,10 +460,10 @@ export const PediatricPalsView: React.FC<{
                 type="button"
                 onClick={() => handleSaveMilestoneCard(selectedMilestone)}
                 disabled={savedStatus[selectedMilestone.ageLabel]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                   savedStatus[selectedMilestone.ageLabel]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedMilestone.ageLabel] ? <CheckCircle2 className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
@@ -474,8 +474,8 @@ export const PediatricPalsView: React.FC<{
             {/* 4 Spheres of Development */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Gross Motor */}
-              <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h4 className="text-xs font-semibold text-[var(--color-accent)]">
                   1. Gross Motor
                 </h4>
                 <ul className="text-xs text-[var(--text-primary)] space-y-1 list-disc list-inside">
@@ -486,9 +486,9 @@ export const PediatricPalsView: React.FC<{
               </div>
 
               {/* Fine Motor & Vision */}
-              <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
-                  2. Fine Motor & Vision
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h4 className="text-xs font-semibold text-[var(--color-accent)]">
+                  2. Fine Motor &amp; Vision
                 </h4>
                 <ul className="text-xs text-[var(--text-primary)] space-y-1 list-disc list-inside">
                   {selectedMilestone.fineMotor.map((item, idx) => (
@@ -498,9 +498,9 @@ export const PediatricPalsView: React.FC<{
               </div>
 
               {/* Speech & Language */}
-              <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
-                  3. Speech & Hearing
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h4 className="text-xs font-semibold text-[var(--color-accent)]">
+                  3. Speech &amp; Hearing
                 </h4>
                 <ul className="text-xs text-[var(--text-primary)] space-y-1 list-disc list-inside">
                   {selectedMilestone.speechLanguage.map((item, idx) => (
@@ -510,9 +510,9 @@ export const PediatricPalsView: React.FC<{
               </div>
 
               {/* Social & Emotional */}
-              <div className="p-4 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
-                  4. Social & Adaptive
+              <div className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
+                <h4 className="text-xs font-semibold text-[var(--color-accent)]">
+                  4. Social &amp; Adaptive
                 </h4>
                 <ul className="text-xs text-[var(--text-primary)] space-y-1 list-disc list-inside">
                   {selectedMilestone.socialEmotional.map((item, idx) => (
@@ -524,8 +524,8 @@ export const PediatricPalsView: React.FC<{
 
             {/* Red Flags Alert Box */}
             <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-rose-600 uppercase tracking-wider">
-                <AlertTriangle className="w-4 h-4 text-rose-600" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                <AlertTriangle className="w-4 h-4" />
                 <span>Developmental Red Flags Requiring Referral</span>
               </div>
               <ul className="text-xs text-[var(--text-primary)] space-y-1 list-disc list-inside">

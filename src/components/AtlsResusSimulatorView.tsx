@@ -59,15 +59,15 @@ export const AtlsResusSimulatorView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-8 animate-fadeIn">
+    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
       {/* Header */}
-      <div className="border-b border-[var(--border-color)] pb-6">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-rose-500/10 text-rose-600 mb-2">
+      <div className="border-b border-[var(--border-dim)] pb-4">
+        <div className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 mb-1">
           <ShieldAlert className="w-3.5 h-3.5" />
           <span>Emergency & Trauma Life Support</span>
         </div>
-        <h1 className="text-2xl font-bold text-[var(--text-primary)]">ATLS ABCDE Resuscitation Simulator</h1>
-        <p className="text-sm text-[var(--text-secondary)] mt-1">Manage critical trauma scenarios, prioritize ABCDE resuscitation, and master advanced trauma life support protocols.</p>
+        <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">ATLS ABCDE Resuscitation Simulator</h1>
+        <p className="text-sm text-[var(--text-muted)] mt-1">Manage critical trauma scenarios, prioritize ABCDE resuscitation, and master advanced trauma life support protocols.</p>
       </div>
 
       <div className="space-y-6">
@@ -76,40 +76,40 @@ export const AtlsResusSimulatorView: React.FC = () => {
           const isRev = revealed[c.id];
 
           return (
-            <div key={c.id} className="rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+            <div key={c.id} className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
                 <div>
-                  <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
-                    Trauma Case #{idx + 1}
+                  <span className="text-xs font-medium text-[var(--color-accent)] tabular-nums">
+                    Trauma Case #{idx + 1} · {c.priorityStep}
                   </span>
-                  <h3 className="text-lg font-bold text-[var(--text-primary)] mt-1">{c.title}</h3>
+                  <h3 className="text-lg font-semibold text-[var(--text-primary)] mt-1">{c.title}</h3>
                 </div>
-                {/* Vitals badge */}
-                <div className="grid grid-cols-4 gap-2 font-mono text-xs">
-                  <div className="p-2 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                    <span className="block text-[var(--text-secondary)]">HR</span>
-                    <span className="font-bold text-rose-600">{c.vitals.hr}</span>
+                {/* Vitals strip */}
+                <div className="grid grid-cols-4 gap-2 font-mono tabular-nums text-xs shrink-0">
+                  <div className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                    <span className="block text-[11px] font-sans text-[var(--text-muted)]">HR</span>
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">{c.vitals.hr}</span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                    <span className="block text-[var(--text-secondary)]">BP</span>
-                    <span className="font-bold text-rose-600">{c.vitals.bp}</span>
+                  <div className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                    <span className="block text-[11px] font-sans text-[var(--text-muted)]">BP</span>
+                    <span className="font-semibold text-rose-600 dark:text-rose-400">{c.vitals.bp}</span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                    <span className="block text-[var(--text-secondary)]">SpO2</span>
-                    <span className="font-bold text-amber-600">{c.vitals.spo2}</span>
+                  <div className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                    <span className="block text-[11px] font-sans text-[var(--text-muted)]">SpO2</span>
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">{c.vitals.spo2}</span>
                   </div>
-                  <div className="p-2 rounded-lg bg-[var(--surface-hover)] border border-[var(--border-color)] text-center">
-                    <span className="block text-[var(--text-secondary)]">GCS</span>
-                    <span className="font-bold text-[var(--text-primary)]">{c.vitals.gcs}</span>
+                  <div className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-center">
+                    <span className="block text-[11px] font-sans text-[var(--text-muted)]">GCS</span>
+                    <span className="font-semibold text-[var(--text-primary)]">{c.vitals.gcs}</span>
                   </div>
                 </div>
               </div>
 
-              <p className="text-base text-[var(--text-primary)] font-serif leading-relaxed">{c.scenario}</p>
+              <p className="text-sm sm:text-base text-[var(--text-primary)] leading-relaxed">{c.scenario}</p>
 
               <div className="space-y-2.5">
                 {c.options.map((opt, optIdx) => {
-                  let btnStyle = "border-[var(--border-color)] bg-[var(--surface-hover)] text-[var(--text-primary)]";
+                  let btnStyle = "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--color-accent)]";
                   if (isRev) {
                     if (optIdx === c.correctIndex) {
                       btnStyle = "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold";
@@ -137,14 +137,14 @@ export const AtlsResusSimulatorView: React.FC = () => {
               </div>
 
               {isRev && (
-                <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/40 p-4 space-y-3 mt-4 animate-fadeIn">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
-                    <Activity className="w-4 h-4" />
+                <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-3 mt-4 animate-fadeIn">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
+                    <Activity className="w-4 h-4 shrink-0" />
                     <span>ATLS Protocol Rationale & Pearl</span>
                   </div>
                   <p className="text-sm text-[var(--text-primary)] leading-relaxed">{c.explanation}</p>
-                  <div className="pt-2 border-t border-[var(--color-accent)]/20 text-xs font-medium text-[var(--text-secondary)]">
-                    <span className="font-bold text-[var(--color-accent)]">Trauma Pearl:</span> {c.pearl}
+                  <div className="pt-2 border-t border-[var(--color-accent)]/20 text-xs font-medium text-[var(--text-muted)]">
+                    <span className="font-semibold text-[var(--color-accent)]">Trauma Pearl:</span> {c.pearl}
                   </div>
                 </div>
               )}

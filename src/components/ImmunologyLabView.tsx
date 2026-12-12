@@ -166,31 +166,31 @@ export const ImmunologyLabView: React.FC<{
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-6 space-y-6 animate-fadeIn">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5 animate-fadeIn">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-color)] pb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--border-dim)] pb-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-[var(--color-accent-soft)] text-[var(--color-accent)] mb-1">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] mb-1">
             <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Preclinical Basic Sciences & Immunology</span>
+            <span>Preclinical Basic Sciences · Immunology</span>
           </div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-            Immunology & Hypersensitivity Reactions Lab
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-[var(--text-primary)]">
+            Immunology &amp; Hypersensitivity Reactions Lab
           </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Gell & Coombs Types I–IV hypersensitivity mechanisms and primary immunodeficiency diagnostic profiles.
+          <p className="text-xs sm:text-sm text-[var(--text-muted)]">
+            Gell &amp; Coombs Types I–IV hypersensitivity mechanisms and primary immunodeficiency diagnostic profiles.
           </p>
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex items-center rounded-xl border border-[var(--border-color)] bg-[var(--surface-color)] p-1">
+        <div className="flex items-center rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-1 overflow-x-auto no-scrollbar shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab("hypersensitivity")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "hypersensitivity"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -199,10 +199,10 @@ export const ImmunologyLabView: React.FC<{
           <button
             type="button"
             onClick={() => setActiveTab("immunodeficiency")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeTab === "immunodeficiency"
-                ? "bg-[var(--color-accent)] text-white shadow-sm"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--color-accent)] text-white"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -213,29 +213,29 @@ export const ImmunologyLabView: React.FC<{
 
       {/* Hypersensitivity Tab */}
       {activeTab === "hypersensitivity" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Types List */}
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
-              Gell & Coombs Classification
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
+              Gell &amp; Coombs Classification
             </h3>
             {HYPERSENSITIVITY_TYPES.map((h) => (
               <div
                 key={h.type}
                 onClick={() => setSelectedHyper(h)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedHyper.type === h.type
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-[var(--text-primary)]">{h.type}</span>
-                  <span className="text-[11px] font-mono font-bold text-[var(--color-accent)]">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">{h.type}</span>
+                  <span className="text-[11px] font-mono font-semibold text-[var(--color-accent)]">
                     {h.name.split(" ")[0]}
                   </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">
                   {h.mediator}
                 </p>
               </div>
@@ -243,13 +243,13 @@ export const ImmunologyLabView: React.FC<{
           </div>
 
           {/* Selected Type Details */}
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   {selectedHyper.type} Hypersensitivity
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
                   {selectedHyper.name}
                 </h2>
               </div>
@@ -258,10 +258,10 @@ export const ImmunologyLabView: React.FC<{
                 type="button"
                 onClick={() => handleSaveHyperCard(selectedHyper)}
                 disabled={savedStatus[selectedHyper.type]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                   savedStatus[selectedHyper.type]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedHyper.type] ? (
@@ -275,20 +275,20 @@ export const ImmunologyLabView: React.FC<{
 
             {/* Mediator & Mechanism */}
             <div className="space-y-3">
-              <div className="p-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)] block">
+              <div className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+                <span className="text-xs font-semibold text-[var(--color-accent)] block">
                   Immune Mediator
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif leading-relaxed">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedHyper.mediator}
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)] block">
+              <div className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+                <span className="text-xs font-semibold text-[var(--color-accent)] block">
                   Pathophysiological Mechanism
                 </span>
-                <p className="text-xs text-[var(--text-primary)] font-serif leading-relaxed">
+                <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                   {selectedHyper.mechanism}
                 </p>
               </div>
@@ -296,14 +296,14 @@ export const ImmunologyLabView: React.FC<{
 
             {/* Classic Clinical Examples */}
             <div className="space-y-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <span className="text-xs font-semibold text-[var(--text-muted)] block">
                 Classic Clinical Disease Examples
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {selectedHyper.classicExamples.map((ex, idx) => (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] flex items-start gap-2"
+                    className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] flex items-start gap-2"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
                     <span>{ex}</span>
@@ -314,11 +314,11 @@ export const ImmunologyLabView: React.FC<{
 
             {/* Board Pearl */}
             <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
                 <Sparkles className="w-4 h-4" />
-                <span>Preclinical Immunology Board Pearl</span>
+                <span>Preclinical Immunology Pearl</span>
               </div>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedHyper.pearl}
               </p>
             </div>
@@ -328,34 +328,34 @@ export const ImmunologyLabView: React.FC<{
 
       {/* Primary Immunodeficiencies Tab */}
       {activeTab === "immunodeficiency" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)] mb-2">
               Immunodeficiency Syndromes
             </h3>
             {PRIMARY_IMMUNODEFICIENCIES.map((pid) => (
               <div
                 key={pid.name}
                 onClick={() => setSelectedPid(pid)}
-                className={`p-3.5 rounded-2xl border cursor-pointer transition space-y-1 ${
+                className={`p-3.5 rounded-xl border cursor-pointer transition space-y-1 ${
                   selectedPid.name === pid.name
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/30 shadow-sm"
-                    : "border-[var(--border-color)] bg-[var(--surface-color)] hover:border-[var(--color-accent)]/50"
+                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]/35"
+                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)]/50"
                 }`}
               >
-                <h4 className="text-sm font-bold text-[var(--text-primary)]">{pid.name}</h4>
-                <p className="text-xs text-[var(--text-secondary)] line-clamp-1">{pid.defect}</p>
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">{pid.name}</h4>
+                <p className="text-xs text-[var(--text-muted)] line-clamp-1">{pid.defect}</p>
               </div>
             ))}
           </div>
 
-          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-color)] bg-[var(--surface-color)] p-6 shadow-sm space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-color)] pb-4">
+          <div className="lg:col-span-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-dim)] pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)]">
+                <span className="text-xs font-medium text-[var(--color-accent)]">
                   {selectedPid.inheritance}
                 </span>
-                <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1">
+                <h2 className="font-display text-xl font-semibold text-[var(--text-primary)] mt-0.5">
                   {selectedPid.name}
                 </h2>
               </div>
@@ -364,10 +364,10 @@ export const ImmunologyLabView: React.FC<{
                 type="button"
                 onClick={() => handleSavePidCard(selectedPid)}
                 disabled={savedStatus[selectedPid.name]}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition cursor-pointer whitespace-nowrap shrink-0 ${
                   savedStatus[selectedPid.name]
-                    ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                    : "bg-[var(--surface-hover)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                    : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
                 }`}
               >
                 {savedStatus[selectedPid.name] ? (
@@ -379,24 +379,24 @@ export const ImmunologyLabView: React.FC<{
               </button>
             </div>
 
-            <div className="p-3.5 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] space-y-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)] block">
-                Molecular & Genetic Defect
+            <div className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-1">
+              <span className="text-xs font-semibold text-[var(--color-accent)] block">
+                Molecular &amp; Genetic Defect
               </span>
-              <p className="text-xs text-[var(--text-primary)] font-serif leading-relaxed">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedPid.defect}
               </p>
             </div>
 
             <div className="space-y-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <span className="text-xs font-semibold text-[var(--text-muted)] block">
                 Cardinal Clinical Presentation
               </span>
               <div className="space-y-1.5">
                 {selectedPid.cardinalFeatures.map((feat, idx) => (
                   <div
                     key={idx}
-                    className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--surface-hover)] text-xs text-[var(--text-primary)] font-serif"
+                    className="p-3 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]"
                   >
                     {feat}
                   </div>
@@ -405,20 +405,20 @@ export const ImmunologyLabView: React.FC<{
             </div>
 
             <div className="p-3.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 space-y-1">
-              <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 block">
+              <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 block">
                 Gold-Standard Diagnostic Test
               </span>
-              <p className="text-xs text-[var(--text-primary)] font-mono font-bold">
+              <p className="text-xs text-[var(--text-primary)] font-mono font-semibold">
                 {selectedPid.diagnosticTest}
               </p>
             </div>
 
             <div className="rounded-xl border border-[var(--color-accent)]/30 bg-[var(--color-accent-soft)]/30 p-4 space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-accent)] uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-accent)]">
                 <Sparkles className="w-4 h-4" />
                 <span>Preclinical Immunology Pearl</span>
               </div>
-              <p className="text-xs text-[var(--text-primary)] leading-relaxed font-serif">
+              <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                 {selectedPid.pearl}
               </p>
             </div>

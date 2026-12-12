@@ -55,7 +55,14 @@ import {
   getCourseMeta,
   getTermMeta,
 } from "../data/seedData";
-import { extractAnyFile } from "../utils/fileVault";
+import {
+  extractAnyFile,
+  formatBytes,
+  getVaultFilePayload,
+  saveVaultFilePayload,
+  type PageTextChunk,
+  type VaultBookmark,
+} from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
 
 interface CoursesHubProps {
@@ -96,11 +103,21 @@ interface CoursesHubProps {
 
 interface QueuedCourseFile {
   localId: string;
+  rawFile?: File;
   fileName: string;
+  mimeType: string;
   sizeBytes: number;
   title: string;
   content: string;
+  fullText?: string;
+  numPages?: number;
+  bookmarks?: VaultBookmark[];
+  pageTexts?: PageTextChunk[];
   kind: CourseResourceKind;
+  suggestedCourseId?: CourseId;
+  suggestedCaseId?: string;
+  aiSynopsis?: string;
+  isDuplicate?: boolean;
   status: "pending" | "extracting" | "ready" | "error";
   progressDone?: number;
   progressTotal?: number;
@@ -205,6 +222,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [upContent, setUpContent] = useState("");
   const [queuedFiles, setQueuedFiles] = useState<QueuedCourseFile[]>([]);
   const [fileReading, setFileReading] = useState(false);
+  const [smartOrganizingQueue, setSmartOrganizingQueue] = useState(false);
 
   // Course Studio AI (Quiz / Brief / Flashcards / Sort Into Cases)
   const [studioLoading, setStudioLoading] = useState(false);
@@ -411,15 +429,25 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     setFileReading(true);
 
     const baseId = Date.now();
-    const initialEntries: QueuedCourseFile[] = files.map((file, idx) => ({
-      localId: `qf-${baseId}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      fileName: file.name,
-      sizeBytes: file.size,
-      title: file.name.replace(/\.[^/.]+$/, "") || file.name,
-      content: "",
-      kind: guessKindFromName(file.name, upKind),
-      status: "pending",
-    }));
+    const initialEntries: QueuedCourseFile[] = files.map((file, idx) => {
+      const isDuplicate = uploads.some(
+        (u) =>
+          (u.fileName && u.fileName.toLowerCase() === file.name.toLowerCase() && u.sizeBytes === file.size) ||
+          u.title.toLowerCase().trim() === file.name.replace(/\.[^/.]+$/, "").toLowerCase().trim()
+      );
+      return {
+        localId: `qf-${baseId}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        rawFile: file,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        title: file.name.replace(/\.[^/.]+$/, "") || file.name,
+        content: "",
+        kind: guessKindFromName(file.name, upKind),
+        isDuplicate,
+        status: "pending",
+      };
+    });
 
     setQueuedFiles((prev) => [...prev, ...initialEntries]);
 
@@ -435,7 +463,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
         try {
           const parsed = await extractAnyFile(file, {
-            maxPdfPages: 60,
+            maxPdfPages: 2500,
             onProgress: (done, total) => {
               setQueuedFiles((prev) =>
                 prev.map((q) =>
@@ -453,7 +481,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 ? {
                     ...q,
                     title: parsed.title || q.title,
+                    mimeType: parsed.mimeType || q.mimeType,
                     content: extractedText,
+                    fullText: parsed.fullText,
+                    numPages: parsed.numPages,
+                    bookmarks: parsed.bookmarks,
+                    pageTexts: parsed.pageTexts,
                     status: "ready",
                     progressDone: parsed.numPages || q.progressTotal || 1,
                     progressTotal: parsed.numPages || q.progressTotal || 1,
@@ -483,23 +516,121 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     }
   };
 
-  const handleSaveUpload = (e: React.FormEvent) => {
+  const handleSmartOrganizeQueued = async () => {
+    const ready = queuedFiles.filter((q) => q.status === "ready");
+    if (ready.length === 0 || !navigator.onLine) return;
+    setSmartOrganizingQueue(true);
+    try {
+      const courseDefs = allCourses.map((c) => ({
+        id: c.id,
+        title: c.title,
+        shortTitle: c.shortTitle,
+      }));
+      const caseDefs = cases.slice(0, 40).map((c) => ({ id: c.id, title: c.title }));
+
+      for (const item of ready) {
+        const resp = await fetch("/api/ai/classify-upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: item.fileName,
+            sampleText: item.content.slice(0, 4500),
+            outlineTitles: (item.bookmarks || []).slice(0, 20).map((b) => b.title),
+            courses: courseDefs,
+            cases: caseDefs,
+          }),
+        });
+        if (!resp.ok) continue;
+        const data = await resp.json();
+        setQueuedFiles((prev) =>
+          prev.map((q) =>
+            q.localId === item.localId
+              ? {
+                  ...q,
+                  title: data.cleanTitle?.trim() || q.title,
+                  kind: (["lecture_notes", "learning_objectives", "resource", "case_notes"].includes(
+                    data.suggestedKind
+                  )
+                    ? data.suggestedKind
+                    : q.kind) as CourseResourceKind,
+                  suggestedCourseId: data.suggestedCourseId || undefined,
+                  suggestedCaseId: data.suggestedCaseId || undefined,
+                  aiSynopsis: data.synopsis || undefined,
+                }
+              : q
+          )
+        );
+      }
+      setSortToast("Smart Ingest tagged your queued files!");
+    } catch {
+      setStudioError("Could not auto-tag queued files.");
+    } finally {
+      setSmartOrganizingQueue(false);
+    }
+  };
+
+  const handleDownloadCourseUpload = async (u: CourseUpload) => {
+    if (u.vaultId) {
+      const payload = await getVaultFilePayload(u.vaultId);
+      if (payload?.blob) {
+        const url = URL.createObjectURL(payload.blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = u.fileName || `${u.title}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        return;
+      }
+    }
+    const blob = new Blob([u.content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 40) || "notes"}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const handleSaveUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     const readyQueued = queuedFiles.filter(
       (q) => q.status === "ready" && q.title.trim() && q.content.trim()
     );
 
     if (readyQueued.length > 0) {
-      readyQueued.forEach((item) => {
+      for (const item of readyQueued) {
+        let vaultId: string | undefined;
+        if (item.rawFile) {
+          const candidateId = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const saved = await saveVaultFilePayload(
+            candidateId,
+            item.rawFile,
+            item.fullText || item.content,
+            item.pageTexts
+          );
+          if (saved) vaultId = candidateId;
+        }
+        const targetCourse = item.suggestedCourseId || upCourse;
+        const targetCaseId = item.suggestedCaseId || upCaseId || undefined;
         onAddUpload({
-          courseId: upCourse,
+          courseId: targetCourse,
           kind: item.kind,
           termPeriod: upTerm,
-          caseId: upCaseId || undefined,
+          caseId: targetCaseId,
           title: item.title.trim(),
           content: item.content.trim().slice(0, 40000),
+          vaultId,
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          sizeBytes: item.sizeBytes,
+          numPages: item.numPages,
+          bookmarks: item.bookmarks?.slice(0, 120),
         });
-      });
+      }
       if (upTitle.trim() && upContent.trim()) {
         onAddUpload({
           courseId: upCourse,
@@ -835,26 +966,26 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     getTermMeta(t || "term1", profile).short;
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-8 py-6">
-      <div className="max-w-6xl mx-auto space-y-5">
-        {/* Unified Main Courses Directory Strip */}
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-6 py-4">
+      <div className="max-w-6xl mx-auto space-y-4">
+        {/* Compact Course Hub Header & Switcher Strip */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
-              <p className="text-xs font-medium text-[var(--color-accent)]">
-                UCT MBChB Unified Course Hub · Everything In Its Place
-              </p>
-              <h1 className="font-display text-2xl font-semibold text-[var(--text-primary)]">
+              <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--text-primary)]">
                 {courseMeta.title}
               </h1>
-              <p className="text-xs sm:text-sm text-[var(--text-muted)]">
+              <p className="text-xs text-[var(--text-muted)]">
                 {courseMeta.subtitle}
               </p>
             </div>
+            <span className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
+              UCT MBChB Unified Course Hub
+            </span>
           </div>
 
-          {/* All Main Courses in One Clean Row/Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          {/* Horizontal Compact Course Switcher */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {courseOrder.map((cid) => {
               const meta = getCourseMeta(cid, profile);
               const active = activeCourse === cid;
@@ -864,58 +995,54 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <button
                   key={cid}
                   onClick={() => handleCourseChange(cid)}
-                  className={`text-left p-2.5 rounded-xl border transition-colors space-y-1.5 cursor-pointer ${
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? "bg-[var(--bg-elevated)] border-[var(--color-accent)] text-[var(--text-primary)]"
+                      ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--text-primary)]"
                       : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:border-[var(--border-bright)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className={active ? "text-[var(--color-accent)]" : ""}>
-                      {renderCourseIcon(cid)}
-                    </span>
-                    <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
-                      {upCount}f · {caseCount}c
-                    </span>
-                  </div>
-                  <p className="font-display text-xs font-semibold leading-tight truncate text-[var(--text-primary)]">
+                  <span className={active ? "text-[var(--color-accent)]" : ""}>
+                    {renderCourseIcon(cid)}
+                  </span>
+                  <span className="font-display text-xs font-semibold text-[var(--text-primary)]">
                     {meta.shortTitle}
-                  </p>
+                  </span>
+                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                    {upCount}/{caseCount}
+                  </span>
                 </button>
               );
             })}
           </div>
 
           {/* Term / Exam Period Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-dim)]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">
-                Term / Exam Period:
-              </span>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 border-b border-[var(--border-dim)]">
+            <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1 whitespace-nowrap shrink-0">
+              Term:
+            </span>
+            <button
+              onClick={() => setTermFilter("all")}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                termFilter === "all"
+                  ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
+                  : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              All Terms
+            </button>
+            {getAllTerms(profile).map((tpItem) => (
               <button
-                onClick={() => setTermFilter("all")}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                  termFilter === "all"
+                key={tpItem.id}
+                onClick={() => setTermFilter(tpItem.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  termFilter === tpItem.id
                     ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
                     : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                All Terms
+                {tpItem.short}
               </button>
-              {getAllTerms(profile).map((tpItem) => (
-                <button
-                  key={tpItem.id}
-                  onClick={() => setTermFilter(tpItem.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    termFilter === tpItem.id
-                      ? "bg-[var(--bg-elevated)] border border-[var(--border-bright)] text-[var(--text-primary)]"
-                      : "bg-transparent border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {tpItem.short}
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
         </div>
 
@@ -1035,7 +1162,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <form
                   ref={uploadFormRef}
                   onSubmit={handleSaveUpload}
-                  className="p-3.5 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
+                  className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold block">
@@ -1156,90 +1283,121 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   />
 
                   {queuedFiles.length > 0 && (
-                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
-                      {queuedFiles.map((qf) => (
-                        <div
-                          key={qf.localId}
-                          className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1.5"
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                          Queued Files ({queuedFiles.length})
+                        </span>
+                        <button
+                          type="button"
+                          disabled={smartOrganizingQueue || !queuedFiles.some((q) => q.status === "ready")}
+                          onClick={() => void handleSmartOrganizeQueued()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold hover:brightness-95 disabled:opacity-50 cursor-pointer"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <FileText className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
-                              <input
-                                type="text"
-                                value={qf.title}
+                          {smartOrganizingQueue ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3 h-3" />
+                          )}
+                          {smartOrganizingQueue ? "Auto-Tagging..." : "AI Smart Organize"}
+                        </button>
+                      </div>
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                        {queuedFiles.map((qf) => (
+                          <div
+                            key={qf.localId}
+                            className="p-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                <FileText className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                                <input
+                                  type="text"
+                                  value={qf.title}
+                                  onChange={(e) =>
+                                    setQueuedFiles((prev) =>
+                                      prev.map((item) =>
+                                        item.localId === qf.localId
+                                          ? { ...item, title: e.target.value }
+                                          : item
+                                      )
+                                    )
+                                  }
+                                  className="flex-1 min-w-0 px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium"
+                                  aria-label={`Title for ${qf.fileName}`}
+                                />
+                              </div>
+                              <select
+                                aria-label={`Material type for ${qf.fileName}`}
+                                value={qf.kind}
                                 onChange={(e) =>
                                   setQueuedFiles((prev) =>
                                     prev.map((item) =>
                                       item.localId === qf.localId
-                                        ? { ...item, title: e.target.value }
+                                        ? {
+                                            ...item,
+                                            kind: e.target.value as CourseResourceKind,
+                                          }
                                         : item
                                     )
                                   )
                                 }
-                                className="flex-1 min-w-0 px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium"
-                                aria-label={`Title for ${qf.fileName}`}
-                              />
-                            </div>
-                            <select
-                              aria-label={`Material type for ${qf.fileName}`}
-                              value={qf.kind}
-                              onChange={(e) =>
-                                setQueuedFiles((prev) =>
-                                  prev.map((item) =>
-                                    item.localId === qf.localId
-                                      ? {
-                                          ...item,
-                                          kind: e.target.value as CourseResourceKind,
-                                        }
-                                      : item
+                                className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px]"
+                              >
+                                {COURSE_RESOURCE_KINDS.map((k) => (
+                                  <option key={k.id} value={k.id}>
+                                    {k.short}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQueuedFiles((prev) =>
+                                    prev.filter((item) => item.localId !== qf.localId)
                                   )
-                                )
-                              }
-                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px]"
-                            >
-                              {COURSE_RESOURCE_KINDS.map((k) => (
-                                <option key={k.id} value={k.id}>
-                                  {k.short}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setQueuedFiles((prev) =>
-                                  prev.filter((item) => item.localId !== qf.localId)
-                                )
-                              }
-                              aria-label={`Remove ${qf.fileName}`}
-                              className="p-0.5 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
-                            <span className="truncate">{qf.fileName}</span>
-                            {qf.status === "extracting" ? (
-                              <span className="inline-flex items-center gap-1 text-[var(--color-accent)] font-medium shrink-0">
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                                {qf.progressTotal
-                                  ? `Extracting ${qf.progressDone || 0}/${qf.progressTotal}`
-                                  : "Extracting..."}
+                                }
+                                aria-label={`Remove ${qf.fileName}`}
+                                className="p-0.5 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] tabular-nums">
+                              <span className="truncate">
+                                {qf.fileName} · {formatBytes(qf.sizeBytes)}
+                                {qf.isDuplicate ? " · Duplicate in course" : ""}
+                                {qf.suggestedCourseId
+                                  ? ` · AI Course: ${getCourseMeta(qf.suggestedCourseId, profile).shortTitle}`
+                                  : ""}
                               </span>
-                            ) : qf.status === "ready" ? (
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
-                                Ready · {qf.content.length.toLocaleString()}c
-                              </span>
-                            ) : qf.status === "error" ? (
-                              <span className="text-red-600 shrink-0">
-                                {qf.error || "Extraction failed"}
-                              </span>
-                            ) : (
-                              <span className="shrink-0">Queued...</span>
+                              {qf.status === "extracting" ? (
+                                <span className="inline-flex items-center gap-1 text-[var(--color-accent)] font-medium shrink-0">
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  {qf.progressTotal
+                                    ? `Extracting ${qf.progressDone || 0}/${qf.progressTotal}`
+                                    : "Extracting..."}
+                                </span>
+                              ) : qf.status === "ready" ? (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-medium shrink-0">
+                                  Ready · {qf.numPages ? `${qf.numPages}p · ` : ""}{qf.content.length.toLocaleString()}c
+                                </span>
+                              ) : qf.status === "error" ? (
+                                <span className="text-red-600 shrink-0">
+                                  {qf.error || "Extraction failed"}
+                                </span>
+                              ) : (
+                                <span className="shrink-0">Queued...</span>
+                              )}
+                            </div>
+                            {qf.aiSynopsis && (
+                              <p className="text-[10.5px] text-[var(--text-muted)] line-clamp-2">
+                                {qf.aiSynopsis}
+                              </p>
                             )}
                           </div>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -1295,7 +1453,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 </form>
               )}
 
-              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
                 {courseUploads.length === 0 ? (
                   <p className="text-xs text-[var(--text-muted)] py-3">
                     No {kindFilter === "all" ? "materials" : kindLabel(kindFilter)} found for{" "}
@@ -1494,24 +1652,52 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                   )}
                                 </div>
                               )}
-                              <p className="text-[11px] text-[var(--text-muted)]">
+                              <p className="text-[11px] text-[var(--text-muted)] tabular-nums">
                                 {kindLabel(u.kind)} · {termLabel(u.termPeriod)}
-                                {linkedCase ? ` · Case: ${linkedCase.title}` : ""} ·{" "}
+                                {linkedCase ? ` · Case: ${linkedCase.title}` : ""}
+                                {u.numPages ? ` · ${u.numPages}p` : ""}
+                                {u.sizeBytes ? ` · ${formatBytes(u.sizeBytes)}` : ""} ·{" "}
                                 <span className="font-mono">{u.content.length}c</span>
                               </p>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmingDeleteId((cur) => (cur === u.id ? null : u.id));
-                            }}
-                            aria-label={`Delete ${u.title}`}
-                            className="opacity-65 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {onOpenUploadInNotebook && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenUploadInNotebook(u);
+                                }}
+                                title="Study in Notebook AI"
+                                className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDownloadCourseUpload(u);
+                              }}
+                              title="Download file"
+                              className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmingDeleteId((cur) => (cur === u.id ? null : u.id));
+                              }}
+                              aria-label={`Delete ${u.title}`}
+                              className="opacity-65 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-[var(--text-muted)] hover:text-red-600 shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         {confirmingDeleteId === u.id && (
@@ -1642,12 +1828,6 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                   Sort Into Cases
                 </button>
               </div>
-
-              {sortToast && (
-                <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/35 px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800">
-                  {sortToast}
-                </p>
-              )}
             </div>
 
             {/* Generated Quiz / Prep Brief Panel */}
@@ -2741,7 +2921,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         contextLabel={`${getCourseMeta(upCourse, profile).shortTitle} Courses Hub`}
         supportedAiActions={["none", "quiz", "study_guide", "flashcards", "sort_cases"]}
         defaultAiAction="study_guide"
-        maxPdfPages={60}
+        maxPdfPages={2500}
         headerSlot={
           <div className="space-y-1.5">
             <span className="text-[11px] font-semibold text-[var(--text-primary)] block">
@@ -2844,7 +3024,20 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             </div>
           </div>
         }
-        onSelectFile={(file) => {
+        onSelectFile={async (file) => {
+          let vaultId: string | undefined;
+          const candidateId = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const blob =
+            file.rawFile ||
+            new Blob([file.content], { type: file.mimeType || "text/plain" });
+          const saved = await saveVaultFilePayload(
+            candidateId,
+            blob,
+            file.content,
+            file.pageTexts
+          );
+          if (saved) vaultId = candidateId;
+
           onAddUpload({
             courseId: upCourse,
             kind: upKind,
@@ -2852,14 +3045,34 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             caseId: upCaseId || undefined,
             title: file.title,
             content: file.content.slice(0, 40000),
+            vaultId,
+            fileName: file.fileName,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes || blob.size,
+            numPages: file.numPages,
+            bookmarks: file.bookmarks,
           });
         }}
         onSelectFiles={async (
           pickedFiles: CloudPickedFile[],
           aiAction: CloudAiAction
         ) => {
-          const addedUploads = pickedFiles.map((file) => {
+          const addedUploads = [];
+          for (const file of pickedFiles) {
             const kindGuess = guessKindFromName(file.title, upKind);
+            let vaultId: string | undefined;
+            const candidateId = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            const blob =
+              file.rawFile ||
+              new Blob([file.content], { type: file.mimeType || "text/plain" });
+            const saved = await saveVaultFilePayload(
+              candidateId,
+              blob,
+              file.content,
+              file.pageTexts
+            );
+            if (saved) vaultId = candidateId;
+
             onAddUpload({
               courseId: upCourse,
               kind: kindGuess,
@@ -2867,14 +3080,20 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               caseId: upCaseId || undefined,
               title: file.title,
               content: file.content.slice(0, 40000),
+              vaultId,
+              fileName: file.fileName,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes || blob.size,
+              numPages: file.numPages,
+              bookmarks: file.bookmarks,
             });
-            return {
+            addedUploads.push({
               title: file.title,
               content: file.content.slice(0, 40000),
               kind: kindGuess,
               termPeriod: upTerm,
-            };
-          });
+            });
+          }
 
           const combinedText = addedUploads
             .map((u) => `=== ${u.title} ===\n${u.content}`)
@@ -2891,6 +3110,23 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           }
         }}
       />
+
+      {sortToast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-[var(--bg-elevated)] border border-emerald-500/40 shadow-lg text-xs font-medium text-[var(--text-primary)] animate-fadeIn"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span className="max-w-[280px] truncate">{sortToast}</span>
+          <button
+            type="button"
+            onClick={() => setSortToast(null)}
+            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

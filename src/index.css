@@ -145,11 +145,43 @@
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
     letter-spacing: -0.015em;
+    text-wrap: balance;
   }
 
   .font-mono, .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Scrollbar suppression for clean horizontal strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Loading skeleton shimmer */
+@keyframes meridian-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-elevated) 25%,
+    var(--border-dim) 50%,
+    var(--bg-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: meridian-shimmer 1.6s ease-in-out infinite;
 }
 
 /* Gentle Thinking Wave Animation */
@@ -224,7 +256,11 @@
   line-height: 1.72;
   letter-spacing: -0.002em;
   color: inherit;
-  max-width: 72ch;
+  width: 100%;
+  min-width: 0;
+  max-width: min(72ch, 100%);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .prose-medical > *:first-child {
@@ -269,7 +305,7 @@
 
 .prose-medical ul,
 .prose-medical ol {
-  margin: 0.45rem 0 0.9rem 1.25rem;
+  margin: 0.45rem 0 0.9rem 1.1rem;
 }
 
 .prose-medical ul {
@@ -339,6 +375,16 @@
   border-bottom: none;
 }
 
+.prose-medical pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-dim);
+  margin: 0.6rem 0;
+}
+
 .prose-medical code {
   font-family: var(--font-mono);
   font-size: 0.84em;
@@ -348,6 +394,15 @@
   color: var(--text-primary);
   padding: 0.1rem 0.38rem;
   border-radius: 5px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.prose-medical pre code {
+  border: none;
+  background: transparent;
+  padding: 0;
+  word-break: normal;
 }
 /* Smooth custom scrollbar */
 ::-webkit-scrollbar {
@@ -391,4 +446,56 @@
 
 .animate-fadeIn {
   animation: fadeIn 0.25s ease-out forwards;
+}
+
+/* Claude & Gemini Inspired Soft Warm Aesthetic Enhancements */
+.claude-gemini-card {
+  border-radius: 1.25rem;
+  border: 1px solid var(--border-dim);
+  background-color: var(--bg-surface);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.claude-gemini-card:hover {
+  border-color: var(--border-bright);
+  box-shadow: 0 8px 30px -4px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.03);
+}
+
+.claude-gemini-pill {
+  border-radius: 9999px;
+  padding: 0.35rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent);
+  border-opacity: 0.25;
+  transition: all 0.2s ease;
+}
+
+.claude-gemini-pill:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+}
+
+.gemini-glow-ring {
+  position: relative;
+}
+
+.gemini-glow-ring::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, var(--color-accent), #6366F1, #EC4899);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.45;
+  pointer-events: none;
 }

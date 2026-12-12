@@ -319,39 +319,39 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
       <form
         onSubmit={handleSave}
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[var(--border-dim)] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <User className="w-5 h-5 text-[var(--color-accent)]" />
-            <div>
-              <h2 className="font-display text-lg font-semibold">
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[var(--border-dim)] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <User className="w-5 h-5 text-[var(--color-accent)] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-lg font-semibold truncate">
                 Personalize Your Meridian Med
               </h2>
-              <p className="text-xs text-[var(--text-muted)]">
-                Switch course layouts, rearrange tabs & courses, and customize your AI study partner
+              <p className="text-xs text-[var(--text-muted)] line-clamp-2 sm:line-clamp-none">
+                Switch course layouts, rearrange tabs &amp; courses, and customize your AI study partner
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Sub-Tabs */}
-        <div className="px-6 pt-3 flex gap-3 border-b border-[var(--border-dim)] overflow-x-auto">
+        <div className="shrink-0 px-4 sm:px-6 pt-2.5 flex items-center gap-2 sm:gap-3 border-b border-[var(--border-dim)] overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setTab("layout")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "layout"
                 ? "border-[var(--color-accent)] text-[var(--color-accent)]"
                 : "border-transparent text-[var(--text-muted)]"
@@ -359,13 +359,13 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           >
             <span className="inline-flex items-center gap-1.5">
               <Layout className="w-3.5 h-3.5" />
-              Course Modes & Layout
+              Course Modes &amp; Layout
             </span>
           </button>
           <button
             type="button"
             onClick={() => setTab("profile")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "profile"
                 ? "border-[var(--color-accent)] text-[var(--color-accent)]"
                 : "border-transparent text-[var(--text-muted)]"
@@ -373,13 +373,13 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           >
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
-              Profile & AI Persona
+              Profile &amp; AI Persona
             </span>
           </button>
           <button
             type="button"
             onClick={() => setTab("customize")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "customize"
                 ? "border-[var(--color-accent)] text-[var(--color-accent)]"
                 : "border-transparent text-[var(--text-muted)]"
@@ -387,13 +387,13 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           >
             <span className="inline-flex items-center gap-1.5">
               <Palette className="w-3.5 h-3.5" />
-              Theme, Prompts & Backup
+              Theme, Prompts &amp; Backup
             </span>
           </button>
           <button
             type="button"
             onClick={() => setTab("courses_terms")}
-            className={`pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 pb-2.5 px-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
               tab === "courses_terms"
                 ? "border-[var(--color-accent)] text-[var(--color-accent)]"
                 : "border-transparent text-[var(--text-muted)]"
@@ -401,13 +401,13 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
           >
             <span className="inline-flex items-center gap-1.5">
               <FolderKanban className="w-3.5 h-3.5" />
-              Custom Courses & Semesters
+              Custom Courses &amp; Semesters
             </span>
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
           {tab === "layout" ? (
             <>
               {/* 1-Click Course / Block Workspace Presets */}
@@ -1011,19 +1011,19 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-[var(--border-dim)] flex justify-end gap-2 bg-[var(--bg-elevated)]">
+        <div className="shrink-0 px-4 sm:px-6 py-3.5 sm:py-4 border-t border-[var(--border-dim)] flex justify-end gap-2 bg-[var(--bg-elevated)]">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="px-3.5 sm:px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="px-5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer"
+            className="px-4 sm:px-5 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
           >
-            Save Layout & Settings
+            Save Layout &amp; Settings
           </button>
         </div>
       </form>

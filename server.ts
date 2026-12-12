@@ -227,6 +227,25 @@ function getAiClient(): GoogleGenAI {
   return client;
 }
 
+const resolvedTtsApiKey = (
+  Object.entries(process.env).find(([k]) =>
+    ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"].includes(k.trim().toUpperCase())
+  )?.[1] || process.env.GEMINI_API_KEY || ""
+).trim();
+
+// speechMetadata and speechConfig require v1beta (@google/genai >= 3.0 defaults to v1).
+const ttsAi: GoogleGenAI | null = resolvedTtsApiKey
+  ? new GoogleGenAI({
+      apiKey: resolvedTtsApiKey,
+      apiVersion: "v1beta",
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    })
+  : null;
+
 interface SourceInput {
   title: string;
   kind: string;
@@ -2682,7 +2701,7 @@ ${excerptBlocks.join("\n\n---\n\n")}`,
 
     try {
       const ai = getAiClient();
-      const count = Math.min(Math.max(Number(questionCount) || 5, 3), 10);
+      const count = Math.min(Math.max(Number(questionCount) || 5, 1), 10);
       const prompt = `You are a senior medical faculty examiner and question-writer specializing in ${track} (UCT MBChB and International Clinical Board standards).
 Generate exactly ${count} clinical Single-Best-Answer (SBA) multiple choice questions based on:
 TOPIC: ${topic || "Clinical Medicine"}
@@ -3114,6 +3133,529 @@ Use clean Unicode (SpO₂, K⁺, HCO₃⁻, ≥, ≤).`;
       });
 
       res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 7. Smart Ingest: AI auto-classify uploaded files (course, category, subject, case, synopsis)
+  app.post("/api/ai/classify-upload", async (req, res) => {
+    const {
+      fileName = "",
+      sampleText = "",
+      outlineTitles = [],
+      courses = [],
+      cases = [],
+      subjects = [],
+    } = req.body ?? {};
+
+    if (!String(fileName).trim() && !String(sampleText).trim()) {
+      res.status(400).json({ error: "A file name or excerpt is required for Smart Ingest." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const courseList = (Array.isArray(courses) ? courses : [])
+        .slice(0, 24)
+        .map((c: any) => `${c.id} (${c.shortTitle || c.title})`)
+        .join(", ");
+      const caseList = (Array.isArray(cases) ? cases : [])
+        .slice(0, 40)
+        .map((c: any) => `${c.id}: ${c.title}`)
+        .join("\n");
+      const subjectList = (Array.isArray(subjects) ? subjects : []).slice(0, 20).join(", ");
+      const outlines = (Array.isArray(outlineTitles) ? outlineTitles : []).slice(0, 30).join(" | ");
+
+      const prompt = `Classify this uploaded medical study document accurately so the student does not have to tag it manually.
+File Name: ${String(fileName).slice(0, 180)}
+Outline / Bookmarks: ${outlines || "None"}
+Sample Text:
+${String(sampleText).slice(0, 5000)}
+
+Allowed Course IDs: ${courseList || "biomedical, ihs, badr_clinical, badr_family, badr_isixhosa, badr_afrikaans, research_project"}
+Allowed Course Resource Kinds: "lecture_notes" | "learning_objectives" | "resource" | "case_notes"
+Allowed Vault Categories: "ashraaf_basic_science" | "past_paper" | "past_paper_summary" | "lecture_notes" | "clinical_guideline" | "other"
+Allowed Subject Tags: ${subjectList || "Basic Sciences (Integrated), Anatomy & Embryology, Physiology, Pathology, Pharmacology, Microbiology & Immunology, Internal Medicine, Surgery, Paediatrics, Obstetrics & Gynaecology, Family Medicine / BaDR, General"}
+Available Clinical Cases (match ONLY if clearly relevant, else return ""):
+${caseList || "None"}
+
+Rules:
+- "cleanTitle": Clean human-readable title (remove underscores/extensions, keep key topic/year).
+- "examYear": 4-digit year if this is a past paper or dated exam (else "").
+- "synopsis": Concise 2-sentence high-yield summary of what this file covers.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cleanTitle: { type: Type.STRING },
+              suggestedCourseId: { type: Type.STRING },
+              suggestedKind: { type: Type.STRING },
+              suggestedCategory: { type: Type.STRING },
+              suggestedSubject: { type: Type.STRING },
+              suggestedCaseId: { type: Type.STRING },
+              examYear: { type: Type.STRING },
+              synopsis: { type: Type.STRING },
+            },
+            required: [
+              "cleanTitle",
+              "suggestedCourseId",
+              "suggestedKind",
+              "suggestedCategory",
+              "suggestedSubject",
+              "suggestedCaseId",
+              "examYear",
+              "synopsis",
+            ],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 8. Scanned PDF & Image Notes Multimodal OCR Extractor
+  app.post("/api/ai/ocr-extract", async (req, res) => {
+    const { title = "Scanned Document", pages = [] } = req.body ?? {};
+    const validPages = (Array.isArray(pages) ? pages : [])
+      .filter((p: any) => p && typeof p.base64Data === "string" && p.base64Data.length > 50)
+      .slice(0, 6);
+
+    if (validPages.length === 0) {
+      res.status(400).json({ error: "At least one rendered page image is required for OCR." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const parts: Array<any> = [
+        {
+          text: `Perform accurate medical OCR & structured note transcription on these ${validPages.length} scanned page(s) from "${String(title).slice(0, 120)}".
+Rules:
+- Preserve exact headings, drug names, lab values, tables (in clean text), and annotations.
+- Also transcribe handwritten margin notes or callout arrows clearly.
+- Output structured JSON matching each page number (${validPages.map((p: any) => p.page).join(", ")}).`,
+        },
+      ];
+
+      for (const p of validPages) {
+        parts.push({ text: `--- Page ${Number(p.page) || 1} ---` });
+        parts.push({
+          inlineData: {
+            mimeType: p.mimeType === "image/png" ? "image/png" : "image/jpeg",
+            data: p.base64Data,
+          },
+        });
+      }
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: [{ role: "user", parts }],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              pages: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    page: { type: Type.INTEGER },
+                    extractedText: { type: Type.STRING },
+                  },
+                  required: ["page", "extractedText"],
+                },
+              },
+              combinedNotes: { type: Type.STRING },
+            },
+            required: ["pages", "combinedNotes"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 9. Past Paper Cross-Analyzer & Exam Gap Heatmap
+  app.post("/api/ai/past-paper-heatmap", async (req, res) => {
+    const { papers = [], lectureNotesSummary = "", weakSpots = [], track = "uct_clinical", profile } = req.body ?? {};
+    const validPapers = (Array.isArray(papers) ? papers : [])
+      .filter((p: any) => p && String(p.content || "").trim().length > 15)
+      .slice(0, 10);
+
+    if (validPapers.length === 0) {
+      res.status(400).json({ error: "Upload or paste at least one Past Paper or Summary to analyze exam trends." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    const papersBlock = validPapers
+      .map(
+        (p: any, i: number) =>
+          `[PAPER ${i + 1}: ${String(p.title || "Past Paper")} | Year: ${String(p.year || "Unknown")} | Subject: ${String(p.subjectTag || "General")}]\n${String(p.content).slice(0, 4500)}`
+      )
+      .join("\n\n---\n\n");
+
+    const weakBlock = (Array.isArray(weakSpots) ? weakSpots : [])
+      .slice(0, 8)
+      .map((w: any) => `${w.topic} (${w.missCount} misses)`)
+      .join(", ");
+
+    try {
+      const ai = getAiClient();
+      const prompt = `Analyze these ${validPapers.length} past medical exam papers/summaries for ${studentName} (${track}) to build an Exam Frequency & Gap Heatmap.
+
+PAST PAPERS:
+${papersBlock}
+
+${lectureNotesSummary ? `STUDENT LECTURE NOTES COVERAGE:\n${String(lectureNotesSummary).slice(0, 4000)}\n` : ""}
+${weakBlock ? `RECORDED WEAK SPOTS:\n${weakBlock}\n` : ""}
+
+Identify:
+1. "recurringTopics": 6-10 topics ranked by how frequently/heavily they appear across papers ("paperCount" out of ${validPapers.length}, "examWeight" one of ["critical","high","moderate"], "papersCited", "focusTip").
+2. "lectureVsExamGaps": 3-5 specific exam angles, calculations, drugs, or SA guideline details frequently tested in past papers that students often miss in regular lecture reading.
+3. "topThreePriorities": Exact 3 highest-ROI actions for tonight's revision.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              papersAnalyzed: { type: Type.INTEGER },
+              recurringTopics: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    topic: { type: Type.STRING },
+                    paperCount: { type: Type.INTEGER },
+                    papersCited: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    examWeight: { type: Type.STRING },
+                    focusTip: { type: Type.STRING },
+                  },
+                  required: ["topic", "paperCount", "papersCited", "examWeight", "focusTip"],
+                },
+              },
+              lectureVsExamGaps: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    gapTitle: { type: Type.STRING },
+                    whyItMatters: { type: Type.STRING },
+                    recommendedAction: { type: Type.STRING },
+                  },
+                  required: ["gapTitle", "whyItMatters", "recommendedAction"],
+                },
+              },
+              topThreePriorities: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["papersAnalyzed", "recurringTopics", "lectureVsExamGaps", "topThreePriorities"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 10. Clinical Ward-Round Podcast Episode Generator (Single Voice & Dual Attending/Intern Q&A)
+  app.post("/api/ai/podcast-episode", async (req, res) => {
+    const {
+      topic = "",
+      specialty = "Internal Medicine",
+      notes = "",
+      sourceNotes = "",
+      dialogueMode = "single",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    const combinedNotes = [String(notes || "").trim(), String(sourceNotes || "").trim()]
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, 7000);
+
+    if (!String(topic).trim() && !combinedNotes) {
+      res.status(400).json({ error: "Please enter a clinical topic or select notes to synthesize an episode." });
+      return;
+    }
+
+    const isDual = dialogueMode === "dual";
+
+    try {
+      const ai = getAiClient();
+      const prompt = isDual
+        ? `You are scripting a crisp 2-voice clinical ward-round Q&A podcast (${track}) between an "Attending" (senior consultant) and an "Intern" (bright final-year medical student / intern).
+Topic: ${String(topic || specialty).slice(0, 300)}
+Specialty: ${String(specialty).slice(0, 80)}
+${combinedNotes ? `Grounded Course / Vault Reference Notes:\n${combinedNotes}` : ""}
+
+Return an array "segments" of 6 to 8 conversational turns alternating naturally between "Attending" and "Intern".
+Requirements:
+- Keep each turn concise (2-4 spoken sentences) so each segment synthesizes smoothly as spoken audio.
+- Plain spoken prose only (no markdown bullets, asterisks, emojis, or bracketed stage directions; spell out symbols cleanly).
+- Have the Intern present or reason through the key clue/trap and the Attending challenge, clarify pathophysiology, SA STG/EML first-line management, and red flags.
+- Also include "transcript" as the plain strings array matching "segments" in order, plus "duration" (e.g. "03:45").`
+        : `You are an attending clinician hosting a crisp, high-yield medical ward-round audio briefing (${track}).
+Topic: ${String(topic || specialty).slice(0, 300)}
+Specialty: ${String(specialty).slice(0, 80)}
+${combinedNotes ? `Grounded Course / Vault Reference Notes:\n${combinedNotes}` : ""}
+
+Write a natural, spoken clinical audio script broken into 5 distinct spoken segments ("transcript" array of 5 concise paragraphs/sentences, and matching "segments" array with speaker "Attending").
+Requirements:
+- Conversational, authoritative bedside teaching cadence suitable for listening while walking on wards.
+- Plain spoken prose only (avoid markdown bullets, asterisks, or emojis; spell out awkward symbols or write clean readable phrases).
+- Include diagnostic clues, red-flag differentiation, and first-line management pearls grounded in any provided reference notes.
+- Estimate spoken duration (e.g. "03:30").`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              duration: { type: Type.STRING },
+              specialty: { type: Type.STRING },
+              description: { type: Type.STRING },
+              transcript: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              segments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    speaker: { type: Type.STRING },
+                    line: { type: Type.STRING },
+                  },
+                  required: ["speaker", "line"],
+                },
+              },
+            },
+            required: ["title", "duration", "specialty", "description", "transcript", "segments"],
+          },
+        },
+      });
+
+      const parsed = safeParseJson(response.text);
+      const rawSegments = Array.isArray(parsed?.segments) ? parsed.segments : [];
+      const normalizedSegments =
+        rawSegments.length > 0
+          ? rawSegments.map((s: { speaker?: string; line?: string }, idx: number) => ({
+              speaker: isDual
+                ? /intern|student|junior/i.test(String(s?.speaker || ""))
+                  ? "Intern"
+                  : /attending|consult|senior/i.test(String(s?.speaker || ""))
+                  ? "Attending"
+                  : idx % 2 === 0
+                  ? "Attending"
+                  : "Intern"
+                : "Attending",
+              line: String(s?.line || "").trim(),
+            }))
+          : (Array.isArray(parsed?.transcript) ? parsed.transcript : []).map((line: string, idx: number) => ({
+              speaker: isDual ? (idx % 2 === 0 ? "Attending" : "Intern") : "Attending",
+              line: String(line || "").trim(),
+            }));
+
+      const normalizedTranscript =
+        normalizedSegments.length > 0
+          ? normalizedSegments.map((s: { line: string }) => s.line)
+          : Array.isArray(parsed?.transcript)
+          ? parsed.transcript
+          : [];
+
+      res.json({
+        ...parsed,
+        dialogueMode: isDual ? "dual" : "single",
+        transcript: normalizedTranscript,
+        segments: normalizedSegments,
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 10B. AI OSCE Examiner Grading & Bedside Communication Coach
+  app.post("/api/ai/osce-grade", async (req, res) => {
+    const {
+      stationTitle = "Clinical OSCE Station",
+      scenario = "",
+      steps = [],
+      completedSteps = [],
+      orderedLabs = [],
+      transcript = [],
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    if (!String(scenario).trim() && (!Array.isArray(transcript) || transcript.length === 0)) {
+      res.status(400).json({ error: "Station scenario and consultation transcript are required for AI Examiner grading." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const stepList = Array.isArray(steps) ? steps : [];
+      const doneIndices = new Set(Array.isArray(completedSteps) ? completedSteps : []);
+      const checklistSummary = stepList
+        .map((s: string, i: number) => `[${doneIndices.has(i) ? "DONE" : "MISSED"}] ${s}`)
+        .join("\n");
+
+      const chatText = (Array.isArray(transcript) ? transcript : [])
+        .map((m: { role?: string; text?: string }) => `${m.role === "doctor" ? "CANDIDATE" : "PATIENT"}: ${String(m.text || "")}`)
+        .join("\n")
+        .slice(0, 6000);
+
+      const prompt = `You are a senior medical school OSCE Examiner (${track}) grading a student's live consultation.
+Station: ${String(stationTitle).slice(0, 200)}
+Clinical Scenario: ${String(scenario).slice(0, 1000)}
+Investigations Ordered by Candidate: ${Array.isArray(orderedLabs) && orderedLabs.length > 0 ? orderedLabs.join(", ") : "None ordered yet"}
+
+Rubric Checklist Status:
+${checklistSummary || "No explicit steps listed"}
+
+Consultation Transcript:
+${chatText || "Candidate has not spoken to the patient yet."}
+
+Grade rigorously yet constructively. Evaluate what the candidate ACTUALLY asked, explained, and ordered in the transcript alongside the checklist.
+Return:
+- overallScore (0-100 integer)
+- domainScores: { history (0-100), clinicalReasoning (0-100), redFlags (0-100), communicationSbar (0-100) }
+- strengths (2-4 specific observations from their transcript/orders)
+- missedItems (2-4 critical questions, red flags, exams, or counselling steps missed)
+- coachingFeedback (concise 2-3 sentence examiner debrief)
+- sampleSbarUpgrade (model 3-4 sentence closing explanation + SBAR escalation summary the candidate can emulate)`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallScore: { type: Type.INTEGER },
+              domainScores: {
+                type: Type.OBJECT,
+                properties: {
+                  history: { type: Type.INTEGER },
+                  clinicalReasoning: { type: Type.INTEGER },
+                  redFlags: { type: Type.INTEGER },
+                  communicationSbar: { type: Type.INTEGER },
+                },
+                required: ["history", "clinicalReasoning", "redFlags", "communicationSbar"],
+              },
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              missedItems: { type: Type.ARRAY, items: { type: Type.STRING } },
+              coachingFeedback: { type: Type.STRING },
+              sampleSbarUpgrade: { type: Type.STRING },
+            },
+            required: [
+              "overallScore",
+              "domainScores",
+              "strengths",
+              "missedItems",
+              "coachingFeedback",
+              "sampleSbarUpgrade",
+            ],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 11. Gemini 3.8 Neural Text-to-Speech (v1beta unary WAV audio)
+  app.post("/api/ai/tts", async (req, res) => {
+    const {
+      text = "",
+      voiceName = "Kore",
+      style = "Clear, warm medical registrar delivering a high-yield ward round briefing",
+    } = req.body ?? {};
+
+    const cleanText = String(text).trim().slice(0, 2200);
+    if (!cleanText) {
+      res.status(400).json({ error: "Text is required for speech synthesis." });
+      return;
+    }
+
+    if (!ttsAi) {
+      res.status(500).json({ error: "GEMINI_API_KEY is not configured in the server environment." });
+      return;
+    }
+
+    const allowedVoices = ["Puck", "Charon", "Kore", "Fenrir", "Zephyr"];
+    const safeVoice = allowedVoices.includes(String(voiceName)) ? String(voiceName) : "Kore";
+    const safeStyle = String(style).trim().slice(0, 180) || "Clear, warm clinical educator";
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: {
+                  style: safeStyle,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: safeVoice },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+
+      if (!base64Audio) {
+        res.status(502).json({ error: "Voice model returned an empty audio clip." });
+        return;
+      }
+
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: "audio/wav",
+      });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
