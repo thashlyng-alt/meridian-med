@@ -163,6 +163,7 @@ import { PathwayCanvasView } from "./components/PathwayCanvasView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { FloatingFocusTimer } from "./components/FloatingFocusTimer";
 import { FloatingVideoMiniPlayer } from "./components/FloatingVideoMiniPlayer";
+import { FeatureDiscoveryTourModal } from "./components/FeatureDiscoveryTourModal";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
 const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
@@ -800,6 +801,8 @@ export default function App() {
   const [showAllSessions, setShowAllSessions] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
+  const [showTourModal, setShowTourModal] = useState<boolean>(false);
+  const [showAllExtraTools, setShowAllExtraTools] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     profile.defaultView && profile.visibleViews.includes(profile.defaultView)
       ? profile.defaultView
@@ -3406,18 +3409,28 @@ export default function App() {
           New Notebook Chat
         </button>
 
-        <div className="px-0.5">
-          <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-            Workspace Preset
-          </label>
+        <div className="px-0.5 space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-[11px] font-semibold text-[var(--text-muted)]">
+              Study Mission
+            </label>
+            <button
+              type="button"
+              onClick={() => setShowTourModal(true)}
+              className="text-[10.5px] font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Tour</span>
+            </button>
+          </div>
           <select
             value={profile.activeWorkspacePreset || "custom"}
             onChange={(e) =>
               handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
             }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--border-bright)]"
+            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--color-accent)]"
           >
-            <option value="custom">Custom Layout</option>
+            <option value="custom">🌐 Full Medical Suite (All 15+ Tools)</option>
             {WORKSPACE_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -3859,6 +3872,46 @@ export default function App() {
               pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
               onOpenOfflineQueue={() => setActiveView("offline_backup")}
             />
+
+            {/* Quick Study Mission Switcher */}
+            <div className="hidden xl:flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs">
+              <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider px-1">
+                Mission:
+              </span>
+              {[
+                { id: "custom", label: "Full Suite", icon: "🌐" },
+                { id: "clinical_ward", label: "Wards", icon: "🏥" },
+                { id: "preclin_anatomy", label: "Anatomy", icon: "🦴" },
+                { id: "exam_crunch", label: "Recall", icon: "🎓" },
+              ].map((m) => {
+                const isActive = (profile.activeWorkspacePreset || "custom") === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleApplyPresetFromSidebar(m.id as WorkspacePresetId)}
+                    title={`Switch Study Mission to ${m.label}`}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs border border-[var(--border-bright)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span>{m.icon}</span> <span className="ml-0.5">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowTourModal(true)}
+              title="Interactive Feature Tour & Pro Study Tips"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--color-accent)] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Study Tour</span>
+            </button>
 
             <button
               type="button"
@@ -4964,6 +5017,16 @@ export default function App() {
             setAtlasSystem(sys);
             setAtlasStructureJump({ structureId, timestamp: Date.now() });
             setActiveView("anatomy");
+          }}
+        />
+        <FeatureDiscoveryTourModal
+          isOpen={showTourModal}
+          onClose={() => setShowTourModal(false)}
+          onOpenView={(v) => setActiveView(v)}
+          onOpenVideoPip={() => setFloatingVideoOpen(true)}
+          onOpenFocusTimer={() => {
+            setStudyLabInitialTab("focus_stats");
+            setActiveView("study_lab");
           }}
         />
       </div>

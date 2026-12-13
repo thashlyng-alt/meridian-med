@@ -235,6 +235,68 @@ export async function clearGlbModelCache(): Promise<void> {
   });
 }
 
+export async function getSystemCacheStatusMap(
+  manifestUrl = "/models/manifest.json"
+): Promise<Record<string, boolean>> {
+  const manifest = await fetchAnatomyManifest(manifestUrl);
+  if (!manifest || !Array.isArray(manifest.packs)) return {};
+  const map: Record<string, boolean> = {};
+  for (const pack of manifest.packs) {
+    const cacheKey = `${manifest.version}:${pack.id}:${pack.url}`;
+    const idbBuf = await getCachedGlb(cacheKey);
+    let isCached = Boolean(idbBuf && idbBuf.byteLength > 0);
+    if (!isCached && typeof caches !== "undefined") {
+      try {
+        const match = await caches.match(pack.url);
+        if (match?.ok) isCached = true;
+      } catch {
+        /* ignore */
+      }
+    }
+    if (pack.systemHint) {
+      map[pack.systemHint] = isCached;
+    }
+    map[pack.id] = isCached;
+  }
+  return map;
+}
+
+export async function precacheAllGlbSystems(
+  manifestUrl = "/models/manifest.json",
+  onProgress?: (completed: number, total: number, label: string) => void
+): Promise<{ success: boolean; cachedCount: number; errorCount: number }> {
+  const manifest = await fetchAnatomyManifest(manifestUrl);
+  if (!manifest || !Array.isArray(manifest.packs)) {
+    return { success: false, cachedCount: 0, errorCount: 0 };
+  }
+  let cachedCount = 0;
+  let errorCount = 0;
+  for (let i = 0; i < manifest.packs.length; i++) {
+    const pack = manifest.packs[i];
+    onProgress?.(i, manifest.packs.length, pack.label || pack.id);
+    const cacheKey = `${manifest.version}:${pack.id}:${pack.url}`;
+    const existing = await getCachedGlb(cacheKey);
+    if (existing && existing.byteLength > 0) {
+      cachedCount++;
+      continue;
+    }
+    try {
+      const resp = await fetch(pack.url);
+      if (resp.ok) {
+        const buf = await resp.arrayBuffer();
+        await putCachedGlb(cacheKey, buf);
+        cachedCount++;
+      } else {
+        errorCount++;
+      }
+    } catch {
+      errorCount++;
+    }
+  }
+  onProgress?.(manifest.packs.length, manifest.packs.length, "All Systems Ready");
+  return { success: errorCount === 0, cachedCount, errorCount };
+}
+
 export function cleanAnatomicalMeshName(rawName: string): string {
   let clean = (rawName || "Anatomical Structure")
     .replace(/^fma\d+[_:\-\s]*/i, "")

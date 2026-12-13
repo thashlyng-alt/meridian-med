@@ -83,8 +83,10 @@ import {
   clearGlbModelCache,
   type ConcreteSystemId as LoaderConcreteSystemId,
   fetchAnatomyManifest,
+  getSystemCacheStatusMap,
   loadGlbArrayBufferAsAnatomy,
   loadManifestGlbPacks,
+  precacheAllGlbSystems,
   type LoadedGlbAnatomy,
   type RigNormalizationTransform,
 } from "../utils/anatomyModelLoader";
@@ -980,6 +982,37 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [gfrRate, setGfrRate] = useState<number>(90);
   const [cerebralMap, setCerebralMap] = useState<number>(85);
   const [brainDeepVessels, setBrainDeepVessels] = useState<boolean>(false);
+
+  const [systemCacheMap, setSystemCacheMap] = useState<Record<string, boolean>>({});
+  const [isPrecachingAll, setIsPrecachingAll] = useState<boolean>(false);
+  const [precacheStatus, setPrecacheStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    void getSystemCacheStatusMap().then(setSystemCacheMap);
+  }, []);
+
+  const handlePrecacheAllSystems = async () => {
+    if (isPrecachingAll) return;
+    setIsPrecachingAll(true);
+    setPrecacheStatus("Starting download...");
+    try {
+      const res = await precacheAllGlbSystems("/models/manifest.json", (done, total, label) => {
+        setPrecacheStatus(`Caching ${label} (${done}/${total})...`);
+      });
+      const updatedMap = await getSystemCacheStatusMap();
+      setSystemCacheMap(updatedMap);
+      setPrecacheStatus(
+        res.success
+          ? "⚡ All 10 systems cached offline! Ready for 0% Wi-Fi hospital basements."
+          : `⚡ Cached ${res.cachedCount} systems.`
+      );
+    } catch {
+      setPrecacheStatus("Pre-caching interrupted. Please retry.");
+    } finally {
+      setIsPrecachingAll(false);
+      setTimeout(() => setPrecacheStatus(null), 7000);
+    }
+  };
 
   const [floatingWindow, setFloatingWindow] = useState<boolean>(false);
   const [floatPos, setFloatPos] = useState({ x: 40, y: 80 });
@@ -7612,6 +7645,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                                 style={{ backgroundColor: sys.swatchHex }}
                               />
                               <span>{sys.shortName}</span>
+                              {systemCacheMap[sysKey] && (
+                                <span
+                                  title="System 3D geometry cached in storage for zero-Wi-Fi hospital ward rounds"
+                                  className="text-[10px] text-emerald-500 font-bold shrink-0"
+                                >
+                                  ⚡
+                                </span>
+                              )}
                               {isOn ? (
                                 <Eye className="w-3 h-3 text-[var(--color-accent)]" />
                               ) : (
@@ -7647,6 +7688,31 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           </div>
                         );
                       })}
+                    </div>
+
+                    {/* Pre-cache row for hospital wards */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-[var(--border-dim)]/50">
+                      <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                        <span className="inline-flex items-center gap-1 text-[10.5px]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">⚡ = Saved Offline</span>
+                        </span>
+                        {precacheStatus && (
+                          <span className="text-xs font-medium text-[var(--color-accent)] animate-in fade-in">
+                            {precacheStatus}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handlePrecacheAllSystems}
+                        disabled={isPrecachingAll}
+                        title="Download and cache all 10 systems locally so the 3D model opens with zero delay on hospital ward rounds with poor Wi-Fi"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer transition-colors shadow-xs"
+                      >
+                        {isPrecachingAll ? <Loader2 className="w-3 h-3 animate-spin text-[var(--color-accent)]" /> : <span>⚡</span>}
+                        <span>{isPrecachingAll ? "Caching Models..." : "Pre-Cache All Systems for Wards"}</span>
+                      </button>
                     </div>
 
                     {visibleSystems.integumentary && (
