@@ -41,6 +41,7 @@ import {
 import type {
   ExamMilestone,
   ExamTrack,
+  FlashcardDraftInput,
   NotebookSource,
   ResourceCategory,
   ResourceVaultItem,
@@ -51,6 +52,7 @@ import type {
   WeakSpotTopic,
 } from "../types";
 import { FileDropzone } from "./FileDropzone";
+import { VisualDocumentViewerModal } from "./VisualDocumentViewerModal";
 import {
   CloudDrivePicker,
   type CloudAiAction,
@@ -87,12 +89,7 @@ interface ResourcesVaultViewProps {
   onSaveCardsToRecall: (
     title: string,
     specialty: string,
-    cards: Array<{
-      front: string;
-      back: string;
-      clinicalPearl: string;
-      highYieldTag: string;
-    }>,
+    cards: FlashcardDraftInput[],
     skipNavigate?: boolean
   ) => void;
   onAddTasksToPlanner?: (tasks: Omit<StudyTask, "id">[]) => void;
@@ -208,6 +205,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [activeBookmarkIdx, setActiveBookmarkIdx] = useState<number | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
   const [makingModalFlashcards, setMakingModalFlashcards] = useState(false);
+  const [visualInspectItem, setVisualInspectItem] = useState<ResourceVaultItem | null>(null);
 
   // Past Paper Cross-Analyzer Heatmap State
   const [heatmapLoading, setHeatmapLoading] = useState(false);
@@ -2382,6 +2380,14 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setVisualInspectItem(inspectItem)}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-amber-500/25"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Slide / Occlusion Tape
+                </button>
                 {(inspectItem.isScannedPdf || inspectPages.length === 0) && (
                   <button
                     type="button"
@@ -2995,6 +3001,41 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           }
         }}
       />
+
+      {visualInspectItem && (
+        <VisualDocumentViewerModal
+          title={visualInspectItem.title}
+          fileName={visualInspectItem.fileName}
+          vaultId={getEffectiveVaultId(visualInspectItem)}
+          specialty={visualInspectItem.subjectTag}
+          numPages={visualInspectItem.numPages}
+          initialPage={inspectItem?.id === visualInspectItem.id ? inspectPageStart : 1}
+          onClose={() => setVisualInspectItem(null)}
+          onSaveCardsToRecall={(title, specialty, cards) => {
+            onSaveCardsToRecall(title, specialty, cards, false);
+            setVisualInspectItem(null);
+            setInspectItem(null);
+          }}
+          onOcrExtracted={async (extractedText) => {
+            const vid = getEffectiveVaultId(visualInspectItem);
+            const updatedPayload = await getVaultFilePayload(vid);
+            if (updatedPayload?.pageTexts) {
+              setInspectPages(updatedPayload.pageTexts);
+              setInspectFullText(updatedPayload.fullText);
+            }
+            const updatedItem: ResourceVaultItem = {
+              ...visualInspectItem,
+              previewText: extractedText.slice(0, 1800),
+              isScannedPdf: false,
+            };
+            onSaveItems(items.map((it) => (it.id === visualInspectItem.id ? updatedItem : it)));
+            if (inspectItem?.id === visualInspectItem.id) {
+              setInspectItem(updatedItem);
+            }
+            showToast(`Updated searchable OCR text for "${visualInspectItem.title}"`);
+          }}
+        />
+      )}
     </div>
   );
 };

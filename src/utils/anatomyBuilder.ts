@@ -335,7 +335,7 @@ function createRealisticSkinMaterial(
     transparent: false,
     opacity: 1,
     depthWrite: true,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
   });
 }
 
@@ -382,9 +382,9 @@ function createSculptedLoftGeometry(
       const b = a + 1;
       const d = (r + 1) * cols + c;
       const e = d + 1;
-      // Counter-clockwise outward winding: quad bottom-left (a) -> bottom-right (b) -> top-left (d)
-      indices.push(a, b, d);
-      indices.push(b, e, d);
+      // Counter-clockwise outward winding: (d - a) x (b - a) points outward
+      indices.push(a, d, b);
+      indices.push(b, d, e);
     }
   }
 
@@ -2482,6 +2482,16 @@ export function buildFullHumanAnatomy(isSoftwareGl: boolean): BuiltAnatomyScene 
     addLymphNode([side * 0.145, -0.04, 0.072], 0.015, `Superficial Inguinal Lymph Node (${sideLabel})`);
   }
 
+  const procSkin = buildSyntheticIntegumentaryGroup(undefined, undefined, {
+    toneHex: SKIN_TONE_PRESETS[1].hex,
+    includeMammaryGlands: true,
+  });
+  procSkin.meshes.forEach((m) => {
+    clickables.push(m);
+    systemGroups.integumentary.add(m);
+  });
+  disposables.push(...procSkin.disposables);
+
   return {
     systemGroups,
     skinGroup,
@@ -2561,47 +2571,70 @@ export function buildSyntheticIntegumentaryGroup(
     return m;
   };
 
-  // Derive vertical proportions from landmarks if present, otherwise standing 4.0m rig
+  // Derive vertical & radial proportions dynamically from normalized Z-Anatomy landmarks when present
   const hasLandmarks = Boolean(
-    landmarks?.thoraxBox && !landmarks.thoraxBox.isEmpty() && landmarks?.pelvisBox && !landmarks.pelvisBox.isEmpty()
+    landmarks?.thoraxBox &&
+      !landmarks.thoraxBox.isEmpty() &&
+      landmarks?.pelvisBox &&
+      !landmarks.pelvisBox.isEmpty()
   );
 
-  const groundY = -1.65;
-  const topY = 2.35;
-  const centerX = 0;
-  const centerZ = 0;
+  const groundY =
+    landmarks?.bodyBox && !landmarks.bodyBox.isEmpty()
+      ? landmarks.bodyBox.min.y
+      : -1.65;
 
-  const pelvMinY = -0.18;
-  const pelvMidY = 0.02;
-  const pelvMaxY = 0.24;
-  const thorMinY = 0.84;
-  const thorMidY = 1.24;
-  const thorMaxY = 1.56;
-  const waistY = 0.54;
-  const neckBaseY = 1.63;
-  const neckTopY = 1.94;
+  const thorBox = landmarks?.thoraxBox;
+  const pelvBox = landmarks?.pelvisBox;
+  const headBox = landmarks?.headBox;
 
-  const pelvHalfW = 0.38;
-  const pelvHalfD = 0.25;
-  const thorHalfW = 0.46;
-  const thorHalfD = 0.27;
-  const torCZ = 0;
-  const pelvCZ = 0;
+  const thorSize = thorBox && !thorBox.isEmpty() ? thorBox.getSize(new THREE.Vector3()) : null;
+  const thorCenter = thorBox && !thorBox.isEmpty() ? thorBox.getCenter(new THREE.Vector3()) : null;
+  const pelvSize = pelvBox && !pelvBox.isEmpty() ? pelvBox.getSize(new THREE.Vector3()) : null;
+  const pelvCenter = pelvBox && !pelvBox.isEmpty() ? pelvBox.getCenter(new THREE.Vector3()) : null;
+  const headSize = headBox && !headBox.isEmpty() ? headBox.getSize(new THREE.Vector3()) : null;
+  const headCenter = headBox && !headBox.isEmpty() ? headBox.getCenter(new THREE.Vector3()) : null;
 
-  // Sculpted Male Torso & Cervical Contour (broad shoulders, muscular pectoral wall, V-taper waist, stronger trapezius/neck)
+  const centerX = thorCenter ? thorCenter.x : 0;
+
+  const pelvMinY = hasLandmarks && pelvBox ? pelvBox.min.y - 0.045 : -0.18;
+  const pelvMidY = hasLandmarks && pelvBox && pelvSize ? pelvBox.min.y + pelvSize.y * 0.44 : 0.02;
+  const pelvMaxY = hasLandmarks && pelvBox ? pelvBox.max.y + 0.02 : 0.24;
+
+  const thorMinY = hasLandmarks && thorBox ? thorBox.min.y + 0.1 : 0.84;
+  const thorMidY = hasLandmarks && thorBox && thorSize ? thorBox.min.y + thorSize.y * 0.56 : 1.24;
+  const thorMaxY = hasLandmarks && thorBox ? thorBox.max.y - 0.05 : 1.56;
+
+  const waistY = hasLandmarks ? (pelvMaxY + thorMinY) * 0.5 : 0.54;
+  const neckBaseY = hasLandmarks ? thorMaxY + 0.03 : 1.63;
+  const neckTopY =
+    hasLandmarks && headBox && !headBox.isEmpty()
+      ? headBox.min.y + 0.07
+      : hasLandmarks
+      ? thorMaxY + 0.24
+      : 1.94;
+
+  const pelvHalfW = hasLandmarks && pelvSize ? Math.max(0.36, pelvSize.x * 0.57) : 0.38;
+  const pelvHalfD = hasLandmarks && pelvSize ? Math.max(0.26, pelvSize.z * 0.74) : 0.25;
+  const thorHalfW = hasLandmarks && thorSize ? Math.max(0.41, thorSize.x * 0.57) : 0.46;
+  const thorHalfD = hasLandmarks && thorSize ? Math.max(0.27, thorSize.z * 0.55) : 0.27;
+  const torCZ = hasLandmarks && thorCenter ? thorCenter.z + 0.015 : 0;
+  const pelvCZ = hasLandmarks && pelvCenter ? pelvCenter.z + 0.028 : 0;
+
+  // Sculpted Male Torso & Cervical Contour
   const maleTorsoStations: LoftStation[] = [
-    { y: pelvMinY, rx: 0.068, rz: 0.062, cx: centerX, cz: pelvCZ + 0.014 },
-    { y: pelvMinY + 0.055, rx: pelvHalfW * 0.8, rz: pelvHalfD * 0.85, cx: centerX, cz: pelvCZ - 0.008 },
-    { y: pelvMidY, rx: pelvHalfW * 0.99, rz: pelvHalfD * 1.02, cx: centerX, cz: pelvCZ - 0.012 },
-    { y: pelvMaxY, rx: pelvHalfW * 0.94, rz: pelvHalfD * 0.94, cx: centerX, cz: pelvCZ + 0.006 },
-    { y: waistY, rx: pelvHalfW * 0.9, rz: pelvHalfD * 0.89, cx: centerX, cz: (pelvCZ + torCZ) * 0.5 + 0.016 },
-    { y: thorMinY, rx: thorHalfW * 0.9, rz: thorHalfD * 0.93, cx: centerX, cz: torCZ + 0.022 },
+    { y: pelvMinY, rx: 0.072, rz: 0.068, cx: centerX, cz: pelvCZ + 0.015 },
+    { y: pelvMinY + 0.065, rx: pelvHalfW * 0.84, rz: pelvHalfD * 0.88, cx: centerX, cz: pelvCZ - 0.008 },
+    { y: pelvMidY, rx: pelvHalfW * 1.0, rz: pelvHalfD * 1.02, cx: centerX, cz: pelvCZ - 0.012 },
+    { y: pelvMaxY, rx: pelvHalfW * 0.94, rz: pelvHalfD * 0.94, cx: centerX, cz: pelvCZ + 0.012 },
+    { y: waistY, rx: pelvHalfW * 0.9, rz: pelvHalfD * 0.9, cx: centerX, cz: (pelvCZ + torCZ) * 0.5 + 0.02 },
+    { y: thorMinY, rx: thorHalfW * 0.9, rz: thorHalfD * 0.93, cx: centerX, cz: torCZ + 0.024 },
     { y: thorMidY, rx: thorHalfW * 1.04, rz: thorHalfD * 1.03, cx: centerX, cz: torCZ + 0.028 },
-    { y: thorMaxY - 0.09, rx: thorHalfW * 1.13, rz: thorHalfD * 0.98, cx: centerX, cz: torCZ + 0.01 },
-    { y: thorMaxY, rx: thorHalfW * 1.0, rz: thorHalfD * 0.82, cx: centerX, cz: torCZ - 0.004 },
-    { y: neckBaseY, rx: 0.155, rz: 0.132, cx: centerX, cz: torCZ },
-    { y: (neckBaseY + neckTopY) * 0.5, rx: 0.118, rz: 0.112, cx: centerX, cz: torCZ + 0.008 },
-    { y: neckTopY + 0.02, rx: 0.112, rz: 0.106, cx: centerX, cz: torCZ + 0.01 },
+    { y: thorMaxY - 0.08, rx: thorHalfW * 1.12, rz: thorHalfD * 0.96, cx: centerX, cz: torCZ + 0.01 },
+    { y: thorMaxY, rx: thorHalfW * 0.98, rz: thorHalfD * 0.82, cx: centerX, cz: torCZ - 0.004 },
+    { y: neckBaseY, rx: 0.155, rz: 0.132, cx: centerX, cz: torCZ - 0.015 },
+    { y: (neckBaseY + neckTopY) * 0.5, rx: 0.118, rz: 0.114, cx: centerX, cz: torCZ },
+    { y: neckTopY + 0.02, rx: 0.114, rz: 0.108, cx: centerX, cz: torCZ + 0.005 },
   ];
   registerSkin(
     createSculptedLoftGeometry(maleTorsoStations, 36, true),
@@ -2617,7 +2650,7 @@ export function buildSyntheticIntegumentaryGroup(
   registerSkin(
     malePelvicCutisGeo,
     "Pubic & External Genital Integument (Male)",
-    [centerX, pelvMinY + 0.022, pelvCZ + pelvHalfD * 0.34],
+    [centerX, pelvMinY + 0.04, pelvCZ + pelvHalfD * 0.42],
     undefined,
     "male",
     "male_reproductive",
@@ -2625,21 +2658,21 @@ export function buildSyntheticIntegumentaryGroup(
     "genital_skin"
   );
 
-  const femalePelvFloorY = -0.14;
+  const femalePelvFloorY = pelvMinY + 0.03;
   const femaleThorMidHalfD = thorHalfD * 0.88;
   const femaleTorsoStations: LoftStation[] = [
     { y: femalePelvFloorY, rx: 0.072, rz: 0.074, cx: centerX, cz: pelvCZ + 0.02 },
-    { y: femalePelvFloorY + 0.055, rx: pelvHalfW * 0.92, rz: pelvHalfD * 0.95, cx: centerX, cz: pelvCZ + 0.002 },
-    { y: pelvMidY, rx: pelvHalfW * 1.14, rz: pelvHalfD * 1.14, cx: centerX, cz: pelvCZ - 0.014 },
-    { y: pelvMaxY, rx: pelvHalfW * 0.95, rz: pelvHalfD * 0.94, cx: centerX, cz: pelvCZ },
-    { y: waistY, rx: pelvHalfW * 0.72, rz: pelvHalfD * 0.76, cx: centerX, cz: (pelvCZ + torCZ) * 0.5 + 0.018 },
-    { y: thorMinY, rx: thorHalfW * 0.74, rz: thorHalfD * 0.81, cx: centerX, cz: torCZ + 0.02 },
-    { y: thorMidY, rx: thorHalfW * 0.85, rz: femaleThorMidHalfD, cx: centerX, cz: torCZ + 0.022 },
-    { y: thorMaxY - 0.09, rx: thorHalfW * 0.9, rz: thorHalfD * 0.84, cx: centerX, cz: torCZ + 0.008 },
-    { y: thorMaxY, rx: thorHalfW * 0.79, rz: thorHalfD * 0.71, cx: centerX, cz: torCZ - 0.004 },
-    { y: neckBaseY, rx: 0.122, rz: 0.11, cx: centerX, cz: torCZ },
-    { y: (neckBaseY + neckTopY) * 0.5, rx: 0.094, rz: 0.09, cx: centerX, cz: torCZ + 0.008 },
-    { y: neckTopY + 0.02, rx: 0.092, rz: 0.088, cx: centerX, cz: torCZ + 0.01 },
+    { y: femalePelvFloorY + 0.06, rx: pelvHalfW * 0.94, rz: pelvHalfD * 0.96, cx: centerX, cz: pelvCZ },
+    { y: pelvMidY, rx: pelvHalfW * 1.12, rz: pelvHalfD * 1.1, cx: centerX, cz: pelvCZ - 0.012 },
+    { y: pelvMaxY, rx: pelvHalfW * 0.95, rz: pelvHalfD * 0.94, cx: centerX, cz: pelvCZ + 0.008 },
+    { y: waistY, rx: pelvHalfW * 0.74, rz: pelvHalfD * 0.78, cx: centerX, cz: (pelvCZ + torCZ) * 0.5 + 0.018 },
+    { y: thorMinY, rx: thorHalfW * 0.75, rz: thorHalfD * 0.82, cx: centerX, cz: torCZ + 0.02 },
+    { y: thorMidY, rx: thorHalfW * 0.86, rz: femaleThorMidHalfD, cx: centerX, cz: torCZ + 0.022 },
+    { y: thorMaxY - 0.08, rx: thorHalfW * 0.9, rz: thorHalfD * 0.84, cx: centerX, cz: torCZ + 0.008 },
+    { y: thorMaxY, rx: thorHalfW * 0.79, rz: thorHalfD * 0.72, cx: centerX, cz: torCZ - 0.004 },
+    { y: neckBaseY, rx: 0.122, rz: 0.112, cx: centerX, cz: torCZ - 0.015 },
+    { y: (neckBaseY + neckTopY) * 0.5, rx: 0.095, rz: 0.092, cx: centerX, cz: torCZ },
+    { y: neckTopY + 0.02, rx: 0.092, rz: 0.09, cx: centerX, cz: torCZ + 0.005 },
   ];
   registerSkin(
     createSculptedLoftGeometry(femaleTorsoStations, 38, true),
@@ -2649,21 +2682,20 @@ export function buildSyntheticIntegumentaryGroup(
     "female"
   );
 
-  const hdCenter = new THREE.Vector3(0, 2.14, 0);
-  const hdSize = new THREE.Vector3(0.28, 0.44, 0.31);
-  const hdBot = 1.92;
-  const hdTop = 2.35;
-  const hdSpan = 0.43;
-  const hdRX = 0.14;
-  const hdRZ = 0.16;
+  const hdCenter = headCenter ? headCenter.clone() : new THREE.Vector3(centerX, 2.14, 0);
+  const hdBot = headBox && !headBox.isEmpty() ? headBox.min.y + 0.012 : 1.92;
+  const hdTop = headBox && !headBox.isEmpty() ? headBox.max.y + 0.026 : 2.35;
+  const hdSpan = Math.max(0.32, hdTop - hdBot);
+  const hdRX = headSize ? Math.max(0.145, headSize.x * 0.52) : 0.14;
+  const hdRZ = headSize ? Math.max(0.16, headSize.z * 0.45) : 0.16;
 
   const maleHeadStations: LoftStation[] = [
-    { y: hdBot, rx: hdRX * 0.74, rz: hdRZ * 0.72, cx: hdCenter.x, cz: hdCenter.z + 0.014 },
-    { y: hdBot + hdSpan * 0.18, rx: hdRX * 0.9, rz: hdRZ * 0.89, cx: hdCenter.x, cz: hdCenter.z + 0.028 },
-    { y: hdBot + hdSpan * 0.38, rx: hdRX * 0.97, rz: hdRZ * 0.98, cx: hdCenter.x, cz: hdCenter.z + 0.02 },
-    { y: hdBot + hdSpan * 0.58, rx: hdRX * 1.02, rz: hdRZ * 1.02, cx: hdCenter.x, cz: hdCenter.z + 0.01 },
-    { y: hdBot + hdSpan * 0.78, rx: hdRX * 0.98, rz: hdRZ * 0.99, cx: hdCenter.x, cz: hdCenter.z - 0.004 },
-    { y: hdBot + hdSpan * 0.93, rx: hdRX * 0.74, rz: hdRZ * 0.76, cx: hdCenter.x, cz: hdCenter.z - 0.01 },
+    { y: hdBot, rx: hdRX * 0.72, rz: hdRZ * 0.66, cx: hdCenter.x, cz: hdCenter.z + 0.012 },
+    { y: hdBot + hdSpan * 0.18, rx: hdRX * 0.88, rz: hdRZ * 0.84, cx: hdCenter.x, cz: hdCenter.z + 0.022 },
+    { y: hdBot + hdSpan * 0.38, rx: hdRX * 0.96, rz: hdRZ * 0.94, cx: hdCenter.x, cz: hdCenter.z + 0.018 },
+    { y: hdBot + hdSpan * 0.58, rx: hdRX * 1.02, rz: hdRZ * 0.98, cx: hdCenter.x, cz: hdCenter.z + 0.008 },
+    { y: hdBot + hdSpan * 0.78, rx: hdRX * 0.98, rz: hdRZ * 0.96, cx: hdCenter.x, cz: hdCenter.z - 0.004 },
+    { y: hdBot + hdSpan * 0.93, rx: hdRX * 0.74, rz: hdRZ * 0.74, cx: hdCenter.x, cz: hdCenter.z - 0.01 },
     { y: hdTop, rx: hdRX * 0.32, rz: hdRZ * 0.34, cx: hdCenter.x, cz: hdCenter.z - 0.014 },
   ];
   registerSkin(
@@ -2675,12 +2707,12 @@ export function buildSyntheticIntegumentaryGroup(
   );
 
   const femaleHeadStations: LoftStation[] = [
-    { y: hdBot, rx: hdRX * 0.62, rz: hdRZ * 0.62, cx: hdCenter.x, cz: hdCenter.z + 0.012 },
-    { y: hdBot + hdSpan * 0.18, rx: hdRX * 0.78, rz: hdRZ * 0.82, cx: hdCenter.x, cz: hdCenter.z + 0.024 },
-    { y: hdBot + hdSpan * 0.38, rx: hdRX * 0.9, rz: hdRZ * 0.93, cx: hdCenter.x, cz: hdCenter.z + 0.018 },
-    { y: hdBot + hdSpan * 0.58, rx: hdRX * 0.96, rz: hdRZ * 0.97, cx: hdCenter.x, cz: hdCenter.z + 0.01 },
-    { y: hdBot + hdSpan * 0.78, rx: hdRX * 0.93, rz: hdRZ * 0.95, cx: hdCenter.x, cz: hdCenter.z - 0.004 },
-    { y: hdBot + hdSpan * 0.93, rx: hdRX * 0.69, rz: hdRZ * 0.72, cx: hdCenter.x, cz: hdCenter.z - 0.01 },
+    { y: hdBot, rx: hdRX * 0.62, rz: hdRZ * 0.58, cx: hdCenter.x, cz: hdCenter.z + 0.01 },
+    { y: hdBot + hdSpan * 0.18, rx: hdRX * 0.78, rz: hdRZ * 0.78, cx: hdCenter.x, cz: hdCenter.z + 0.02 },
+    { y: hdBot + hdSpan * 0.38, rx: hdRX * 0.9, rz: hdRZ * 0.89, cx: hdCenter.x, cz: hdCenter.z + 0.016 },
+    { y: hdBot + hdSpan * 0.58, rx: hdRX * 0.96, rz: hdRZ * 0.94, cx: hdCenter.x, cz: hdCenter.z + 0.008 },
+    { y: hdBot + hdSpan * 0.78, rx: hdRX * 0.93, rz: hdRZ * 0.92, cx: hdCenter.x, cz: hdCenter.z - 0.004 },
+    { y: hdBot + hdSpan * 0.93, rx: hdRX * 0.69, rz: hdRZ * 0.7, cx: hdCenter.x, cz: hdCenter.z - 0.01 },
     { y: hdTop, rx: hdRX * 0.31, rz: hdRZ * 0.33, cx: hdCenter.x, cz: hdCenter.z - 0.014 },
   ];
   registerSkin(
@@ -2692,7 +2724,7 @@ export function buildSyntheticIntegumentaryGroup(
   );
 
   // Nose bridge & bilateral auricles anchored to headBox
-  const noseGeo = new THREE.ConeGeometry(0.023, 0.07, 14);
+  const noseGeo = new THREE.ConeGeometry(0.023, 0.072, 14);
   noseGeo.scale(0.84, 1.0, 1.15);
   const noseQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.32, 0, 0));
   registerSkin(
@@ -2704,19 +2736,19 @@ export function buildSyntheticIntegumentaryGroup(
 
   for (const side of [-1, 1] as const) {
     const sideLabel = side === -1 ? "Right" : "Left";
-    const earGeo = new THREE.SphereGeometry(0.031, 14, 12);
+    const earGeo = new THREE.SphereGeometry(0.032, 14, 12);
     earGeo.scale(0.38, 1.25, 0.72);
     registerSkin(
       earGeo,
       `External Ear / Auricle (${sideLabel})`,
-      [hdCenter.x + side * (hdRX + 0.003), hdBot + hdSpan * 0.48, hdCenter.z + 0.004]
+      [hdCenter.x + side * (hdRX + 0.002), hdBot + hdSpan * 0.48, hdCenter.z]
     );
   }
 
   // Female Mammary Glands & Areola Complexes fitted flush onto the anterior female thoracic wall
   if (options?.includeMammaryGlands !== false) {
     const femaleChestWallZ = torCZ + 0.022 + femaleThorMidHalfD * 0.92;
-    const breastY = 1.31;
+    const breastY = hasLandmarks ? THREE.MathUtils.lerp(thorMinY, thorMaxY, 0.51) : 1.31;
     const bScale = 1.0;
 
     for (const side of [-1, 1] as const) {
@@ -2738,7 +2770,7 @@ export function buildSyntheticIntegumentaryGroup(
       registerSkin(
         breastGeo,
         `Mammary Gland & Subcutis (${sideLabel})`,
-        [centerX + side * 0.128 * bScale, breastY, femaleChestWallZ - 0.036 * bScale],
+        [centerX + side * 0.13 * bScale, breastY, femaleChestWallZ - 0.036 * bScale],
         q,
         "female",
         "mammary_glands"
@@ -2750,7 +2782,7 @@ export function buildSyntheticIntegumentaryGroup(
         areolaGeo,
         `Areola & Nipple Complex (${sideLabel})`,
         [
-          centerX + side * 0.144 * bScale,
+          centerX + side * 0.146 * bScale,
           breastY - 0.008 * bScale,
           femaleChestWallZ + 0.084 * bScale,
         ],
@@ -2763,14 +2795,14 @@ export function buildSyntheticIntegumentaryGroup(
     }
   }
 
-  // Dimorphic Male & Female Articulated Limbs (continuous smooth lofts without overlapping joint spheres)
+  // Dimorphic Male & Female Articulated Limbs (continuous smooth lofts fitted to bone & muscle spans)
   for (const limbSex of ["male", "female"] as const) {
     const isFemaleLimb = limbSex === "female";
     const sexTag = isFemaleLimb ? "Female" : "Male";
-    const armBulk = isFemaleLimb ? 0.85 : 1.06;
-    const legBulk = isFemaleLimb ? 0.94 : 1.05;
-    const thighHipFlare = isFemaleLimb ? 1.08 : 0.98;
-    const shoulderInset = isFemaleLimb ? 0.035 : 0.0;
+    const armBulk = isFemaleLimb ? 0.85 : 1.04;
+    const legBulk = isFemaleLimb ? 0.94 : 1.04;
+    const thighHipFlare = isFemaleLimb ? 1.06 : 0.98;
+    const shoulderInset = isFemaleLimb ? 0.03 : 0.0;
 
     for (const side of [-1, 1] as const) {
       const sideLabel = side === -1 ? "Right" : "Left";
@@ -2780,9 +2812,9 @@ export function buildSyntheticIntegumentaryGroup(
       const shoulderPos =
         armBox && !armBox.isEmpty()
           ? new THREE.Vector3(
-              (side === 1 ? armBox.min.x + 0.06 : armBox.max.x - 0.06) - side * shoulderInset,
-              armBox.max.y - (isFemaleLimb ? 0.05 : 0.035),
-              armBox.getCenter(new THREE.Vector3()).z
+              centerX + side * (thorHalfW * (isFemaleLimb ? 0.94 : 1.04)) - side * shoulderInset,
+              armBox.max.y - (isFemaleLimb ? 0.04 : 0.02),
+              torCZ - 0.035
             )
           : new THREE.Vector3(
               centerX + side * (thorHalfW * (isFemaleLimb ? 0.93 : 1.05)),
@@ -2793,9 +2825,9 @@ export function buildSyntheticIntegumentaryGroup(
       const handTipPos =
         armBox && !armBox.isEmpty()
           ? new THREE.Vector3(
-              side === 1 ? armBox.max.x - 0.04 : armBox.min.x + 0.04,
-              armBox.min.y + 0.02,
-              armBox.getCenter(new THREE.Vector3()).z + 0.025
+              side === 1 ? armBox.max.x + 0.015 : armBox.min.x - 0.015,
+              armBox.min.y - 0.12,
+              armBox.getCenter(new THREE.Vector3()).z + 0.02
             )
           : new THREE.Vector3(
               centerX + side * (thorHalfW * (isFemaleLimb ? 0.98 : 1.14) + 0.09),
@@ -2803,19 +2835,18 @@ export function buildSyntheticIntegumentaryGroup(
               torCZ + 0.065
             );
 
-      const elbowPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.42);
+      const elbowPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.43);
       elbowPos.z -= 0.02;
-      const wristPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.82);
+      const wristPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.83);
 
-      // Continuous rounded deltoid cap -> upper arm -> elbow (avoids double-alpha sphere overlap)
       const armStart = shoulderPos.clone().add(new THREE.Vector3(0, 0.055, 0));
       const upperArm = createLoftedLimbSegment(armStart, elbowPos, [
         { t: 0.0, rx: 0.068 * armBulk, rz: 0.068 * armBulk },
-        { t: 0.08, rx: 0.128 * armBulk, rz: 0.124 * armBulk },
-        { t: 0.18, rx: 0.144 * armBulk, rz: 0.138 * armBulk },
-        { t: 0.42, rx: 0.128 * armBulk, rz: 0.124 * armBulk },
-        { t: 0.72, rx: 0.112 * armBulk, rz: 0.108 * armBulk },
-        { t: 1.0, rx: 0.096 * armBulk, rz: 0.092 * armBulk },
+        { t: 0.08, rx: 0.124 * armBulk, rz: 0.12 * armBulk },
+        { t: 0.18, rx: 0.14 * armBulk, rz: 0.134 * armBulk },
+        { t: 0.42, rx: 0.124 * armBulk, rz: 0.12 * armBulk },
+        { t: 0.72, rx: 0.108 * armBulk, rz: 0.104 * armBulk },
+        { t: 1.0, rx: 0.094 * armBulk, rz: 0.09 * armBulk },
       ]);
       registerSkin(
         upperArm.geometry,
@@ -2826,9 +2857,9 @@ export function buildSyntheticIntegumentaryGroup(
       );
 
       const forearm = createLoftedLimbSegment(elbowPos, wristPos, [
-        { t: 0.0, rx: 0.095 * armBulk, rz: 0.091 * armBulk },
-        { t: 0.24, rx: 0.091 * armBulk, rz: 0.085 * armBulk },
-        { t: 0.65, rx: 0.07 * armBulk, rz: 0.062 * armBulk },
+        { t: 0.0, rx: 0.093 * armBulk, rz: 0.089 * armBulk },
+        { t: 0.24, rx: 0.089 * armBulk, rz: 0.084 * armBulk },
+        { t: 0.65, rx: 0.068 * armBulk, rz: 0.061 * armBulk },
         { t: 1.0, rx: 0.047 * armBulk, rz: 0.036 * armBulk },
       ]);
       registerSkin(
@@ -2862,8 +2893,8 @@ export function buildSyntheticIntegumentaryGroup(
         legBox && !legBox.isEmpty()
           ? new THREE.Vector3(
               legBox.getCenter(new THREE.Vector3()).x + side * (isFemaleLimb ? 0.018 : 0.008),
-              legBox.max.y - 0.04,
-              legBox.getCenter(new THREE.Vector3()).z - 0.01
+              hasLandmarks ? pelvMidY + 0.035 : legBox.max.y - 0.04,
+              legBox.getCenter(new THREE.Vector3()).z - 0.015
             )
           : new THREE.Vector3(
               centerX + side * (isFemaleLimb ? 0.192 : 0.172),
@@ -2883,15 +2914,14 @@ export function buildSyntheticIntegumentaryGroup(
       const kneePos = new THREE.Vector3().lerpVectors(hipPos, anklePos, 0.52);
       kneePos.z += 0.015;
 
-      // Continuous rounded gluteal-trochanteric flare -> thigh -> knee
-      const legStart = hipPos.clone().add(new THREE.Vector3(0, 0.075, -0.008));
+      const legStart = hipPos.clone().add(new THREE.Vector3(0, 0.085, -0.008));
       const thigh = createLoftedLimbSegment(legStart, kneePos, [
         { t: 0.0, rx: 0.11 * legBulk * thighHipFlare, rz: 0.112 * legBulk * thighHipFlare },
-        { t: 0.14, rx: 0.195 * legBulk * thighHipFlare, rz: 0.198 * legBulk * thighHipFlare, cz: -0.01 },
-        { t: 0.38, rx: 0.184 * legBulk, rz: 0.186 * legBulk, cz: 0.008 },
-        { t: 0.68, rx: 0.152 * legBulk, rz: 0.154 * legBulk },
-        { t: 0.92, rx: 0.126 * legBulk, rz: 0.128 * legBulk },
-        { t: 1.0, rx: 0.118 * legBulk, rz: 0.12 * legBulk },
+        { t: 0.14, rx: 0.188 * legBulk * thighHipFlare, rz: 0.192 * legBulk * thighHipFlare, cz: -0.01 },
+        { t: 0.38, rx: 0.178 * legBulk, rz: 0.18 * legBulk, cz: 0.008 },
+        { t: 0.68, rx: 0.148 * legBulk, rz: 0.15 * legBulk },
+        { t: 0.92, rx: 0.122 * legBulk, rz: 0.124 * legBulk },
+        { t: 1.0, rx: 0.114 * legBulk, rz: 0.116 * legBulk },
       ]);
       registerSkin(
         thigh.geometry,
@@ -2901,13 +2931,13 @@ export function buildSyntheticIntegumentaryGroup(
         limbSex
       );
 
-      const calfBulk = isFemaleLimb ? 0.89 : 1.04;
+      const calfBulk = isFemaleLimb ? 0.89 : 1.03;
       const calf = createLoftedLimbSegment(kneePos, anklePos, [
-        { t: 0.0, rx: 0.116 * legBulk, rz: 0.12 * legBulk },
-        { t: 0.28, rx: 0.132 * calfBulk, rz: 0.142 * calfBulk, cz: -0.014 },
-        { t: 0.65, rx: 0.095 * calfBulk, rz: 0.103 * calfBulk, cz: -0.006 },
-        { t: 0.92, rx: 0.073 * calfBulk, rz: 0.083 * calfBulk },
-        { t: 1.0, rx: 0.068 * calfBulk, rz: 0.08 * calfBulk },
+        { t: 0.0, rx: 0.112 * legBulk, rz: 0.116 * legBulk },
+        { t: 0.28, rx: 0.128 * calfBulk, rz: 0.138 * calfBulk, cz: -0.014 },
+        { t: 0.65, rx: 0.093 * calfBulk, rz: 0.101 * calfBulk, cz: -0.006 },
+        { t: 0.92, rx: 0.072 * calfBulk, rz: 0.081 * calfBulk },
+        { t: 1.0, rx: 0.068 * calfBulk, rz: 0.078 * calfBulk },
       ]);
       registerSkin(
         calf.geometry,
@@ -2918,8 +2948,10 @@ export function buildSyntheticIntegumentaryGroup(
       );
 
       const heelY = groundY + 0.055;
-      const footHeel = new THREE.Vector3(anklePos.x, heelY, anklePos.z - 0.045);
-      const footToe = new THREE.Vector3(anklePos.x + side * 0.01, heelY - 0.015, anklePos.z + 0.21);
+      const heelZ = legBox && !legBox.isEmpty() ? legBox.min.z + 0.035 : anklePos.z - 0.045;
+      const toeZ = legBox && !legBox.isEmpty() ? legBox.max.z + 0.02 : anklePos.z + 0.21;
+      const footHeel = new THREE.Vector3(anklePos.x, heelY, heelZ);
+      const footToe = new THREE.Vector3(anklePos.x + side * 0.01, heelY - 0.015, toeZ);
       const footScale = isFemaleLimb ? 0.91 : 1.02;
       const foot = createLoftedLimbSegment(
         footHeel,
@@ -2943,6 +2975,159 @@ export function buildSyntheticIntegumentaryGroup(
   }
 
   return { group, meshes, disposables };
+}
+
+export function buildLymphaticSupplement(
+  landmarks: AnatomyLandmarks | undefined,
+  isSoftwareGl: boolean
+): {
+  meshes: THREE.Mesh[];
+  disposables: Array<{ dispose: () => void }>;
+} {
+  const meshes: THREE.Mesh[] = [];
+  const disposables: Array<{ dispose: () => void }> = [];
+
+  const thorBox = landmarks?.thoraxBox;
+  const pelvBox = landmarks?.pelvisBox;
+  const headBox = landmarks?.headBox;
+  const hasLandmarks = Boolean(
+    thorBox && !thorBox.isEmpty() && pelvBox && !pelvBox.isEmpty()
+  );
+
+  const thorCenter = thorBox && !thorBox.isEmpty() ? thorBox.getCenter(new THREE.Vector3()) : null;
+  const cx = thorCenter ? thorCenter.x : 0;
+  const pelvTop = hasLandmarks && pelvBox ? pelvBox.max.y : 0.71;
+  const pelvBot = hasLandmarks && pelvBox ? pelvBox.min.y : 0.21;
+  const thorBot = hasLandmarks && thorBox ? thorBox.min.y : 0.82;
+  const thorTop = hasLandmarks && thorBox ? thorBox.max.y : 1.72;
+  const thorHalfW = hasLandmarks && thorBox ? thorBox.getSize(new THREE.Vector3()).x * 0.5 : 0.36;
+  const neckTop = headBox && !headBox.isEmpty() ? headBox.min.y + 0.04 : 1.88;
+  const spineZ = thorCenter ? thorCenter.z - 0.06 : -0.05;
+
+  const lymphMat = new THREE.MeshStandardMaterial({
+    color: 0x1fb35b,
+    roughness: 0.3,
+    metalness: 0.06,
+  });
+  disposables.push(lymphMat);
+
+  const registerLymph = (mesh: THREE.Mesh, label: string) => {
+    mesh.name = label;
+    mesh.userData.meshDisplayName = label;
+    mesh.userData.rawMeshName = label;
+    mesh.userData.structureId = "thoracic_duct_lymphatics";
+    mesh.userData.system = "lymphatic";
+    mesh.userData.isVesselOrNerve = true;
+    mesh.userData.packId = "lymphatic_supplement";
+    mesh.castShadow = !isSoftwareGl;
+    mesh.receiveShadow = true;
+    mesh.geometry.computeBoundingBox();
+    const mc = new THREE.Vector3();
+    if (mesh.geometry.boundingBox) mesh.geometry.boundingBox.getCenter(mc);
+    mc.applyMatrix4(mesh.matrix);
+    mesh.userData.meshCenter = mc;
+    meshes.push(mesh);
+    disposables.push(mesh.geometry, mesh.material as THREE.Material);
+  };
+
+  const addLymphTube = (pts: THREE.Vector3[], r: number, label: string, segs = 20) => {
+    const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), segs, r, 8, false);
+    const m = new THREE.Mesh(geo, lymphMat.clone());
+    m.updateMatrix();
+    registerLymph(m, label);
+  };
+
+  const addNode = (pos: [number, number, number], r: number, label: string) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), lymphMat.clone());
+    m.scale.set(0.85, 1.25, 0.78);
+    m.position.set(...pos);
+    m.updateMatrix();
+    registerLymph(m, label);
+  };
+
+  const cisternaY = thorBot - 0.08;
+  const cisterna = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), lymphMat.clone());
+  cisterna.scale.set(0.9, 1.85, 0.85);
+  cisterna.position.set(cx + 0.015, cisternaY, spineZ);
+  cisterna.updateMatrix();
+  registerLymph(cisterna, "Cisterna Chyli (L1–L2)");
+
+  // Thoracic Duct ascending behind esophagus & crossing to Left Venous Angle (+X is anatomical Left)
+  addLymphTube(
+    [
+      new THREE.Vector3(cx + 0.015, cisternaY + 0.02, spineZ),
+      new THREE.Vector3(cx + 0.014, thorBot + 0.25, spineZ),
+      new THREE.Vector3(cx + 0.006, (thorBot + thorTop) * 0.56, spineZ),
+      new THREE.Vector3(cx + 0.048, thorTop - 0.14, spineZ + 0.025),
+      new THREE.Vector3(cx + 0.095, thorTop - 0.06, spineZ + 0.065),
+    ],
+    0.0082,
+    "Thoracic Duct",
+    28
+  );
+
+  // Right Lymphatic Duct draining to Right Venous Angle (-X)
+  addLymphTube(
+    [
+      new THREE.Vector3(cx - 0.075, thorTop - 0.16, spineZ + 0.025),
+      new THREE.Vector3(cx - 0.095, thorTop - 0.06, spineZ + 0.06),
+    ],
+    0.0068,
+    "Right Lymphatic Duct",
+    12
+  );
+
+  for (const side of [-1, 1] as const) {
+    const sideLabel = side === -1 ? "Right" : "Left";
+    // Jugular / Cervical trunk
+    addLymphTube(
+      [
+        new THREE.Vector3(cx + side * 0.078, neckTop + 0.02, spineZ + 0.055),
+        new THREE.Vector3(cx + side * 0.084, (neckTop + thorTop) * 0.5, spineZ + 0.055),
+        new THREE.Vector3(cx + side * 0.092, thorTop - 0.06, spineZ + 0.062),
+      ],
+      0.0052,
+      `Jugular Lymphatic Trunk (${sideLabel})`,
+      14
+    );
+
+    // Subclavian / Axillary trunk
+    addLymphTube(
+      [
+        new THREE.Vector3(cx + side * (thorHalfW * 0.94), thorTop - 0.24, spineZ + 0.03),
+        new THREE.Vector3(cx + side * (thorHalfW * 0.62), thorTop - 0.12, spineZ + 0.045),
+        new THREE.Vector3(cx + side * 0.095, thorTop - 0.065, spineZ + 0.062),
+      ],
+      0.0052,
+      `Subclavian Lymphatic Trunk (${sideLabel})`,
+      14
+    );
+
+    // Iliac -> Para-aortic Lumbar trunk
+    addLymphTube(
+      [
+        new THREE.Vector3(cx + side * 0.145, pelvBot - 0.06, spineZ + 0.115),
+        new THREE.Vector3(cx + side * 0.105, (pelvBot + pelvTop) * 0.45, spineZ + 0.04),
+        new THREE.Vector3(cx + side * 0.042, (pelvTop + cisternaY) * 0.5, spineZ + 0.01),
+        new THREE.Vector3(cx + 0.015, cisternaY, spineZ),
+      ],
+      0.0058,
+      `Lumbar & Iliac Lymphatic Trunk (${sideLabel})`,
+      18
+    );
+
+    addNode([cx + side * 0.078, neckTop, spineZ + 0.055], 0.013, `Deep Cervical Lymph Node (${sideLabel})`);
+    addNode([cx + side * 0.084, thorTop + 0.04, spineZ + 0.058], 0.013, `Jugular Lymph Node (${sideLabel})`);
+    addNode([cx + side * 0.105, thorTop - 0.04, spineZ + 0.068], 0.014, `Supraclavicular (Virchow's) Node (${sideLabel})`);
+    addNode([cx + side * (thorHalfW * 0.88), thorTop - 0.23, spineZ + 0.032], 0.014, `Central Axillary Lymph Node (${sideLabel})`);
+    addNode([cx + side * (thorHalfW * 0.72), thorTop - 0.16, spineZ + 0.04], 0.013, `Apical Axillary Lymph Node (${sideLabel})`);
+    addNode([cx + side * (thorHalfW * 0.94), thorTop - 0.31, spineZ + 0.055], 0.013, `Pectoral Axillary Lymph Node (${sideLabel})`);
+    addNode([cx + side * 0.044, pelvTop + 0.02, spineZ + 0.01], 0.013, `Para-aortic Lymph Node (${sideLabel})`);
+    addNode([cx + side * 0.115, (pelvBot + pelvTop) * 0.5, spineZ + 0.055], 0.014, `External Iliac Lymph Node (${sideLabel})`);
+    addNode([cx + side * 0.148, pelvBot - 0.05, spineZ + 0.115], 0.015, `Superficial Inguinal Lymph Node (${sideLabel})`);
+  }
+
+  return { meshes, disposables };
 }
 
 export function buildFemaleReproductiveSupplement(

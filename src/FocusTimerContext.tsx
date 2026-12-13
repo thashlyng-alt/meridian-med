@@ -7,22 +7,30 @@ import React, {
   useState,
 } from "react";
 
-export type FocusTimerMode = "focus" | "shortBreak" | "longBreak";
-
-const MODE_SECONDS: Record<FocusTimerMode, number> = {
-  focus: 25 * 60,
-  shortBreak: 5 * 60,
-  longBreak: 15 * 60,
-};
+export type FocusTimerMode =
+  | "focus"
+  | "shortBreak"
+  | "longBreak"
+  | "examBlock"
+  | "stopwatch";
 
 interface FocusTimerContextValue {
   timerMode: FocusTimerMode;
   secondsRemaining: number;
+  stopwatchSeconds: number;
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  examBlockMinutes: number;
   isTimerRunning: boolean;
   isActiveSession: boolean;
+  floatingTimerOpen: boolean;
+  setFloatingTimerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   toggleTimerRunning: () => void;
   setIsTimerRunning: React.Dispatch<React.SetStateAction<boolean>>;
   switchTimerMode: (mode: FocusTimerMode) => void;
+  applyPomodoroPreset: (focusMins: number, breakMins: number) => void;
+  setExamBlockDuration: (mins: number) => void;
+  resetTimer: () => void;
   formatTimer: (totalSeconds: number) => string;
 }
 
@@ -57,8 +65,13 @@ export const FocusTimerProvider: React.FC<{
   onFocusComplete: () => void;
 }> = ({ children, onFocusComplete }) => {
   const [timerMode, setTimerMode] = useState<FocusTimerMode>("focus");
-  const [secondsRemaining, setSecondsRemaining] = useState(MODE_SECONDS.focus);
+  const [focusMinutes, setFocusMinutes] = useState(25);
+  const [shortBreakMinutes, setShortBreakMinutes] = useState(5);
+  const [examBlockMinutes, setExamBlockMinutes] = useState(60);
+  const [secondsRemaining, setSecondsRemaining] = useState(25 * 60);
+  const [stopwatchSeconds, setStopwatchSeconds] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const [floatingTimerOpen, setFloatingTimerOpen] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onCompleteRef = useRef(onFocusComplete);
 
@@ -66,15 +79,30 @@ export const FocusTimerProvider: React.FC<{
     onCompleteRef.current = onFocusComplete;
   }, [onFocusComplete]);
 
+  const getDefaultSecondsForMode = useCallback(
+    (mode: FocusTimerMode) => {
+      if (mode === "focus") return focusMinutes * 60;
+      if (mode === "shortBreak") return shortBreakMinutes * 60;
+      if (mode === "longBreak") return 15 * 60;
+      if (mode === "examBlock") return examBlockMinutes * 60;
+      return 0;
+    },
+    [focusMinutes, shortBreakMinutes, examBlockMinutes]
+  );
+
   useEffect(() => {
     if (isTimerRunning) {
       intervalRef.current = setInterval(() => {
+        if (timerMode === "stopwatch") {
+          setStopwatchSeconds((s) => s + 1);
+          return;
+        }
         setSecondsRemaining((prev) => {
           if (prev <= 1) {
             if (intervalRef.current) clearInterval(intervalRef.current);
             setIsTimerRunning(false);
             playCompletionChime();
-            if (timerMode === "focus") {
+            if (timerMode === "focus" || timerMode === "examBlock") {
               onCompleteRef.current();
             }
             return 0;
@@ -90,40 +118,91 @@ export const FocusTimerProvider: React.FC<{
     };
   }, [isTimerRunning, timerMode]);
 
-  const switchTimerMode = useCallback((mode: FocusTimerMode) => {
+  const switchTimerMode = useCallback(
+    (mode: FocusTimerMode) => {
+      setIsTimerRunning(false);
+      setTimerMode(mode);
+      if (mode === "stopwatch") {
+        setStopwatchSeconds(0);
+      } else {
+        setSecondsRemaining(getDefaultSecondsForMode(mode));
+      }
+    },
+    [getDefaultSecondsForMode]
+  );
+
+  const applyPomodoroPreset = useCallback((focusMins: number, breakMins: number) => {
+    const f = Math.max(5, Math.min(180, Math.round(focusMins)));
+    const b = Math.max(1, Math.min(60, Math.round(breakMins)));
     setIsTimerRunning(false);
-    setTimerMode(mode);
-    setSecondsRemaining(MODE_SECONDS[mode]);
+    setFocusMinutes(f);
+    setShortBreakMinutes(b);
+    setTimerMode("focus");
+    setSecondsRemaining(f * 60);
   }, []);
+
+  const setExamBlockDuration = useCallback((mins: number) => {
+    const safe = Math.max(5, Math.min(240, Math.round(mins)));
+    setIsTimerRunning(false);
+    setExamBlockMinutes(safe);
+    setTimerMode("examBlock");
+    setSecondsRemaining(safe * 60);
+  }, []);
+
+  const resetTimer = useCallback(() => {
+    setIsTimerRunning(false);
+    if (timerMode === "stopwatch") {
+      setStopwatchSeconds(0);
+    } else {
+      setSecondsRemaining(getDefaultSecondsForMode(timerMode));
+    }
+  }, [timerMode, getDefaultSecondsForMode]);
 
   const toggleTimerRunning = useCallback(() => {
     setIsTimerRunning((prev) => {
-      if (!prev && secondsRemaining === 0) {
-        setSecondsRemaining(MODE_SECONDS[timerMode]);
+      if (!prev && timerMode !== "stopwatch" && secondsRemaining === 0) {
+        setSecondsRemaining(getDefaultSecondsForMode(timerMode));
       }
       return !prev;
     });
-  }, [secondsRemaining, timerMode]);
+  }, [secondsRemaining, timerMode, getDefaultSecondsForMode]);
 
   const formatTimer = useCallback((totalSeconds: number) => {
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
+    const safe = Math.max(0, Math.floor(totalSeconds));
+    const hrs = Math.floor(safe / 3600);
+    const mins = Math.floor((safe % 3600) / 60);
+    const secs = safe % 60;
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }, []);
 
   const isActiveSession =
-    isTimerRunning || secondsRemaining !== MODE_SECONDS[timerMode];
+    isTimerRunning ||
+    (timerMode === "stopwatch"
+      ? stopwatchSeconds > 0
+      : secondsRemaining !== getDefaultSecondsForMode(timerMode));
 
   return (
     <FocusTimerContext.Provider
       value={{
         timerMode,
         secondsRemaining,
+        stopwatchSeconds,
+        focusMinutes,
+        shortBreakMinutes,
+        examBlockMinutes,
         isTimerRunning,
         isActiveSession,
+        floatingTimerOpen,
+        setFloatingTimerOpen,
         toggleTimerRunning,
         setIsTimerRunning,
         switchTimerMode,
+        applyPomodoroPreset,
+        setExamBlockDuration,
+        resetTimer,
         formatTimer,
       }}
     >

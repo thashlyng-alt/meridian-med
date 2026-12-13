@@ -71,6 +71,8 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
     nervous: true,
     digestive: true,
     renal: true,
+    lymphatic: true,
+    integumentary: true,
   });
   const [systemLimits, setSystemLimits] = useState<Record<string, number>>({});
 
@@ -118,7 +120,6 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
         totalCount: structures.length,
       };
     }).filter((sys) => {
-      if (sys.id === "integumentary" && sys.meshes.length === 0) return false;
       return q === "" || sys.totalCount > 0;
     });
   }, [activeMode, catalogList, filterQuery, glbMeshEntries]);
@@ -128,7 +129,7 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
   const isSearching = filterQuery.trim().length > 0;
 
   return (
-    <div className="absolute top-16 left-3.5 bottom-24 z-30 w-80 max-w-[90vw] rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-2xl backdrop-blur-md flex flex-col overflow-hidden pointer-events-auto">
+    <div className="absolute top-16 left-3.5 bottom-24 z-30 w-80 max-w-[90vw] rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
       {/* Header */}
       <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
         <div className="min-w-0">
@@ -137,8 +138,8 @@ export const AnatomyTreeSidebar: React.FC<AnatomyTreeSidebarProps> = ({
           </h3>
           <p className="text-[10px] text-[var(--text-muted)]">
             {hasGlb
-              ? `${glbMeshEntries.length.toLocaleString()} live 3D parts across 8 systems`
-              : "Hierarchical system and regional catalog"}
+              ? `${glbMeshEntries.length.toLocaleString()} live 3D parts across 9 systems`
+              : "Hierarchical 9-system and regional catalog"}
           </p>
         </div>
         <button

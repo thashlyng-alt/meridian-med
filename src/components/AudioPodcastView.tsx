@@ -12,8 +12,16 @@ import {
   Trash2,
   BookOpen,
   Users,
+  Mic,
 } from "lucide-react";
-import type { ExamTrack, NotebookSource, ResourceVaultItem } from "../types";
+import type {
+  BodySystemId,
+  ExamTrack,
+  FlashcardDraftInput,
+  NotebookSource,
+  ResourceVaultItem,
+} from "../types";
+import { LectureRecorderView } from "./LectureRecorderView";
 
 interface PodcastSegment {
   speaker: "Attending" | "Intern" | string;
@@ -36,6 +44,23 @@ interface AudioPodcastViewProps {
   sources?: NotebookSource[];
   resourceVault?: ResourceVaultItem[];
   track?: ExamTrack;
+  onJumpToAnatomyStructure?: (
+    system: Exclude<BodySystemId, "all">,
+    structureId: string
+  ) => void;
+  onOpenInAtlas?: (payload: {
+    id: string;
+    title: string;
+    text: string;
+    systemTag?: BodySystemId;
+  }) => void;
+  onSaveCardsToRecall?: (
+    title: string,
+    specialty: string,
+    cards: FlashcardDraftInput[],
+    skipNavigate?: boolean
+  ) => void;
+  onAddSourceToNotebook?: (src: Omit<NotebookSource, "id" | "addedAt">) => void;
 }
 
 type VoiceOption = {
@@ -120,7 +145,12 @@ export const AudioPodcastView: React.FC<AudioPodcastViewProps> = ({
   sources = [],
   resourceVault = [],
   track = "uct_clinical",
+  onJumpToAnatomyStructure,
+  onOpenInAtlas,
+  onSaveCardsToRecall,
+  onAddSourceToNotebook,
 }) => {
+  const [audioStudioTab, setAudioStudioTab] = useState<"podcasts" | "lecture_recorder">("podcasts");
   const [episodes, setEpisodes] = useState<Episode[]>(() => {
     try {
       const saved = localStorage.getItem(EPISODES_STORAGE_KEY);
@@ -475,15 +505,57 @@ export const AudioPodcastView: React.FC<AudioPodcastViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowSynthForm((v) => !v)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          {showSynthForm ? "Close Generator" : "Synthesize Episode"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs">
+            <button
+              type="button"
+              onClick={() => setAudioStudioTab("podcasts")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
+                audioStudioTab === "podcasts"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-sm"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              Ward Podcasts
+            </button>
+            <button
+              type="button"
+              onClick={() => setAudioStudioTab("lecture_recorder")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
+                audioStudioTab === "lecture_recorder"
+                  ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-sm"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              Lecture Recorder &amp; 3D Notes
+            </button>
+          </div>
+
+          {audioStudioTab === "podcasts" && (
+            <button
+              type="button"
+              onClick={() => setShowSynthForm((v) => !v)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              {showSynthForm ? "Close Generator" : "Synthesize Episode"}
+            </button>
+          )}
+        </div>
       </div>
+
+      {audioStudioTab === "lecture_recorder" ? (
+        <LectureRecorderView
+          track={track}
+          onJumpToAnatomyStructure={onJumpToAnatomyStructure}
+          onOpenInAtlas={onOpenInAtlas}
+          onSaveCardsToRecall={onSaveCardsToRecall}
+          onAddSourceToNotebook={onAddSourceToNotebook}
+        />
+      ) : (
+        <>
 
       {/* Custom Episode Generator */}
       {showSynthForm && (
@@ -932,6 +1004,8 @@ export const AudioPodcastView: React.FC<AudioPodcastViewProps> = ({
           })}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

@@ -47,6 +47,8 @@ import {
   Skull,
   Brain,
   Star,
+  Film,
+  GitBranch,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -157,7 +159,10 @@ import { ToxicologyAntidotesView } from "./components/ToxicologyAntidotesView";
 import { MedicalGeneticsView } from "./components/MedicalGeneticsView";
 import { ImmunologyLabView } from "./components/ImmunologyLabView";
 import { RenalPhysiologyView } from "./components/RenalPhysiologyView";
+import { PathwayCanvasView } from "./components/PathwayCanvasView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
+import { FloatingFocusTimer } from "./components/FloatingFocusTimer";
+import { FloatingVideoMiniPlayer } from "./components/FloatingVideoMiniPlayer";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
 const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
@@ -166,45 +171,68 @@ const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
   const {
     timerMode,
     secondsRemaining,
+    stopwatchSeconds,
     isTimerRunning,
     isActiveSession,
+    floatingTimerOpen,
+    setFloatingTimerOpen,
     toggleTimerRunning,
     formatTimer,
   } = useFocusTimer();
 
-  if (!isActiveSession) return null;
+  const displaySeconds =
+    timerMode === "stopwatch" ? stopwatchSeconds : secondsRemaining;
 
   const modeLabel =
     timerMode === "focus"
       ? "Focus"
       : timerMode === "shortBreak"
       ? "Break"
-      : "Long Break";
+      : timerMode === "longBreak"
+      ? "Long Break"
+      : timerMode === "examBlock"
+      ? "Exam Block"
+      : "Stopwatch";
 
   return (
-    <div className="inline-flex items-center rounded-xl border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] text-[var(--text-primary)] overflow-hidden shrink-0">
+    <div
+      className={`inline-flex items-center rounded-xl border overflow-hidden shrink-0 transition-colors ${
+        isActiveSession || floatingTimerOpen
+          ? "border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-[var(--text-primary)]"
+          : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+      }`}
+    >
       <button
         type="button"
-        onClick={onOpenFocusStats}
-        title={`Open Study Lab Timer (${modeLabel})`}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold tabular-nums text-[var(--color-accent)] hover:brightness-95 transition cursor-pointer whitespace-nowrap"
+        onClick={() => setFloatingTimerOpen((v) => !v)}
+        onDoubleClick={onOpenFocusStats}
+        title={`Toggle Floating Focus / Exam Timer (${modeLabel})`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-mono font-semibold tabular-nums hover:brightness-95 transition cursor-pointer whitespace-nowrap ${
+          isActiveSession || floatingTimerOpen
+            ? "text-[var(--color-accent)]"
+            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+        }`}
       >
         <Timer className="w-3.5 h-3.5 shrink-0" />
-        <span>{formatTimer(secondsRemaining)}</span>
+        <span>
+          {isActiveSession ? formatTimer(displaySeconds) : "Timer"}
+        </span>
       </button>
-      <button
-        type="button"
-        onClick={toggleTimerRunning}
-        aria-label={isTimerRunning ? "Pause focus timer" : "Resume focus timer"}
-        title={isTimerRunning ? "Pause timer" : "Resume timer"}
-        className="px-2 py-1.5 border-l border-[var(--color-accent)]/25 text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white transition-colors cursor-pointer"
-      >
-        {isTimerRunning ? (
-          <Pause className="w-3 h-3" />
-        ) : (
-          <Play className="w-3 h-3" />
-        )}
-      </button>
+      {isActiveSession && (
+        <button
+          type="button"
+          onClick={toggleTimerRunning}
+          aria-label={isTimerRunning ? "Pause focus timer" : "Resume focus timer"}
+          title={isTimerRunning ? "Pause timer" : "Resume timer"}
+          className="px-2 py-1.5 border-l border-[var(--color-accent)]/25 text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white transition-colors cursor-pointer"
+        >
+          {isTimerRunning ? (
+            <Pause className="w-3 h-3" />
+          ) : (
+            <Play className="w-3 h-3" />
+          )}
+        </button>
+      )}
     </div>
   );
 };
@@ -395,6 +423,7 @@ const V7_NEW_VIEWS: WorkspaceView[] = [
   "medical_genetics",
   "immunology_lab",
   "renal_physiology",
+  "pathway_canvas",
 ];
 
 
@@ -478,6 +507,7 @@ const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   medical_genetics: "Medical Genetics & Chromosomes",
   immunology_lab: "Immunology & Hypersensitivity Lab",
   renal_physiology: "Renal Physiology & Diuretics",
+  pathway_canvas: "Interactive Pathway Canvas",
 };
 
 function extractBalancedActionBlocks(text: string): {
@@ -838,6 +868,10 @@ export default function App() {
     deckId: string;
     timestamp: number;
   } | null>(null);
+  const [pathwaySeed, setPathwaySeed] = useState<{
+    centralTopic: string;
+    branches: Array<{ title: string; nodes: string[]; clinicalLink: string }>;
+  } | null>(null);
   const [tailoredAtlasContext, setTailoredAtlasContext] =
     useState<TailoredLabContext | null>(null);
 
@@ -986,6 +1020,7 @@ export default function App() {
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [floatingVideoOpen, setFloatingVideoOpen] = useState(false);
   const [deletedSessionUndo, setDeletedSessionUndo] = useState<StudySession | null>(null);
   const undoSessionTimerRef = useRef<number | null>(null);
   const [globalToast, setGlobalToast] = useState<string | null>(null);
@@ -2281,7 +2316,7 @@ export default function App() {
   const handleUpdateCourseUploadUnified = (
     id: string,
     patch: Partial<
-      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId">
+      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId" | "content">
     >
   ) => {
     const existing = courseUploads.find((u) => u.id === id);
@@ -2300,6 +2335,15 @@ export default function App() {
           : u
       )
     );
+    if (patch.content) {
+      setSources((prev) =>
+        prev.map((s) =>
+          s.title.toLowerCase().trim() === oldNorm
+            ? { ...s, content: patch.content!.slice(0, 24000), title: nextTitle.slice(0, 80) }
+            : s
+        )
+      );
+    }
     if (nextTitle !== existing.title) {
       setSources((prev) =>
         prev.map((s) =>
@@ -2620,6 +2664,9 @@ export default function App() {
       back: string;
       clinicalPearl: string;
       highYieldTag: string;
+      occlusionImageDataUrl?: string;
+      occlusionRects?: import("./types").OcclusionRect[];
+      occlusionTargetId?: string;
     }>,
     skipNavigate = false
   ) => {
@@ -3239,6 +3286,12 @@ export default function App() {
         shortLabel: "Renal Phys",
         icon: Activity,
       },
+      pathway_canvas: {
+        id: "pathway_canvas",
+        label: "Interactive Pathway Canvas",
+        shortLabel: "Pathways",
+        icon: GitBranch,
+      },
     };
     return profile.visibleViews.map((id) => map[id]).filter(Boolean);
   }, [
@@ -3809,6 +3862,20 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setFloatingVideoOpen((v) => !v)}
+              title="Floating Lecture Video PiP & Frame Capture"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                floatingVideoOpen
+                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Film className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span className="hidden sm:inline">Video PiP</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowThemeModal(true)}
               title="Cozy themes & accent colors"
               aria-label="Customize interface themes & colors"
@@ -3891,6 +3958,10 @@ export default function App() {
               onOpenView={(v, studyLabTab) => {
                 if (studyLabTab) setStudyLabInitialTab(studyLabTab);
                 setActiveView(v);
+              }}
+              onOpenPathwayCanvas={(mindMap) => {
+                setPathwaySeed(mindMap);
+                setActiveView("pathway_canvas");
               }}
             />
           )}
@@ -4261,6 +4332,14 @@ export default function App() {
             />
           )}
 
+          {activeView === "pathway_canvas" && (
+            <PathwayCanvasView
+              track={track}
+              externalSeed={pathwaySeed}
+              onClearExternalSeed={() => setPathwaySeed(null)}
+            />
+          )}
+
           {[
             "ai_vignettes",
             "mastery_analytics",
@@ -4332,6 +4411,14 @@ export default function App() {
               sources={sources}
               resourceVault={resourceVault}
               track={track}
+              onJumpToAnatomyStructure={(sys, structureId) => {
+                setAtlasSystem(sys);
+                setAtlasStructureJump({ structureId, timestamp: Date.now() });
+                setActiveView("anatomy");
+              }}
+              onOpenInAtlas={handleOpenInAtlas}
+              onSaveCardsToRecall={handleSaveCardsToRecall}
+              onAddSourceToNotebook={handleAddSource}
             />
           )}
 
@@ -4850,6 +4937,35 @@ export default function App() {
 
       <div className="print:hidden">
         <OfflineIndicator />
+        <FloatingFocusTimer
+          onOpenFocusStats={() => {
+            setStudyLabInitialTab("focus_stats");
+            setActiveView("study_lab");
+          }}
+        />
+        <FloatingVideoMiniPlayer
+          isOpen={floatingVideoOpen}
+          onClose={() => setFloatingVideoOpen(false)}
+          profile={profile}
+          onExplainFrameInStudyBuddy={({ base64Data, previewDataUrl, videoTitle }) => {
+            setActiveView("notebook");
+            handleSendMessage(
+              `Explain this captured frame from lecture/dissection video "${videoTitle}" in high-yield clinical & anatomical detail, highlighting key landmarks, mechanisms, and exam traps.`,
+              {
+                name: `${videoTitle} frame.jpg`,
+                mimeType: "image/jpeg",
+                data: base64Data,
+                previewUrl: previewDataUrl,
+              },
+              "synthesis"
+            );
+          }}
+          onJumpToAnatomyStructure={(sys, structureId) => {
+            setAtlasSystem(sys);
+            setAtlasStructureJump({ structureId, timestamp: Date.now() });
+            setActiveView("anatomy");
+          }}
+        />
       </div>
     </div>
     </FocusTimerProvider>

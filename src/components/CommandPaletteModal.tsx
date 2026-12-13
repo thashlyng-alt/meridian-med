@@ -427,7 +427,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           group: "My Notes & Vault",
           title: src.title,
           subtitle: `Notebook Source · ${src.selected ? "Active" : "Inactive"}`,
-          keywords: `${src.title} ${src.kind} ${src.content.slice(0, 350)} notebook note lecture`,
+          keywords: `${src.title} ${src.kind} ${src.content} notebook note lecture`,
           icon: FileText,
           run: () => {
             onOpenSourceInNotebook({
@@ -450,7 +450,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           group: "My Notes & Vault",
           title: u.title,
           subtitle: `Main Course Upload · ${u.courseId}`,
-          keywords: `${u.title} ${u.kind || ""} ${u.content.slice(0, 350)} course upload lecture`,
+          keywords: `${u.title} ${u.kind || ""} ${u.content} course upload lecture`,
           icon: FileText,
           run: () => {
             onOpenSourceInNotebook({
@@ -472,7 +472,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           group: "My Notes & Vault",
           title: v.title,
           subtitle: `Resources Vault · ${v.subjectTag}`,
-          keywords: `${v.title} ${v.subjectTag} ${v.fileName} ${(v.aiSummary || v.previewText).slice(0, 350)} vault past paper`,
+          keywords: `${v.title} ${v.subjectTag} ${v.fileName} ${v.aiSummary || v.previewText} vault past paper`,
           icon: FileText,
           run: () => {
             onOpenSourceInNotebook({
@@ -506,12 +506,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     });
 
     decks.forEach((d) => {
+      const cardsCombined = d.cards
+        .map((c) => `${c.front} ${c.back} ${c.clinicalPearl}`)
+        .join(" ");
       list.push({
         id: `deck-${d.id}`,
         group: "Flashcard Decks",
         title: d.title,
         subtitle: `${d.specialty} · ${d.cards.length} cards`,
-        keywords: `${d.title} ${d.specialty} flashcard deck active recall`,
+        keywords: `${d.title} ${d.specialty} ${cardsCombined} flashcard deck active recall`,
         icon: Layers,
         run: () => {
           if (onOpenDeckItem) {
@@ -643,7 +646,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/50 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-start justify-center pt-[12vh] px-4 bg-black/50 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}

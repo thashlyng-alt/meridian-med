@@ -101,6 +101,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const [showForecast, setShowForecast] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
+  const [peekedOcclusionIds, setPeekedOcclusionIds] = useState<Record<string, boolean>>({});
   const [sessionReviewed, setSessionReviewed] = useState(0);
   const [dailyGoalState, setDailyGoalState] = useState<{
     goal: number;
@@ -288,6 +289,7 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
       count: (prev.dateKey === today ? prev.count : 0) + 1,
     }));
     setRevealed(false);
+    setPeekedOcclusionIds({});
     const leavesDueQueue =
       (isCombinedDueMode || studyFilter === "due") && quality !== "again";
     if (leavesDueQueue) {
@@ -1621,8 +1623,8 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                     </div>
                   </form>
                 ) : (
-                  /* Front Prompt (or Reversed Back Prompt) */
-                  <div className="min-h-[120px] flex flex-col justify-center gap-2 py-2">
+                  /* Front Prompt (or Reversed Back Prompt + Image Occlusion Diagram) */
+                  <div className="min-h-[120px] flex flex-col justify-center gap-3 py-2">
                     {reverseMode && (
                       <span className="text-[11px] font-semibold text-[var(--color-accent)]">
                         Reverse Prompt · Name the Target Concept / Condition
@@ -1631,6 +1633,67 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
                     <p className="font-display text-lg sm:text-xl font-medium text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
                       {reverseMode ? currentItem.card.back : currentItem.card.front}
                     </p>
+                    {currentItem.card.occlusionImageDataUrl && (
+                      <div className="relative inline-block max-w-full mx-auto rounded-xl overflow-hidden border border-[var(--border-dim)] bg-white shadow-sm">
+                        <img
+                          src={currentItem.card.occlusionImageDataUrl}
+                          alt={currentItem.card.front}
+                          className="block max-h-[420px] w-auto object-contain select-none"
+                        />
+                        {(currentItem.card.occlusionRects || []).map((rect, rIdx) => {
+                          const isTarget = rect.id === currentItem.card.occlusionTargetId;
+                          const stripRevealed = isTarget
+                            ? revealed
+                            : Boolean(peekedOcclusionIds[rect.id]);
+                          return (
+                            <button
+                              key={rect.id}
+                              type="button"
+                              onClick={() => {
+                                if (isTarget) {
+                                  setRevealed(true);
+                                } else {
+                                  setPeekedOcclusionIds((prev) => ({
+                                    ...prev,
+                                    [rect.id]: !prev[rect.id],
+                                  }));
+                                }
+                              }}
+                              style={{
+                                left: `${rect.x * 100}%`,
+                                top: `${rect.y * 100}%`,
+                                width: `${rect.w * 100}%`,
+                                height: `${rect.h * 100}%`,
+                              }}
+                              title={
+                                isTarget
+                                  ? revealed
+                                    ? "Target revealed"
+                                    : "Tap to reveal answer"
+                                  : stripRevealed
+                                  ? "Tap to re-hide"
+                                  : "Tap to peek surrounding label"
+                              }
+                              className={`absolute rounded-md transition-all cursor-pointer flex items-center justify-center ${
+                                stripRevealed
+                                  ? isTarget
+                                    ? "bg-emerald-500/15 border-2 border-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.2)]"
+                                    : "bg-teal-500/10 border border-dashed border-teal-500/70"
+                                  : isTarget
+                                  ? "bg-rose-500 border-2 border-rose-700 text-white shadow-md animate-pulse"
+                                  : "bg-amber-400 dark:bg-amber-500 border border-amber-700/80 text-amber-950"
+                              }`}
+                            >
+                              {!stripRevealed && (
+                                <span className="text-[10px] font-mono font-bold px-1 truncate">
+                                  {isTarget ? "?" : `#${rIdx + 1}`}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -33,7 +33,8 @@ export type WorkspaceView =
   | "toxicology_antidotes"
   | "medical_genetics"
   | "immunology_lab"
-  | "renal_physiology";
+  | "renal_physiology"
+  | "pathway_canvas";
 
 
 
@@ -318,6 +319,16 @@ export interface ExamMilestone {
   track: ExamTrack;
 }
 
+export interface OcclusionRect {
+  id: string;
+  /** Normalized 0..1 coordinates relative to image dimensions */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+}
+
 export interface Flashcard {
   id: string;
   front: string;
@@ -328,6 +339,19 @@ export interface Flashcard {
   easeFactor: number;
   reviews: number;
   nextReviewAt: number;
+  occlusionImageDataUrl?: string;
+  occlusionRects?: OcclusionRect[];
+  occlusionTargetId?: string;
+}
+
+export interface FlashcardDraftInput {
+  front: string;
+  back: string;
+  clinicalPearl: string;
+  highYieldTag: string;
+  occlusionImageDataUrl?: string;
+  occlusionRects?: OcclusionRect[];
+  occlusionTargetId?: string;
 }
 
 export interface FlashcardDeck {
@@ -678,5 +702,35 @@ export interface CustomUWorldBank {
   system: string;
   questions: CustomUWorldQuestion[];
 }
+
+export type PathwayNodeShape = "rect" | "diamond" | "pill" | "callout";
+export type PathwayNodeColor = "accent" | "crimson" | "emerald" | "amber" | "violet";
+
+export interface PathwayCanvasNode {
+  id: string;
+  label: string;
+  detail: string;
+  shape: PathwayNodeShape;
+  color: PathwayNodeColor;
+  x: number;
+  y: number;
+}
+
+export interface PathwayCanvasEdge {
+  id: string;
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface PathwayCanvasGraph {
+  id: string;
+  title: string;
+  subtitle: string;
+  nodes: PathwayCanvasNode[];
+  edges: PathwayCanvasEdge[];
+  updatedAt: number;
+}
+
 
 

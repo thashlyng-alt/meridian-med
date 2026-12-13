@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Layers,
   Loader2,
   Send,
   Sparkles,
@@ -12,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import type { GraysApi } from "../hooks/useGraysIndex";
+import type { FlashcardDraftInput } from "../types";
+import { OcclusionCanvasOverlay } from "./OcclusionCanvasOverlay";
 import { renderGraysPage } from "../utils/graysBook";
 import { formatBytes } from "../utils/fileVault";
 import { queryVariants } from "../utils/graysSearch";
@@ -441,11 +444,18 @@ export const GraysPageViewer: React.FC<{
   grays: GraysApi;
   page: number;
   onClose: () => void;
-}> = ({ grays, page, onClose }) => {
+  onSaveCardsToRecall?: (
+    title: string,
+    specialty: string,
+    cards: FlashcardDraftInput[],
+    skipNavigate?: boolean
+  ) => void;
+}> = ({ grays, page, onClose, onSaveCardsToRecall }) => {
   const total = grays.meta?.numPages ?? page;
   const [current, setCurrent] = useState(page);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [occlusionOn, setOcclusionOn] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -476,6 +486,8 @@ export const GraysPageViewer: React.FC<{
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight") setCurrent((c) => Math.min(total, c + 1));
       else if (e.key === "ArrowLeft") setCurrent((c) => Math.max(1, c - 1));
@@ -487,17 +499,17 @@ export const GraysPageViewer: React.FC<{
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-black/70 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="mx-auto my-3 flex w-[96vw] max-w-[940px] flex-1 flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-dim)] shadow-xl"
+        className="mx-auto my-3 flex w-[96vw] max-w-[960px] flex-1 flex-col overflow-hidden rounded-2xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-dim)] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-dim)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border-dim)]">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => go(current - 1)}
               disabled={current <= 1}
               title="Previous page"
-              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -518,31 +530,59 @@ export const GraysPageViewer: React.FC<{
               onClick={() => go(current + 1)}
               disabled={current >= total}
               title="Next page"
-              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40"
+              className="p-1.5 rounded-lg bg-[var(--bg-elevated)] disabled:opacity-40 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            title="Close"
-            className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOcclusionOn((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                occlusionOn
+                  ? "bg-amber-500/20 border-amber-500 text-amber-700 dark:text-amber-300"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              {occlusionOn ? "Occlusion Tape On" : "Occlusion Tape"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close"
+              className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div ref={wrapRef} className="relative flex-1 overflow-auto p-2 bg-[var(--bg-canvas)]">
+        <div ref={wrapRef} className="relative flex-1 overflow-auto p-3 bg-[var(--bg-canvas)] flex flex-col items-center">
           {loading && !err && (
-            <div className="absolute inset-x-0 top-6 flex justify-center text-[11px] text-[var(--text-muted)]">
+            <div className="absolute inset-x-0 top-6 z-10 flex justify-center text-[11px] text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] px-3 py-1 shadow">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Drawing page…
               </span>
             </div>
           )}
           {err && <p className="p-3 text-xs text-rose-600 dark:text-rose-300">{err}</p>}
-          <canvas key={current} ref={canvasRef} className="mx-auto block bg-white shadow" />
+          <OcclusionCanvasOverlay
+            enabled={occlusionOn && !loading && !err}
+            sourceTitle={`Gray's Anatomy · PDF p.${current}`}
+            specialty="Anatomy & Dissection"
+            resetKey={current}
+            captureImageDataUrl={() => {
+              const canvas = canvasRef.current;
+              if (!canvas || canvas.width === 0) return null;
+              return canvas.toDataURL("image/jpeg", 0.85);
+            }}
+            onSaveCardsToRecall={onSaveCardsToRecall}
+          >
+            <canvas key={current} ref={canvasRef} className="mx-auto block bg-white shadow" />
+          </OcclusionCanvasOverlay>
         </div>
       </div>
     </div>

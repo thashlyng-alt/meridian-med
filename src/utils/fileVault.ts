@@ -718,6 +718,48 @@ export async function renderPdfPagesForOcr(
   return { images, totalPages };
 }
 
+/**
+ * Renders a single PDF page from a stored Blob as a crisp JPEG data URL for visual inspection & Occlusion Tape.
+ */
+export async function renderPdfPageToDataUrl(
+  blob: Blob,
+  pageNum = 1,
+  maxWidth = 1150
+): Promise<{ dataUrl: string; totalPages: number } | null> {
+  ensurePdfWorker();
+  const buffer = await blob.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+  const pdf = await loadingTask.promise;
+  const totalPages = pdf.numPages;
+  const safePage = Math.max(1, Math.min(pageNum, totalPages));
+  try {
+    const page = await pdf.getPage(safePage);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(1.8, maxWidth / Math.max(1, baseViewport.width));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.floor(viewport.width));
+    canvas.height = Math.max(1, Math.floor(viewport.height));
+    const ctx = canvas.getContext("2d");
+    let dataUrl = "";
+    if (ctx) {
+      await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
+      dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+    }
+    page.cleanup();
+    canvas.width = 0;
+    canvas.height = 0;
+    return dataUrl ? { dataUrl, totalPages } : null;
+  } finally {
+    try {
+      await pdf.cleanup();
+      await loadingTask.destroy();
+    } catch {
+      // ignore cleanup
+    }
+  }
+}
+
 const RETRIEVAL_STOPWORDS = new Set([
   "the", "and", "for", "with", "that", "this", "from", "what", "when", "where",
   "which", "how", "why", "who", "are", "was", "were", "have", "has", "had",

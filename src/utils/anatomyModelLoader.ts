@@ -239,14 +239,55 @@ export function cleanAnatomicalMeshName(rawName: string): string {
   let clean = (rawName || "Anatomical Structure")
     .replace(/^fma\d+[_:\-\s]*/i, "")
     .replace(/^(mesh|node|obj|part|geo)[_\-\s]+/i, "")
+    .replace(/\(\s*\/\/[^)]*\)/g, "")
+    .replace(/\/\/.*$/g, "")
     .replace(/\.\d{3}$/, "")
     .replace(/_primitive\d+$/i, "")
+    .replace(/[*'’]+/g, "")
     .replace(/[_\-]+/g, " ")
-    .replace(
-      /\b(artery|arteria|vein|vena|nerve|muscle|bone|ligament|tendon|cartilage|gland|plexus|sinus|duct|valve|node|branch|tract|fascia|joint|fossa|foramen|process|tubercle|condyle|epicondyle|head|neck|shaft|body|lobe|capsule|sheath|wrist|ankle|hand|foot|bursa|bursae|retinaculum)(?:\s*|\.)?([lr])$/i,
-      "$1.$2"
-    )
+    .replace(/\s+/g, " ")
     .trim();
+
+  // Normalize lateralized endings before stripping outer brackets/punctuation
+  let sideSuffix = "";
+  if (/\.(o\d*l)$/i.test(clean)) {
+    clean = clean.replace(/\.(o\d*l)$/i, "").trim();
+    sideSuffix = " (Origin, Left)";
+  } else if (/\.(o\d*r)$/i.test(clean)) {
+    clean = clean.replace(/\.(o\d*r)$/i, "").trim();
+    sideSuffix = " (Origin, Right)";
+  } else if (/\.(e\d*l)$/i.test(clean)) {
+    clean = clean.replace(/\.(e\d*l)$/i, "").trim();
+    sideSuffix = " (Insertion, Left)";
+  } else if (/\.(e\d*r)$/i.test(clean)) {
+    clean = clean.replace(/\.(e\d*r)$/i, "").trim();
+    sideSuffix = " (Insertion, Right)";
+  } else if (/\.(l|left)$/i.test(clean)) {
+    clean = clean.replace(/\.(l|left)$/i, "").trim();
+    sideSuffix = " (Left)";
+  } else if (/\.(r|right)$/i.test(clean)) {
+    clean = clean.replace(/\.(r|right)$/i, "").trim();
+    sideSuffix = " (Right)";
+  } else {
+    const inlineSide = clean.match(
+      /\b(artery|arteria|vein|vena|nerve|muscle|bone|ligament|tendon|cartilage|gland|plexus|sinus|duct|valve|node|branch|tract|fascia|joint|fossa|foramen|process|tubercle|condyle|epicondyle|head|neck|shaft|body|lobe|capsule|sheath|wrist|ankle|hand|foot|bursa|bursae|retinaculum)([lr])$/i
+    );
+    if (inlineSide) {
+      sideSuffix = inlineSide[2].toLowerCase() === "l" ? " (Left)" : " (Right)";
+      clean = clean.slice(0, -1).trim();
+    }
+  }
+
+  // Remove trailing stray dots/spaces left after stripping .l/.r (e.g. "...artery..l")
+  clean = clean.replace(/[.]+$/g, "").trim();
+
+  // Strip full outer wrapper parentheses or square brackets, e.g. "(Ulnar recurrent artery)" or "[Trochlear spine]"
+  if (/^\[[^\]]+\]$/.test(clean)) {
+    clean = clean.slice(1, -1).trim();
+  }
+  if (/^\([^()]+\)$/.test(clean)) {
+    clean = clean.slice(1, -1).trim();
+  }
 
   if (/\b(bursal|bursar)\b/i.test(clean)) {
     clean = clean
@@ -254,23 +295,23 @@ export function cleanAnatomicalMeshName(rawName: string): string {
       .replace(/\bbursar\b/gi, "bursa (Right)");
   }
 
-  if (/\.(o\d*l)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(o\d*l)$/i, "").trim()} (Origin, Left)`;
-  } else if (/\.(o\d*r)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(o\d*r)$/i, "").trim()} (Origin, Right)`;
-  } else if (/\.(e\d*l)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(e\d*l)$/i, "").trim()} (Insertion, Left)`;
-  } else if (/\.(e\d*r)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(e\d*r)$/i, "").trim()} (Insertion, Right)`;
-  } else if (/\.(l|left)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(l|left)$/i, "").trim()} (Left)`;
-  } else if (/\.(r|right)$/i.test(clean)) {
-    clean = `${clean.replace(/\.(r|right)$/i, "").trim()} (Right)`;
+  const formatted = clean
+    .replace(/\s+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\b(Of|The|And|In|To|For|With|On|At|By|From)\b/g, (w, _p, offset) =>
+      offset === 0 ? w : w.toLowerCase()
+    )
+    .replace(/\b(Iii|Ii|Iv|Vi|Vii|Viii|Ix|Xi|Xii)\b/g, (r) => r.toUpperCase())
+    .replace(/\b([BSM][IVX]+|[CTLS]\d+|M[1-4]|A[1-4]|P[1-4])\b/gi, (code) => code.toUpperCase());
+
+  if (
+    (sideSuffix === " (Left)" && /^Left\b/i.test(formatted)) ||
+    (sideSuffix === " (Right)" && /^Right\b/i.test(formatted))
+  ) {
+    return formatted.trim();
   }
 
-  return clean
-    .replace(/\s+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return `${formatted}${sideSuffix}`.trim();
 }
 
 export function inferSystemHintFromFilename(
@@ -299,8 +340,13 @@ export function inferSystemAndCatalogId(
   isVesselOrNerve: boolean;
   isHeart: boolean;
 } {
-  const hay = `${rawMeshName} ${ancestorNames.join(" ")}`.toLowerCase();
+  const hay = `${rawMeshName} ${ancestorNames.join(" ")}`
+    .toLowerCase()
+    .replace(/[_\-.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
+  // 1. Integumentary & Mammary
   if (/\b(mammary|breast|areola|nipple|lactiferous)\b/.test(hay)) {
     return {
       system: "integumentary",
@@ -326,49 +372,34 @@ export function inferSystemAndCatalogId(
     };
   }
 
+  // 2. Bursae (Muscular)
   if (isBursa) {
-    if (
-      /\b(bicipitoradial|olecranon|epicondyl|cubital)\b/.test(hay)
-    ) {
-      return {
-        system: "muscular",
-        structureId: "biceps_forearm",
-        isVesselOrNerve: false,
-        isHeart: false,
-      };
+    if (/\b(bicipitoradial|olecranon|epicondyl|cubital)\b/.test(hay)) {
+      return { system: "muscular", structureId: "biceps_forearm", isVesselOrNerve: false, isHeart: false };
     }
     if (
       /\b(anserine|patellar|prepatellar|infrapatellar|suprapatellar|trochanteric|calcaneal|malleolus|tibia|poplite|gastrocnemius|semimembranosus|biceps femoris|iliopectineal|iliacus|gluteal|sciatic|obturator|piriformis|sartorius|tibialis|quadriceps|femoral)\b/.test(
         hay
       )
     ) {
-      return {
-        system: "muscular",
-        structureId: "quadriceps_hamstrings",
-        isVesselOrNerve: false,
-        isHeart: false,
-      };
+      return { system: "muscular", structureId: "quadriceps_hamstrings", isVesselOrNerve: false, isHeart: false };
     }
-    return {
-      system: "muscular",
-      structureId: "pectoralis_deltoid",
-      isVesselOrNerve: false,
-      isHeart: false,
-    };
+    return { system: "muscular", structureId: "pectoralis_deltoid", isVesselOrNerve: false, isHeart: false };
   }
 
-  if (/\b(spleen|splenic)\b/.test(hay)) {
-    return {
-      system: "lymphatic",
-      structureId: "spleen_lymphoid",
-      isVesselOrNerve: false,
-      isHeart: false,
-    };
+  // 3. Lymphatic (exclude spleen arteries/veins and cerebellar tonsil)
+  if (
+    /\b(spleen|splenic)\b/.test(hay) &&
+    !/\b(arter(?:y|ies|ia|iae)|vein|vena|venae|venous)\b/.test(hay)
+  ) {
+    return { system: "lymphatic", structureId: "spleen_lymphoid", isVesselOrNerve: false, isHeart: false };
   }
 
   const isCardiacPacemakerNode = /\b(sa|av|sinuatrial|sinoatrial|atrioventricular)\s+node\b/.test(hay);
+  const isCerebellarTonsil = /\btonsil of cerebellum\b/.test(hay);
   if (
     !isCardiacPacemakerNode &&
+    !isCerebellarTonsil &&
     (/\b(lymph|thoracic duct|cisterna chyli|thymus|tonsil|adenoid|peyer|waldeyer|chyle|lymphoid)\b/.test(hay) ||
       (/\bnode(s)?\b/.test(hay) && systemHint === "cardiovascular"))
   ) {
@@ -380,6 +411,159 @@ export function inferSystemAndCatalogId(
     };
   }
 
+  // 4. Explicit Cardiac Papillary Muscles, Chordae & Valves BEFORE Muscular & Nervous traps
+  if (
+    /\b(papillary muscle|chordae tendineae|tricuspid valve|mitral valve|bicuspid valve|aortic valve|pulmonary valve|trabeculae carneae|pectinate muscle)\b/.test(
+      hay
+    )
+  ) {
+    return { system: "cardiovascular", structureId: "cardiac_valves", isVesselOrNerve: false, isHeart: true };
+  }
+
+  // 5. Explicit Nervous exceptions BEFORE cardiovascular/muscular/skeletal/renal traps:
+  // Cerebral ventricles (Lateral/Third/Fourth ventricle), Central canal, Cerebellar tonsil, Lunate sulcus, Eyeball suspensory ligament, Nerves
+  if (
+    /\b(lateral ventricle|third ventricle|fourth ventricle|cerebral aqueduct|central canal|tonsil of cerebellum|lunate sulcus)\b/.test(
+      hay
+    )
+  ) {
+    return {
+      system: "nervous",
+      structureId: /\b(tonsil|cerebell)\b/.test(hay) ? "cerebellum" : "cerebrum",
+      isVesselOrNerve: false,
+      isHeart: false,
+    };
+  }
+  if (/\bsuspensory ligament of eyeball\b|\beyeball\b/.test(hay)) {
+    return { system: "nervous", structureId: "cerebrum", isVesselOrNerve: false, isHeart: false };
+  }
+  if (/\b(nerve|nerves|ganglion|ganglia|plexus)\b/.test(hay) && !/\bvenous plexus\b/.test(hay)) {
+    if (/\b(brachial plexus|median nerve|ulnar nerve|radial nerve|axillary nerve|musculocutaneous)\b/.test(hay)) {
+      return { system: "nervous", structureId: "brachial_plexus", isVesselOrNerve: true, isHeart: false };
+    }
+    if (/\b(sciatic|tibial nerve|fibular nerve|peroneal|pudendal|femoral nerve|obturator nerve|lumbosacral)\b/.test(hay)) {
+      return { system: "nervous", structureId: "sciatic_nerve", isVesselOrNerve: true, isHeart: false };
+    }
+    return { system: "nervous", structureId: "brainstem_cord", isVesselOrNerve: true, isHeart: false };
+  }
+
+  // 6. Explicit Vascular Structures BEFORE reproductive / brain-lobe / skeletal / muscular keyword collisions
+  // (e.g., Testicular artery/vein, Dorsal artery of penis, Temporal artery, Occipital vein/sinus, Phrenic artery/vein, Pudendal artery/vein)
+  const hayIsExplicitVessel =
+    /\b(arter(?:y|ies|ia|iae)|vein|veins|vena|venae|venous|venule|aort(?:a|ic)?|arteriol|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|portal vein|palmar arch|plantar arch)\b/.test(
+      hay
+    ) ||
+    (systemHint === "cardiovascular" && /\b(branch|branches|trunk|anastomosis)\b/.test(hay));
+
+  if (hayIsExplicitVessel) {
+    const isVein =
+      /(vein|vena|venae|venous|venule|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|portal)/i.test(
+        hay
+      ) && !/(arter(y|ies|ia|iae)|aort|arteriol|carotid sinus|aortic sinus)/i.test(hay);
+
+    if (/\bintercostal\b/.test(hay)) {
+      return { system: "cardiovascular", structureId: "intercostal_van", isVesselOrNerve: true, isHeart: false };
+    }
+    if (/\b(femoral|saphenous|popliteal|tibial|iliac|dorsalis pedis)\b/.test(hay)) {
+      return { system: "cardiovascular", structureId: "femoral_triangle", isVesselOrNerve: true, isHeart: false };
+    }
+    if (/\b(coronary)\b/.test(hay)) {
+      return { system: "cardiovascular", structureId: "heart", isVesselOrNerve: true, isHeart: false };
+    }
+    return {
+      system: "cardiovascular",
+      structureId: isVein ? "vena_cava" : "aorta",
+      isVesselOrNerve: true,
+      isHeart: false,
+    };
+  }
+
+  // 7. Explicit Male Reproductive (catches Ejaculatory duct even if packaged in digestive.glb; vessels already handled above)
+  if (
+    /\b(testis|testes|testicle|prostate|prostatic|penis|penile|scrotum|seminal|vas deferens|ductus deferens|ejaculatory duct|epididym|spermatic cord)\b/.test(
+      hay
+    )
+  ) {
+    return { system: "renal", structureId: "male_reproductive", isVesselOrNerve: false, isHeart: false };
+  }
+
+  // 8. Explicit Renal Pelvis & Calyces BEFORE Skeletal "pelvis" check
+  if (/\b(renal pelvis|renal calyx|renal calyces|major calyx|minor calyx)\b/.test(hay)) {
+    return { system: "renal", structureId: "kidneys", isVesselOrNerve: false, isHeart: false };
+  }
+
+  // 9. Laryngeal cartilages & Airway (exclude intrinsic laryngeal muscles & Hyoid bone!)
+  if (
+    !/\b(muscle|muscles)\b/.test(hay) &&
+    /\b(trachea|larynx|bronch|carina|thyroid cartilage|cricoid cartilage|arytenoid cartilage|corniculate cartilage|cuneiform cartilage|epiglottis|thyroid gland|parathyroid gland)\b/.test(
+      hay
+    )
+  ) {
+    return { system: "respiratory", structureId: "trachea", isVesselOrNerve: false, isHeart: false };
+  }
+
+  // 10. Explicit Skeletal Bones, Cranial Bones, Foot Phalanges, Sesamoids, Joints, Membranes & Ligaments
+  // Prevents "Temporal bone", "Frontal bone", "Occipital bone", "Parietal bone", "Hyoid bone", "Oblique cord",
+  // "Proximal phalanx of first finger of foot", "Plantar ... ligament", "Obturator membrane" from moving to nervous/muscular!
+  const isReproductiveLigament = /\b(broad ligament|round ligament|uterosacral|ovarian ligament|suspensory ligament)\b/.test(hay);
+  const isHepaticLigament = /\b(falciform|coronary ligament of liver|triangular ligament|venosum|teres hepatis)\b/.test(hay);
+  const isExplicitSkeletal =
+    /\b(bone|bones|cranium|skull|mandible|maxilla|zygoma|orbit|vertebra|sacrum|coccyx|rib|ribs|sternum|manubrium|xiphoid|pelvis|ilium|ischium|pubis|clavicle|scapula|humerus|radius|ulna|scaphoid|lunate|carpal|metacarpal|femur|patella|tibia|fibula|calcaneus|talus|tarsal|metatarsal|phalanx|phalanges|sesamoid|hyoid|tooth|teeth|meniscus|meniscotibial|articular capsule|oblique cord|obturator membrane|fat pad|zona orbicularis|intercostal membrane|thyrohyoid ligament)\b/.test(
+      hay
+    ) ||
+    (!isReproductiveLigament &&
+      !isHepaticLigament &&
+      systemHint === "skeletal" &&
+      /\b(ligament|ligaments|capsule|capsules|membrane|cartilage|symphysis|joint|disc|labrum|synovial)\b/.test(hay));
+
+  if (isExplicitSkeletal) {
+    if (/\b(humerus|radius|ulna|scaphoid|lunate|carpal|metacarpal|clavicle|scapula|oblique cord)\b/.test(hay)) {
+      return { system: "skeletal", structureId: "upper_limb_bones", isVesselOrNerve: false, isHeart: false };
+    }
+    if (
+      /\b(femur|patella|infrapatellar|tibia|fibula|calcaneus|talus|tarsal|metatarsal|meniscus|meniscotibial|popliteal|plantar|foot|zona orbicularis)\b/.test(
+        hay
+      )
+    ) {
+      return { system: "skeletal", structureId: "lower_limb_bones", isVesselOrNerve: false, isHeart: false };
+    }
+    return { system: "skeletal", structureId: "skeleton", isVesselOrNerve: false, isHeart: false };
+  }
+
+  // 11. Explicit Muscles, Fascia & Tendons (guards Brachial fascia, Temporal fascia, Scapular spinal part of deltoid, Intrinsic laryngeal muscles)
+  if (
+    systemHint === "muscular" ||
+    (/\b(muscle|fascia|tendon|aponeurosis|retinaculum)\b/.test(hay) &&
+      !/\b(diaphragm|diaphragmatic|levator ani|coccygeus|pelvic floor)\b/.test(hay))
+  ) {
+    if (/\b(inguinal ligament|transverse metacarpal ligament)\b/.test(hay)) {
+      return { system: "skeletal", structureId: /\bmetacarpal\b/.test(hay) ? "upper_limb_bones" : "skeleton", isVesselOrNerve: false, isHeart: false };
+    }
+    if (/\btransverse metatarsal ligament\b/.test(hay)) {
+      return { system: "skeletal", structureId: "lower_limb_bones", isVesselOrNerve: false, isHeart: false };
+    }
+    if (/\b(coccygeus|tendinous arch of levator ani)\b/.test(hay)) {
+      return { system: "renal", structureId: "pelvic_floor", isVesselOrNerve: false, isHeart: false };
+    }
+    if (
+      /\b(biceps brachii|triceps brachii|brachialis|brachioradialis|brachial fascia|pronator|flexor carpi|extensor carpi|extensor indicis|extensor digiti minimi|abductor pollicis|extensor pollicis|flexor pollicis|opponens pollicis|opponens digiti minimi|abductor digiti minimi of hand|palmaris|thenar|hypothenar|coracobrachialis|anconeus|supinator|antebrachial|retinaculum of wrist|palmar aponeurosis|palmar interossei|dorsal fascia of hand|lumbrical muscles of hand|dorsal interossei muscles of hand|flexor digitorum superficialis|flexor digitorum profundus|extensor digitorum)\b/.test(
+        hay
+      ) &&
+      !/\b(foot|hallucis)\b/.test(hay)
+    ) {
+      return { system: "muscular", structureId: "biceps_forearm", isVesselOrNerve: false, isHeart: false };
+    }
+    if (
+      /\b(quadriceps|rectus femoris|vastus|hamstring|biceps femoris|semitendinosus|semimembranosus|gluteus|sartorius|gracilis|adductor|gastrocnemius|soleus|tibialis|fibularis|peroneus|piriformis|achilles|calcaneal tendon|iliopsoas|psoas|iliacus|pectineus|tensor fasciae latae|iliotibial|popliteus|plantaris|quadratus femoris|gemellus|obturator|extensor hallucis|extensor digitorum longus|extensor digitorum brevis|flexor hallucis|flexor digitorum longus|flexor digitorum brevis|abductor hallucis|abductor digiti minimi of foot|quadratus plantae|plantar|crural fascia|fascia lata|foot)\b/.test(
+        hay
+      )
+    ) {
+      return { system: "muscular", structureId: "quadriceps_hamstrings", isVesselOrNerve: false, isHeart: false };
+    }
+    return { system: "muscular", structureId: "pectoralis_deltoid", isVesselOrNerve: false, isHeart: false };
+  }
+
+  // 12. Direct Catalog Match
   for (const key of Object.keys(STRUCTURE_CATALOG)) {
     if (hay.includes(key.replace(/_/g, " ")) || hay.includes(key)) {
       const meta = STRUCTURE_CATALOG[key];
@@ -395,8 +579,9 @@ export function inferSystemAndCatalogId(
     }
   }
 
+  // 13. Brain & Cranial Neuroendocrine (Pituitary, Pineal)
   if (
-    /\b(cerebr|cortex|frontal|parietal|temporal|occipital|hippocamp|thalam|basal ganglia|corpus callosum|gyrus|sulcus)\b/.test(
+    /\b(cerebr|cortex|frontal|parietal|temporal|occipital|hippocamp|thalam|basal ganglia|corpus callosum|gyrus|sulcus|adenohypophysis|neurohypophysis|hypophysis|pituitary|pineal gland)\b/.test(
       hay
     )
   ) {
@@ -408,54 +593,27 @@ export function inferSystemAndCatalogId(
   if (/\b(willis|dural|mening|falx|tentorium)\b/.test(hay)) {
     return { system: "nervous", structureId: "circle_of_willis", isVesselOrNerve: true, isHeart: false };
   }
-  if (/\b(brachial plexus|median nerve|ulnar nerve|radial nerve|axillary nerve|musculocutaneous)\b/.test(hay)) {
-    return { system: "nervous", structureId: "brachial_plexus", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(sciatic|tibial nerve|fibular nerve|peroneal|pudendal|femoral nerve|obturator nerve|lumbosacral)\b/.test(hay)) {
-    return { system: "nervous", structureId: "sciatic_nerve", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(brainstem|pons|medulla|midbrain|spinal|cord|vagus|phrenic|cranial nerve|nerve|plexus|gangli|sympathetic)\b/.test(hay) && !/\bvenous plexus\b/.test(hay)) {
+  if (/\b(brainstem|pons|medulla|midbrain|spinal|cord|vagus|phrenic|cranial|gangli|sympathetic)\b/.test(hay)) {
     return { system: "nervous", structureId: "brainstem_cord", isVesselOrNerve: true, isHeart: false };
   }
 
+  // 14. Heart & Valves
   if (/\b(valve|leaflet|cusp|mitral|tricuspid|aortic valve|pulmonary valve|sa node|av node|purkinje|bundle of his)\b/.test(hay)) {
     return { system: "cardiovascular", structureId: "cardiac_valves", isVesselOrNerve: false, isHeart: true };
-  }
-  const cleanHay = hay.replace(/[_\-.]+/g, " ");
-  const hayIsVein =
-    /(vein|vena|venae|venous|venule|vena cava|saphenous|jugular|azygos|hemiazygos|coronary sinus|sagittal sinus|transverse sinus|sigmoid sinus|cavernous sinus|petrosal sinus|straight sinus|occipital sinus|intercavernous sinus|pampiniform|basilic|cephalic|median cubital|portal)/i.test(
-      cleanHay
-    ) &&
-    !/(arter(y|ies|ia|iae)|aort|arteriol|carotid sinus|aortic sinus)/i.test(
-      cleanHay
-    );
-
-  if (hayIsVein) {
-    return { system: "cardiovascular", structureId: "vena_cava", isVesselOrNerve: true, isHeart: false };
   }
   if (/\b(heart|myocard|atrium|ventricle|pericard|coronary|auricle)\b/.test(hay)) {
     return { system: "cardiovascular", structureId: "heart", isVesselOrNerve: false, isHeart: !/\bcoronary\b/.test(hay) };
   }
-  if (/\b(intercostal)\b/.test(hay) && /\b(arter(y|ies)?|veins?|vessel)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "intercostal_van", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(femoral|saphenous|popliteal|tibial|iliac|dorsalis pedis)\b/.test(hay) && /\b(arter(y|ies)?|veins?|vessel)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "femoral_triangle", isVesselOrNerve: true, isHeart: false };
-  }
-  if (/\b(aort(a|ic)?|carotid|subclavian|brachial|radial artery|ulnar artery|celiac|coeliac|mesenteric|renal artery|arter(y|ies)?|arterial|arteriol|trunk|palmar arch|plantar arch|carpal anastomosis|patellar anastomosis|pulmonary)\b/.test(hay)) {
-    return { system: "cardiovascular", structureId: "aorta", isVesselOrNerve: true, isHeart: false };
-  }
 
-  if (/\b(trachea|larynx|bronch|carina|thyroid cartilage|cricoid|epiglottis|hyoid)\b/.test(hay)) {
-    return { system: "respiratory", structureId: "trachea", isVesselOrNerve: false, isHeart: false };
-  }
-  if (/\b(diaphragm|phrenic dome)\b/.test(hay)) {
+  // 13. Respiratory
+  if (/\b(diaphragm|diaphragmatic)\b/.test(hay)) {
     return { system: "respiratory", structureId: "diaphragm", isVesselOrNerve: false, isHeart: false };
   }
   if (/\b(lung|pleura|lobe|lingula|alveol)\b/.test(hay)) {
     return { system: "respiratory", structureId: "lungs", isVesselOrNerve: false, isHeart: false };
   }
 
+  // 14. Digestive
   if (/\b(portal|bile duct|hepatic duct|cystic duct|choledoch)\b/.test(hay)) {
     return { system: "digestive", structureId: "portal_triad", isVesselOrNerve: true, isHeart: false };
   }
@@ -469,6 +627,7 @@ export function inferSystemAndCatalogId(
     return { system: "digestive", structureId: "stomach", isVesselOrNerve: false, isHeart: false };
   }
 
+  // 15. Renal & Reproductive
   if (/\b(kidney|renal|adrenal|suprarenal|nephr|calyx|calyces)\b/.test(hay)) {
     return { system: "renal", structureId: "kidneys", isVesselOrNerve: false, isHeart: false };
   }
@@ -481,31 +640,8 @@ export function inferSystemAndCatalogId(
   if (/\b(uterus|uterine|ovary|ovaries|ovarian|fallopian|salpinx|cervix|vagina|vaginal|broad ligament|round ligament|uterosacral|suspensory ligament)\b/.test(hay)) {
     return { system: "renal", structureId: "female_reproductive", isVesselOrNerve: false, isHeart: false };
   }
-  if (/\b(testis|testes|testicle|testicular|prostate|prostatic|penis|penile|scrotum|seminal|vas deferens|ductus deferens|epididym|spermatic)\b/.test(hay)) {
-    return { system: "renal", structureId: "male_reproductive", isVesselOrNerve: false, isHeart: false };
-  }
   if (/\b(levator ani|pelvic floor|perine|coccygeus)\b/.test(hay)) {
     return { system: "renal", structureId: "pelvic_floor", isVesselOrNerve: false, isHeart: false };
-  }
-
-  if (/\b(biceps brachii|triceps brachii|brachialis|brachioradialis|pronator|flexor carpi|extensor carpi|extensor indicis|extensor digiti minimi|abductor pollicis|extensor pollicis|flexor pollicis|opponens pollicis|opponens digiti minimi|abductor digiti minimi of hand|palmaris|thenar|hypothenar|coracobrachialis|anconeus|supinator|antebrachial|brachial fascia|retinaculum of wrist|palmar aponeurosis|palmar interossei|dorsal fascia of hand|lumbrical muscles of hand|dorsal interossei muscles of hand|flexor digitorum superficialis|flexor digitorum profundus|extensor digitorum\b)\b/.test(hay) && !/\b(foot|hallucis|brevis|longus)\b/.test(hay)) {
-    return { system: "muscular", structureId: "biceps_forearm", isVesselOrNerve: false, isHeart: false };
-  }
-  if (/\b(quadriceps|rectus femoris|vastus|hamstring|biceps femoris|semitendinosus|semimembranosus|gluteus|sartorius|gracilis|adductor|gastrocnemius|soleus|tibialis|fibularis|peroneus|piriformis|achilles|calcaneal tendon|iliopsoas|psoas|iliacus|pectineus|tensor fasciae latae|iliotibial|popliteus|plantaris|quadratus femoris|gemellus|obturator|extensor hallucis|extensor digitorum longus|extensor digitorum brevis|flexor hallucis|flexor digitorum longus|flexor digitorum brevis|abductor hallucis|abductor digiti minimi of foot|quadratus plantae|plantar|crural fascia|fascia lata|retinacul.*(ankle|fibular|patellar)|anserine|patellar bursa|suprapatellar|infrapatellar|trochanteric|foot)\b/.test(hay)) {
-    return { system: "muscular", structureId: "quadriceps_hamstrings", isVesselOrNerve: false, isHeart: false };
-  }
-  if (/\b(muscle|pectoralis|deltoid|trapezius|latissimus|rectus abdominis|oblique|sternocleidomastoid|serratus|rotator|supraspinatus|infraspinatus|teres|rhomboid|erector|masseter|temporalis|tendon|aponeurosis|fascia|bursa|bursal|bursar|bursae|retinaculum|intercostal|scalene|scalenus|mylohyoid|digastric|platysma|frontalis|orbicularis|zygomaticus|buccinator|pterygoid|genioglossus|pharyngeal|crico|thyro|splenius|multifidus|iliocostalis|longissimus|spinalis|semispinalis|quadratus lumborum|subclavius|subscapularis|levator scapulae|omohyoid|sternohyoid|sternothyroid|thyrohyoid)\b/.test(hay)) {
-    return { system: "muscular", structureId: "pectoralis_deltoid", isVesselOrNerve: false, isHeart: false };
-  }
-
-  if (/\b(humerus|radius|ulna|scaphoid|lunate|carpal|metacarpal|clavicle|scapula)\b/.test(hay)) {
-    return { system: "skeletal", structureId: "upper_limb_bones", isVesselOrNerve: false, isHeart: false };
-  }
-  if (/\b(femur|patella|tibia|fibula|calcaneus|talus|tarsal|metatarsal)\b/.test(hay)) {
-    return { system: "skeletal", structureId: "lower_limb_bones", isVesselOrNerve: false, isHeart: false };
-  }
-  if (/\b(bone|skull|cranium|mandible|maxilla|zygoma|orbit|vertebra|sacrum|rib|sternum|manubrium|pelvis|ilium|ischium|pubis|cartilage|disc|joint|ligament|tooth|teeth|phalanx|phalanges)\b/.test(hay)) {
-    return { system: "skeletal", structureId: "skeleton", isVesselOrNerve: false, isHeart: false };
   }
 
   const fallbackSys: ConcreteSystemId = systemHint || "skeletal";
@@ -516,7 +652,7 @@ export function inferSystemAndCatalogId(
     system: fallbackSys,
     structureId: fallbackStruct,
     isVesselOrNerve:
-      fallbackSys === "cardiovascular" || fallbackSys === "nervous",
+      fallbackSys === "cardiovascular" || fallbackSys === "nervous" || fallbackSys === "lymphatic",
     isHeart: false,
   };
 }

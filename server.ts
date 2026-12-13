@@ -3662,6 +3662,203 @@ Return:
     }
   });
 
+  // 12. Lecture Audio Transcription + Cleaned Timestamped Notes + 3D Anatomy Term Detection
+  app.post("/api/ai/transcribe-lecture", async (req, res) => {
+    const {
+      audioBase64 = "",
+      mimeType = "audio/webm",
+      title = "Medical Lecture Recording",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    const cleanB64 = String(audioBase64 || "").trim();
+    if (cleanB64.length < 40) {
+      res.status(400).json({ error: "Recorded or uploaded audio data is required." });
+      return;
+    }
+
+    const safeMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+    const safeTitle = String(title || "Lecture").trim().slice(0, 120);
+
+    try {
+      const ai = getAiClient();
+      let rawTranscriptText = "";
+
+      // Step 1: Try dedicated Gemini 3.5 Transcribe first; fall back seamlessly to MODEL_NAME if unavailable
+      try {
+        const txResp = await ai.models.generateContent({
+          model: "gemini-3.5-transcribe",
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `Accurately transcribe this medical/anatomy lecture recording ("${safeTitle}") with clear [MM:SS] timestamps every 15-30 seconds and accurate anatomical, pharmacological, and clinical spelling.`,
+                },
+                {
+                  inlineData: {
+                    data: cleanB64,
+                    mimeType: safeMime,
+                  },
+                },
+              ],
+            },
+          ],
+        });
+        rawTranscriptText = String(txResp.text || "").trim();
+      } catch {
+        rawTranscriptText = "";
+      }
+
+      const structurePrompt = rawTranscriptText
+        ? `Organize and clean this medical lecture transcript ("${safeTitle}", Track: ${track}) into high-yield timestamped study segments and extract every anatomical structure or organ mentioned so we can auto-link them to our 3D Anatomy Atlas.
+
+RAW TRANSCRIPT:
+${rawTranscriptText.slice(0, 22000)}`
+        : `Listen to this medical lecture recording ("${safeTitle}", Track: ${track}) and produce an accurate AI-cleaned transcription split into timestamped segments (startSec, endSec, text), a concise 2-3 sentence summary, and detected anatomical structures/organs to link in a 3D Anatomy Atlas.`;
+
+      const parts: Array<any> = [{ text: structurePrompt }];
+      if (!rawTranscriptText) {
+        parts.push({
+          inlineData: {
+            data: cleanB64,
+            mimeType: safeMime,
+          },
+        });
+      }
+
+      const structured = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: [{ role: "user", parts }],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              cleanedTranscript: { type: Type.STRING },
+              segments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    startSec: { type: Type.NUMBER },
+                    endSec: { type: Type.NUMBER },
+                    text: { type: Type.STRING },
+                  },
+                  required: ["startSec", "endSec", "text"],
+                },
+              },
+              detectedStructures: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    term: { type: Type.STRING },
+                    clinicalContext: { type: Type.STRING },
+                  },
+                  required: ["term", "clinicalContext"],
+                },
+              },
+            },
+            required: ["summary", "cleanedTranscript", "segments", "detectedStructures"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(structured.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 13. Interactive Medical Pathway / Flowchart & Mind-Map Canvas Generator
+  app.post("/api/ai/pathway-canvas", async (req, res) => {
+    const {
+      topic = "",
+      sourceNotes = "",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    const combined = `${String(topic || "").trim()}\n${String(sourceNotes || "").trim()}`.trim();
+    if (!combined) {
+      res.status(400).json({ error: "Enter a topic or select lecture notes to generate a pathway canvas." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Build a clear, exam-accurate interactive medical flowchart / pathway / mind-map graph for a ${track} medical student.
+Layout coordinates must fit neatly inside a canvas workspace of x: 60..880, y: 60..580 with non-overlapping step/branch positions (6 to 14 nodes max).
+Use shapes thoughtfully:
+- "rect" for physiological steps / organs / enzymes
+- "diamond" for clinical decision / branching points
+- "pill" for start / outcome states
+- "callout" for high-yield clinical pearls or red-flag traps
+
+INPUT TOPIC / NOTES:
+${combined.slice(0, 12000)}`,
+              },
+            ],
+          },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              nodes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                    detail: { type: Type.STRING },
+                    shape: { type: Type.STRING },
+                    color: { type: Type.STRING },
+                    x: { type: Type.NUMBER },
+                    y: { type: Type.NUMBER },
+                  },
+                  required: ["id", "label", "detail", "shape", "color", "x", "y"],
+                },
+              },
+              edges: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    from: { type: Type.STRING },
+                    to: { type: Type.STRING },
+                    label: { type: Type.STRING },
+                  },
+                  required: ["id", "from", "to"],
+                },
+              },
+            },
+            required: ["title", "subtitle", "nodes", "edges"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Production and Vite Dev Serving
 
   if (process.env.NODE_ENV !== "production") {

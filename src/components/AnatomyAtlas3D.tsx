@@ -21,15 +21,19 @@ import {
   EyeOff,
   FileText,
   Ghost,
+  GripHorizontal,
+  Heart,
   Layers,
   Loader2,
   MapPin,
   Maximize2,
   MessageSquarePlus,
+  Microscope,
   Minimize2,
   Moon,
   MousePointerClick,
   Package,
+  PictureInPicture2,
   RotateCcw,
   Scissors,
   Search,
@@ -50,6 +54,7 @@ import type {
   BodySystemId,
   ClinicalCase,
   CourseUpload,
+  FlashcardDraftInput,
   NotebookSource,
   TailoredLabContext,
   UserProfile,
@@ -69,6 +74,8 @@ import { resolveMuscleDetails } from "../data/muscleOiaiDb";
 import {
   buildFemaleReproductiveSupplement,
   buildFullHumanAnatomy,
+  buildLymphaticSupplement,
+  buildSyntheticIntegumentaryGroup,
   SKIN_TONE_PRESETS,
 } from "../utils/anatomyBuilder";
 import {
@@ -98,6 +105,23 @@ import { FileDropzone } from "./FileDropzone";
 import { useGraysIndex } from "../hooks/useGraysIndex";
 import { GraysPageViewer, GraysPagesPanel, GraysUploadCard } from "./GraysTextbook";
 import { AnatomyTreeSidebar } from "./AnatomyTreeSidebar";
+import {
+  type ExplodeLayoutMode,
+  type KnollGroupHeader,
+  ensureMeshKnollMetrics,
+  computeKnollingLayout,
+} from "../utils/knollingLayouts";
+import {
+  type CellTypeId,
+  type CellOrganelleInfo,
+  build3DCellScene,
+  CELL_ORGANELLES,
+} from "../utils/cellBuilder3D";
+import {
+  OrganStudioPanel,
+  type OrganStudioId,
+  type OrganStudioTab,
+} from "./OrganStudioPanel";
 
 interface AnatomyAtlas3DProps {
   initialSystem?: BodySystemId;
@@ -122,16 +146,11 @@ interface AnatomyAtlas3DProps {
   onSaveCardsToRecall?: (
     deckTitle: string,
     specialty: string,
-    cards: Array<{
-      front: string;
-      back: string;
-      clinicalPearl: string;
-      highYieldTag: string;
-    }>
+    cards: FlashcardDraftInput[]
   ) => void;
 }
 
-type ConcreteSystemId = Exclude<BodySystemId, "all">;
+export type ConcreteSystemId = Exclude<BodySystemId, "all">;
 type ClipPlaneMode = "off" | "sagittal" | "coronal" | "axial";
 type FilterTaxonomyMode = "systems" | "regions";
 type PlateDetailTab = "overview" | "oiai" | "surface" | "clinic";
@@ -163,6 +182,7 @@ interface OsceStation {
 }
 
 const ATLAS_SYSTEM_IDS: ConcreteSystemId[] = [
+  "integumentary",
   "skeletal",
   "muscular",
   "cardiovascular",
@@ -173,10 +193,7 @@ const ATLAS_SYSTEM_IDS: ConcreteSystemId[] = [
   "lymphatic",
 ];
 
-const ALL_SYSTEM_IDS: ConcreteSystemId[] = [
-  ...ATLAS_SYSTEM_IDS,
-  "integumentary",
-];
+const ALL_SYSTEM_IDS: ConcreteSystemId[] = ATLAS_SYSTEM_IDS;
 
 const DEFAULT_EXPLODE_OFFSETS: Record<ConcreteSystemId, THREE.Vector3> = {
   skeletal: new THREE.Vector3(0, 0, -0.62),
@@ -582,6 +599,7 @@ function makeInitialVisibleSystems(
 ): Record<ConcreteSystemId, boolean> {
   if (initial === "all") {
     return {
+      integumentary: true,
       skeletal: true,
       muscular: includeMuscularOnAll,
       cardiovascular: true,
@@ -590,10 +608,10 @@ function makeInitialVisibleSystems(
       digestive: true,
       renal: true,
       lymphatic: true,
-      integumentary: false,
     };
   }
   return {
+    integumentary: initial === "integumentary",
     skeletal: initial === "skeletal",
     muscular: initial === "muscular",
     cardiovascular: initial === "cardiovascular",
@@ -602,12 +620,12 @@ function makeInitialVisibleSystems(
     digestive: initial === "digestive",
     renal: initial === "renal",
     lymphatic: initial === "lymphatic",
-    integumentary: false,
   };
 }
 
 function makeInitialOpacities(): Record<ConcreteSystemId, number> {
   return {
+    integumentary: 22,
     skeletal: 100,
     muscular: 100,
     cardiovascular: 100,
@@ -616,7 +634,6 @@ function makeInitialOpacities(): Record<ConcreteSystemId, number> {
     digestive: 100,
     renal: 100,
     lymphatic: 100,
-    integumentary: 100,
   };
 }
 
@@ -636,6 +653,98 @@ const _explodeTarget = new THREE.Vector3();
 const _pinProj = new THREE.Vector3();
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
+const _localCenterOffset = new THREE.Vector3();
+const _knollTargetPos = new THREE.Vector3();
+
+function getOrganStudioMeshLabel(mesh: THREE.Object3D): string {
+  return `${(mesh.userData?.meshDisplayName as string | undefined) || ""} ${mesh.name || ""}`.toLowerCase();
+}
+
+function matchesOrganStudioMesh(mesh: THREE.Mesh, organId: OrganStudioId): boolean {
+  const sId = (mesh.userData?.structureId as string | undefined) || "";
+  const label = getOrganStudioMeshLabel(mesh);
+
+  if (organId === "heart") {
+    if (sId === "heart" || sId === "cardiac_valves") return true;
+    if (
+      /\b(femoral|popliteal|tibial|fibular|pedal|radial|ulnar|brachial|axillary|carotid|cerebral|basilar|renal|mesenteric|iliac|saphenous|jugular|portal|splenic|hepatic|gonadal|phrenic)\b/.test(
+        label
+      )
+    ) {
+      return false;
+    }
+    return /\b(heart|cardiac|ventricl|atrium|atrial|auricle|aort(?:a|ic)\s*(arch|root|valve|ascending)|pulmonary\s*(trunk|valve)|coronary|mitral|tricuspid|semilunar|pericardi|chordae tendineae|papillary muscle|vena cava|superior vena cava|inferior vena cava)\b/.test(
+      label
+    );
+  }
+
+  if (organId === "brain") {
+    if (sId === "cerebrum" || sId === "circle_of_willis") return true;
+    return /\b(brain|cerebr|cortex|cortical|frontal lobe|parietal lobe|temporal lobe|occipital lobe|insula|cerebell|brainstem|pons|medulla oblongata|midbrain|mesencephalon|thalam|hypothalam|corpus callosum|hippocamp|amygdala|basal ganglia|striatum|caudate|putamen|globus pallidus|circle of willis|basilar artery|anterior cerebral|middle cerebral|posterior cerebral|communicating artery|mening|dura mater|pia mater|arachnoid|falx|tentorium|ventricle|choroid plexus|pituitary|hypophysis|pineal)\b/.test(
+      label
+    );
+  }
+
+  if (organId === "lungs") {
+    if (sId === "lungs") return true;
+    return /\b(lung|pulmonar|lobar|bronch|trachea|carina|alveol|pleura|lingula|hilum of lung|larynx|cricoid|thyroid cartilage|epiglottis|arytenoid)\b/.test(
+      label
+    ) && !/\b(pulmonary\s*(trunk|valve))\b/.test(label);
+  }
+
+  if (organId === "kidneys") {
+    if (sId === "kidneys") return true;
+    return /\b(kidney|renal|ureter|adrenal|suprarenal|calyx|calyces|pelvis of kidney|nephron|hilum of kidney)\b/.test(
+      label
+    );
+  }
+
+  return false;
+}
+
+function isAirwayMeshForLungs(mesh: THREE.Mesh): boolean {
+  const label = getOrganStudioMeshLabel(mesh);
+  return /\b(trachea|bronch|cartilage|larynx|cricoid|carina|epiglottis|arytenoid|pulmonary\s*(arter|vein))\b/.test(
+    label
+  );
+}
+
+function resolveOrganStudioIdForStructure(
+  structId?: string | null,
+  meshName?: string | null
+): OrganStudioId | null {
+  const s = (structId || "").toLowerCase();
+  const n = (meshName || "").toLowerCase();
+  if (
+    s === "heart" ||
+    s === "cardiac_valves" ||
+    /\b(heart|cardiac|ventricle|atrium|coronary|aorta|mitral|tricuspid|pericard)\b/.test(n)
+  ) {
+    return "heart";
+  }
+  if (
+    s === "cerebrum" ||
+    s === "circle_of_willis" ||
+    /\b(brain|cerebr|cerebell|brainstem|pons|medulla|thalam|circle of willis|frontal|parietal|temporal|occipital)\b/.test(
+      n
+    )
+  ) {
+    return "brain";
+  }
+  if (
+    s === "lungs" ||
+    /\b(lung|bronch|trachea|pleura|pulmonary)\b/.test(n)
+  ) {
+    return "lungs";
+  }
+  if (
+    s === "kidneys" ||
+    /\b(kidney|renal|ureter|adrenal|suprarenal)\b/.test(n)
+  ) {
+    return "kidneys";
+  }
+  return null;
+}
 
 function getCameraCoords(p: CameraPreset): {
   pos: [number, number, number];
@@ -847,12 +956,34 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [activeOpacitySys, setActiveOpacitySys] = useState<ConcreteSystemId | null>(null);
 
   const [biologicalSex, setBiologicalSex] = useState<BiologicalSex>("male");
-  const [skinToneId] = useState<string>("light");
+  const [skinToneId, setSkinToneId] = useState<string>("light");
   const [speakingStructure, setSpeakingStructure] = useState<boolean>(false);
   const [filterMode, setFilterMode] = useState<FilterTaxonomyMode>("systems");
   const [activeRegion, setActiveRegion] = useState<GraysRegionId>("all");
   const [explodeAmount, setExplodeAmount] = useState<number>(0);
   const [xrayFrame, setXrayFrame] = useState<boolean>(true);
+
+  const [atlasDomain, setAtlasDomain] = useState<"body" | "cell">("body");
+  const [cellType, setCellType] = useState<CellTypeId>("plant");
+  const [selectedOrganelleId, setSelectedOrganelleId] = useState<string | null>("nucleus");
+
+  const [explodeMode, setExplodeMode] = useState<ExplodeLayoutMode>("radial");
+  const [snappedBackKeys, setSnappedBackKeys] = useState<string[]>([]);
+  const [tapSnapsBack, setTapSnapsBack] = useState<boolean>(false);
+  const [knollHeaders, setKnollHeaders] = useState<KnollGroupHeader[]>([]);
+
+  const [activeOrganStudio, setActiveOrganStudio] = useState<OrganStudioId | null>(null);
+  const [organStudioTab, setOrganStudioTab] = useState<OrganStudioTab>("explore");
+  const [organAutoRotate, setOrganAutoRotate] = useState<boolean>(false);
+  const [heartRateBpm, setHeartRateBpm] = useState<number>(72);
+  const [breathingBpm, setBreathingBpm] = useState<number>(12);
+  const [gfrRate, setGfrRate] = useState<number>(90);
+  const [cerebralMap, setCerebralMap] = useState<number>(85);
+  const [brainDeepVessels, setBrainDeepVessels] = useState<boolean>(false);
+
+  const [floatingWindow, setFloatingWindow] = useState<boolean>(false);
+  const [floatPos, setFloatPos] = useState({ x: 40, y: 80 });
+  const [floatSize, setFloatSize] = useState({ width: 920, height: 620 });
   const [showAttachments, setShowAttachments] = useState<boolean>(false);
   const [clipMode, setClipMode] = useState<ClipPlaneMode>("off");
   const [clipSlicePercent, setClipSlicePercent] = useState<number>(0);
@@ -990,8 +1121,26 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const loHighlightedIdsRef = useRef<string[]>(loHighlightedIds);
   const osceModeRef = useRef<OsceExamMode | null>(osceMode);
   const showPathologyRef = useRef<boolean>(showPathology);
+  const atlasDomainRef = useRef<"body" | "cell">(atlasDomain);
+  const cellTypeRef = useRef<CellTypeId>(cellType);
+  const selectedOrganelleIdRef = useRef<string | null>(selectedOrganelleId);
+  const explodeModeRef = useRef<ExplodeLayoutMode>(explodeMode);
+  const snappedBackKeysRef = useRef<string[]>(snappedBackKeys);
+  const tapSnapsBackRef = useRef<boolean>(tapSnapsBack);
+  const knollHeadersRef = useRef<KnollGroupHeader[]>(knollHeaders);
+  const activeOrganStudioRef = useRef<OrganStudioId | null>(activeOrganStudio);
+  const organStudioTabRef = useRef<OrganStudioTab>(organStudioTab);
+  const organAutoRotateRef = useRef<boolean>(organAutoRotate);
+  const heartRateBpmRef = useRef<number>(heartRateBpm);
+  const breathingBpmRef = useRef<number>(breathingBpm);
+  const gfrRateRef = useRef<number>(gfrRate);
+  const cerebralMapRef = useRef<number>(cerebralMap);
+  const brainDeepVesselsRef = useRef<boolean>(brainDeepVessels);
+  const explodeDisplayRef = useRef<number>(0);
   const visualDirtyRef = useRef<boolean>(true);
   const pinElementsRef = useRef<Record<string, HTMLButtonElement | null>>({});
+  const knollHeaderElementsRef = useRef<Record<string, HTMLDivElement | null>>({});
+  const cellPinElementsRef = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const defaultCam = getCameraCoords("anterior");
   const cameraTweenRef = useRef<{
@@ -1007,6 +1156,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     null
   );
   const focusKeyFnRef = useRef<((targetKey: string) => boolean) | null>(null);
+  const recomputeKnollLayoutFnRef = useRef<((frameCamera?: boolean) => void) | null>(
+    null
+  );
+  const rebuildCellSceneFnRef = useRef<((nextType: CellTypeId) => void) | null>(
+    null
+  );
+  const enterOrganStudioFnRef = useRef<((organId: OrganStudioId) => void) | null>(
+    null
+  );
+  const focusOrganSubPartFnRef = useRef<
+    ((organId: OrganStudioId, query: string) => void) | null
+  >(null);
   const capturePngFnRef = useRef<(() => string | null) | null>(null);
   const swapGlbSceneFnRef = useRef<((loaded: LoadedGlbAnatomy) => void) | null>(
     null
@@ -1363,6 +1524,91 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   }, [osceMode]);
 
   useEffect(() => {
+    atlasDomainRef.current = atlasDomain;
+    setHoveredInfo(null);
+    requestRenderFnRef.current?.(true);
+  }, [atlasDomain]);
+
+  useEffect(() => {
+    cellTypeRef.current = cellType;
+    rebuildCellSceneFnRef.current?.(cellType);
+    requestRenderFnRef.current?.(true);
+  }, [cellType]);
+
+  useEffect(() => {
+    selectedOrganelleIdRef.current = selectedOrganelleId;
+    requestRenderFnRef.current?.(true);
+  }, [selectedOrganelleId]);
+
+  useEffect(() => {
+    explodeModeRef.current = explodeMode;
+    recomputeKnollLayoutFnRef.current?.(true);
+    requestRenderFnRef.current?.(true);
+  }, [explodeMode]);
+
+  useEffect(() => {
+    recomputeKnollLayoutFnRef.current?.(false);
+  }, [visibleSystems, biologicalSex]);
+
+  useEffect(() => {
+    snappedBackKeysRef.current = snappedBackKeys;
+    requestRenderFnRef.current?.(true);
+  }, [snappedBackKeys]);
+
+  useEffect(() => {
+    tapSnapsBackRef.current = tapSnapsBack;
+    requestRenderFnRef.current?.(true);
+  }, [tapSnapsBack]);
+
+  useEffect(() => {
+    knollHeadersRef.current = knollHeaders;
+    requestRenderFnRef.current?.(true);
+  }, [knollHeaders]);
+
+  useEffect(() => {
+    activeOrganStudioRef.current = activeOrganStudio;
+    if (activeOrganStudio) {
+      enterOrganStudioFnRef.current?.(activeOrganStudio);
+    }
+    requestRenderFnRef.current?.(true);
+  }, [activeOrganStudio]);
+
+  useEffect(() => {
+    organStudioTabRef.current = organStudioTab;
+    requestRenderFnRef.current?.(true);
+  }, [organStudioTab]);
+
+  useEffect(() => {
+    organAutoRotateRef.current = organAutoRotate;
+    requestRenderFnRef.current?.(true);
+  }, [organAutoRotate]);
+
+  useEffect(() => {
+    heartRateBpmRef.current = heartRateBpm;
+    requestRenderFnRef.current?.(true);
+  }, [heartRateBpm]);
+
+  useEffect(() => {
+    breathingBpmRef.current = breathingBpm;
+    requestRenderFnRef.current?.(true);
+  }, [breathingBpm]);
+
+  useEffect(() => {
+    gfrRateRef.current = gfrRate;
+    requestRenderFnRef.current?.(true);
+  }, [gfrRate]);
+
+  useEffect(() => {
+    cerebralMapRef.current = cerebralMap;
+    requestRenderFnRef.current?.(true);
+  }, [cerebralMap]);
+
+  useEffect(() => {
+    brainDeepVesselsRef.current = brainDeepVessels;
+    requestRenderFnRef.current?.(true);
+  }, [brainDeepVessels]);
+
+  useEffect(() => {
     const id = requestAnimationFrame(() => {
       requestRenderFnRef.current?.(true);
     });
@@ -1614,6 +1860,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setIsolatedKey(null);
     setGhostOthers(false);
     setXrayFrame(true);
+    setSystemOpacities(makeInitialOpacities());
     setVisibleSystems(makeInitialVisibleSystems(initialSystem, false));
   };
 
@@ -1764,11 +2011,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       setShowAttachments(false);
     }
     setVisibleSystems(makeInitialVisibleSystems(id));
+    if (id === "integumentary") {
+      setSystemOpacities((prev) => ({ ...prev, integumentary: 100 }));
+    }
     const preferredId =
       id === "renal"
         ? biologicalSex === "female"
           ? "female_reproductive"
           : "kidneys"
+        : id === "integumentary"
+        ? "integument_layers"
         : null;
     const first =
       (preferredId && STRUCTURE_CATALOG[preferredId]) ||
@@ -1838,6 +2090,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
   const applyLayerBundle = (
     bundle:
+      | "all_plus_skin"
       | "all_8"
       | "viscera"
       | "neurovascular"
@@ -1848,10 +2101,19 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setFilterMode("systems");
     setActiveRegion("all");
     setIsolatedKey(null);
-    if (bundle === "all_8") {
+    if (bundle === "all_plus_skin") {
       setVisibleSystems(makeInitialVisibleSystems("all", true));
+      setSystemOpacities((prev) => ({ ...prev, integumentary: 35 }));
+    } else if (bundle === "all_8") {
+      setVisibleSystems({
+        ...makeInitialVisibleSystems("all", true),
+        integumentary: false,
+      });
     } else if (bundle === "viscera") {
-      setVisibleSystems(makeInitialVisibleSystems("all", false));
+      setVisibleSystems({
+        ...makeInitialVisibleSystems("all", false),
+        integumentary: false,
+      });
     } else if (bundle === "neurovascular") {
       setVisibleSystems({
         skeletal: true,
@@ -1976,14 +2238,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setIsolatedKey(null);
     setFilterMode("systems");
     if (layer === 0) {
-      // Full superficial musculature + deep structures intact
+      // Full superficial skin + musculature + deep structures intact
       setVisibleSystems(makeInitialVisibleSystems("all", true));
-      setSystemOpacities(makeInitialOpacities());
+      setSystemOpacities({ ...makeInitialOpacities(), integumentary: 96 });
       setXrayFrame(true);
       return;
     }
     if (layer === 1) {
-      // Superficial muscular window — muscles translucent (22%) exposing neurovasculature & viscera
+      // Skin peeled off — muscular envelope translucent (24%) exposing neurovasculature & viscera
       setVisibleSystems({
         skeletal: true,
         muscular: true,
@@ -1995,7 +2257,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         lymphatic: true,
         integumentary: false,
       });
-      setSystemOpacities((prev) => ({ ...prev, muscular: 22, skeletal: 90 }));
+      setSystemOpacities((prev) => ({
+        ...prev,
+        integumentary: 22,
+        muscular: 24,
+        skeletal: 90,
+      }));
       setXrayFrame(true);
       return;
     }
@@ -2012,7 +2279,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         lymphatic: true,
         integumentary: false,
       });
-      setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 24 }));
+      setSystemOpacities((prev) => ({
+        ...prev,
+        integumentary: 22,
+        muscular: 100,
+        skeletal: 24,
+      }));
       setXrayFrame(true);
       return;
     }
@@ -2028,7 +2300,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       lymphatic: true,
       integumentary: false,
     });
-    setSystemOpacities((prev) => ({ ...prev, muscular: 100, skeletal: 35 }));
+    setSystemOpacities((prev) => ({
+      ...prev,
+      integumentary: 22,
+      muscular: 100,
+      skeletal: 35,
+    }));
     setXrayFrame(true);
   };
 
@@ -2040,6 +2317,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     setAutoSpotlight(false);
     setPeelMode(false);
     setPeelLayer(0);
+    setExplodeMode("radial");
+    setSnappedBackKeys([]);
+    setTapSnapsBack(false);
     setSystemOpacities(makeInitialOpacities());
   };
 
@@ -2657,7 +2937,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     controls.zoomSpeed = 0.75;
     controls.panSpeed = 0.65;
     controls.minDistance = 0.35;
-    controls.maxDistance = 9.0;
+    controls.maxDistance = 24.0;
     controls.maxPolarAngle = Math.PI * 0.9;
     controls.addEventListener("start", () => {
       cameraTweenRef.current.active = false;
@@ -2673,6 +2953,36 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
     const anatomyRoot = new THREE.Group();
     scene.add(anatomyRoot);
+
+    const cellRoot = new THREE.Group();
+    cellRoot.visible = false;
+    scene.add(cellRoot);
+    let cellClickables: THREE.Mesh[] = [];
+    let cellDisposables: Array<{ dispose: () => void }> = [];
+
+    const clearCellScene = () => {
+      cellRoot.clear();
+      cellDisposables.forEach((d) => {
+        try {
+          d.dispose();
+        } catch {
+          // ignore already disposed
+        }
+      });
+      cellDisposables = [];
+      cellClickables = [];
+    };
+
+    const rebuildCellScene = (nextCellType: CellTypeId) => {
+      clearCellScene();
+      const built = build3DCellScene(nextCellType, isSoftwareGl);
+      cellRoot.add(built.group);
+      cellClickables = built.clickables;
+      cellDisposables = built.disposables;
+      visualDirtyRef.current = true;
+    };
+    rebuildCellSceneFnRef.current = rebuildCellScene;
+    rebuildCellScene(cellTypeRef.current);
 
     let currentSystemGroups: Record<ConcreteSystemId, THREE.Group> = {
       skeletal: new THREE.Group(),
@@ -2716,13 +3026,58 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       return list;
     };
 
+    const recomputeKnollLayout = (frameCamera = true) => {
+      const { headers, boundsCenter, boundsSize } = computeKnollingLayout({
+        mode: explodeModeRef.current,
+        systemMeshes: currentSystemMeshes,
+        femalePelvisMeshes: currentFemalePelvisMeshes,
+        visibleSystems: visibleSystemsRef.current,
+        biologicalSex: biologicalSexRef.current,
+      });
+      knollHeadersRef.current = headers;
+      setKnollHeaders(headers);
+
+      if (
+        frameCamera &&
+        explodeModeRef.current !== "radial" &&
+        atlasDomainRef.current === "body" &&
+        !activeOrganStudioRef.current
+      ) {
+        const fovRad = THREE.MathUtils.degToRad(camera.fov);
+        const aspect = Math.max(0.5, camera.aspect || 1.4);
+        const halfH = Math.max(
+          boundsSize.y * 0.54,
+          (boundsSize.x * 0.54) / aspect
+        );
+        const dist = Math.min(
+          21.5,
+          Math.max(3.6, (halfH / Math.tan(fovRad * 0.5)) * 1.18)
+        );
+        cameraTweenRef.current = {
+          active: true,
+          pos: new THREE.Vector3(
+            boundsCenter.x,
+            boundsCenter.y + 0.12,
+            boundsCenter.z + dist
+          ),
+          look: boundsCenter.clone(),
+        };
+      }
+      visualDirtyRef.current = true;
+      requestRender(true);
+    };
+    recomputeKnollLayoutFnRef.current = recomputeKnollLayout;
+
     const reindexAllMeshCaches = () => {
       ALL_SYSTEM_IDS.forEach((sysId) => {
         currentSystemMeshes[sysId] = indexGroupMeshes(currentSystemGroups[sysId]);
+        currentSystemMeshes[sysId].forEach((m) => ensureMeshKnollMetrics(m));
       });
       currentFemalePelvisMeshes = indexGroupMeshes(currentFemalePelvisGroup);
+      currentFemalePelvisMeshes.forEach((m) => ensureMeshKnollMetrics(m));
       currentPathologyMeshes = indexGroupMeshes(currentPathologyGroup);
       setPathologyMeshCount(currentPathologyMeshes.length);
+      recomputeKnollLayout(false);
       visualDirtyRef.current = true;
     };
 
@@ -2813,11 +3168,38 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       currentHeartPulseMeshes = loaded.heartPulseMeshes;
       currentDisposables = loaded.disposables;
       rigTransformRef.current = loaded.rigTransform;
-      // Synthetic skin envelope intentionally disabled — only authentic Z-Anatomy GLB layers render.
-
       const activeToneHex =
         SKIN_TONE_PRESETS.find((t) => t.id === skinToneIdRef.current)?.hex ||
         SKIN_TONE_PRESETS[1].hex;
+
+      if (currentSystemGroups.integumentary.children.length === 0) {
+        const skinBuilt = buildSyntheticIntegumentaryGroup(
+          loaded.landmarks?.bodyBox,
+          loaded.landmarks,
+          { toneHex: activeToneHex, includeMammaryGlands: true }
+        );
+        skinBuilt.meshes.forEach((m) =>
+          currentSystemGroups.integumentary.add(m)
+        );
+        currentClickables.push(...skinBuilt.meshes);
+        currentDisposables.push(...skinBuilt.disposables);
+      }
+
+      if (
+        !currentSystemGroups.lymphatic.children.some((c) =>
+          /thoracic duct/i.test(c.name || "")
+        )
+      ) {
+        const lymphSupp = buildLymphaticSupplement(
+          loaded.landmarks,
+          isSoftwareGl
+        );
+        lymphSupp.meshes.forEach((m) =>
+          currentSystemGroups.lymphatic.add(m)
+        );
+        currentClickables.push(...lymphSupp.meshes);
+        currentDisposables.push(...lymphSupp.disposables);
+      }
 
       if (
         !currentFemalePelvisGroup ||
@@ -3042,6 +3424,97 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       return true;
     };
 
+    const focusOrganMeshes = (organId: OrganStudioId, subPartQuery?: string) => {
+      const box = new THREE.Box3();
+      const q = subPartQuery?.toLowerCase().trim() || "";
+      const expandFromMesh = (m: THREE.Mesh) => {
+        ensureMeshKnollMetrics(m);
+        const c = m.userData.knollCenter as THREE.Vector3 | undefined;
+        const s = m.userData.knollSize as THREE.Vector3 | undefined;
+        if (c && s && s.lengthSq() > 0) {
+          box.expandByPoint(
+            new THREE.Vector3(c.x - s.x * 0.5, c.y - s.y * 0.5, c.z - s.z * 0.5)
+          );
+          box.expandByPoint(
+            new THREE.Vector3(c.x + s.x * 0.5, c.y + s.y * 0.5, c.z + s.z * 0.5)
+          );
+        } else {
+          m.updateWorldMatrix(true, false);
+          box.expandByObject(m);
+        }
+      };
+
+      ALL_SYSTEM_IDS.forEach((sysId) => {
+        currentSystemMeshes[sysId].forEach((m) => {
+          if (!matchesOrganStudioMesh(m, organId)) return;
+          if (q) {
+            const label = getOrganStudioMeshLabel(m);
+            const sId = ((m.userData?.structureId as string) || "").toLowerCase();
+            if (!label.includes(q) && sId !== q) return;
+          }
+          expandFromMesh(m);
+        });
+      });
+
+      if (box.isEmpty() && q) {
+        ALL_SYSTEM_IDS.forEach((sysId) => {
+          currentSystemMeshes[sysId].forEach((m) => {
+            if (matchesOrganStudioMesh(m, organId)) expandFromMesh(m);
+          });
+        });
+      }
+
+      if (box.isEmpty()) {
+        const fallbackId =
+          organId === "heart"
+            ? "heart"
+            : organId === "brain"
+            ? "cerebrum"
+            : organId === "lungs"
+            ? "lungs"
+            : "kidneys";
+        const cat = STRUCTURE_CATALOG[fallbackId];
+        if (cat) {
+          const rMeta = GRAYS_REGIONS.find((r) => r.id === cat.graysRegion);
+          if (rMeta) {
+            const coords = getCameraCoords(rMeta.camera);
+            cameraTweenRef.current = {
+              active: true,
+              pos: new THREE.Vector3(...coords.pos),
+              look: new THREE.Vector3(...coords.look),
+            };
+          }
+        }
+        requestRender(true);
+        return;
+      }
+
+      const center = new THREE.Vector3();
+      const size = new THREE.Vector3();
+      box.getCenter(center);
+      box.getSize(size);
+      const radius = Math.max(size.length() * 0.5, 0.14);
+      const fovRad = THREE.MathUtils.degToRad(camera.fov);
+      const dist = Math.min(
+        3.6,
+        Math.max(0.5, (radius / Math.sin(fovRad / 2)) * 1.45)
+      );
+      const dir = new THREE.Vector3(0.24, 0.14, 0.96).normalize();
+      cameraTweenRef.current = {
+        active: true,
+        pos: center.clone().addScaledVector(dir, dist),
+        look: center,
+      };
+      requestRender(true);
+    };
+
+    enterOrganStudioFnRef.current = (organId: OrganStudioId) => {
+      focusOrganMeshes(organId);
+    };
+    focusOrganSubPartFnRef.current = (organId: OrganStudioId, query: string) => {
+      focusOrganMeshes(organId, query);
+    };
+
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -3053,10 +3526,40 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+
+      if (atlasDomainRef.current === "cell") {
+        const visibleCellClickables = cellClickables.filter((m) => m.visible);
+        const rawHits = raycaster.intersectObjects(visibleCellClickables, false);
+        if (rawHits.length > 1 && rawHits[0].object.userData?.organelleId === "cytoplasm") {
+          const innerHit = rawHits.find(
+            (h) =>
+              h.object.userData?.organelleId !== "cytoplasm" &&
+              h.object.userData?.organelleId !== "cell_wall"
+          );
+          if (innerHit) {
+            return { hits: [innerHit, ...rawHits], rect };
+          }
+        }
+        return { hits: rawHits, rect };
+      }
+
       const visibleClickables = currentClickables.filter(
         (m) => m.visible && m.parent?.visible
       );
       const hits = raycaster.intersectObjects(visibleClickables, false);
+      if (
+        hits.length > 1 &&
+        hits[0].object.userData?.system === "integumentary" &&
+        (systemOpacitiesRef.current.integumentary ?? 100) < 75 &&
+        !peelModeRef.current
+      ) {
+        const innerHit = hits.find(
+          (h) => h.object.userData?.system !== "integumentary"
+        );
+        if (innerHit) {
+          return { hits: [innerHit, ...hits], rect };
+        }
+      }
       return { hits, rect };
     };
 
@@ -3068,8 +3571,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     const onPointerMove = (e: PointerEvent) => {
       if (
         isPointerDown ||
-        osceModeRef.current === "spotter" ||
-        osceModeRef.current === "locate"
+        (atlasDomainRef.current === "body" &&
+          (osceModeRef.current === "spotter" || osceModeRef.current === "locate"))
       ) {
         if (hoveredKeyRef.current !== null) {
           hoveredKeyRef.current = null;
@@ -3088,6 +3591,24 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       const { hits, rect } = pickHit(e.clientX, e.clientY);
       if (hits.length > 0) {
         const hitMesh = hits[0].object;
+
+        if (atlasDomainRef.current === "cell") {
+          const orgId = (hitMesh.userData?.organelleId as string) || "cytoplasm";
+          const orgInfo = CELL_ORGANELLES.find((o) => o.id === orgId);
+          renderer.domElement.style.cursor = "pointer";
+          const prevKey = hoveredKeyRef.current;
+          hoveredKeyRef.current = orgId;
+          setHoveredInfo({
+            label: orgInfo?.name || orgId,
+            systemLabel:
+              cellTypeRef.current === "plant" ? "PLANT CELL" : "ANIMAL CELL",
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+          });
+          if (prevKey !== orgId) requestRender(true);
+          return;
+        }
+
         const key = getMeshSelectionKey(hitMesh);
         const structId = hitMesh.userData.structureId as string;
         const catalogMeta = structId ? STRUCTURE_CATALOG[structId] : undefined;
@@ -3207,8 +3728,28 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
       const { hits } = pickHit(e.clientX, e.clientY);
       if (hits.length > 0) {
+        if (atlasDomainRef.current === "cell") {
+          const orgId = hits[0].object.userData?.organelleId as string | undefined;
+          if (orgId) setSelectedOrganelleId(orgId);
+          return;
+        }
         if (osceModeRef.current === "locate") {
           onLocateClickRef.current?.(hits[0].object);
+        } else if (
+          explodeModeRef.current !== "radial" &&
+          explodeRef.current > 5 &&
+          tapSnapsBackRef.current &&
+          !activeOrganStudioRef.current
+        ) {
+          const snapKey = getMeshSelectionKey(hits[0].object);
+          if (snapKey) {
+            setSnappedBackKeys((prev) =>
+              prev.includes(snapKey)
+                ? prev.filter((k) => k !== snapKey)
+                : [...prev, snapKey]
+            );
+          }
+          selectHitMesh(hits[0].object, false);
         } else if (peelModeRef.current) {
           const hitMesh = hits[0].object;
           const peelKey = getMeshSelectionKey(hitMesh);
@@ -3223,6 +3764,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     };
 
     const onDoubleClick = (e: MouseEvent) => {
+      if (atlasDomainRef.current === "cell") return;
       if (osceModeRef.current === "locate") return;
       const { hits } = pickHit(e.clientX, e.clientY);
       if (hits.length > 0) {
@@ -3238,6 +3780,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
     let lastTime = performance.now();
     let pulseClock = 0;
+    let breathClock = 0;
+    let perfClock = 0;
 
     function afterDraw(cb: () => void) {
       if (disposed || contextIsLost) return;
@@ -3276,431 +3820,663 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    const applyCentroidScale = (m: THREE.Mesh, s: number) => {
+      const baseScale = m.userData.baseScale as THREE.Vector3 | undefined;
+      const orig = m.userData.originalPosition as THREE.Vector3 | undefined;
+      const basePos =
+        (m.userData.prePulsePos as THREE.Vector3 | undefined) || orig;
+      if (baseScale) {
+        m.scale.set(baseScale.x * s, baseScale.y * s, baseScale.z * s);
+      } else {
+        m.scale.set(s, s, s);
+      }
+      if (orig && basePos) {
+        const localCenter = m.userData.knollLocalCenter as THREE.Vector3 | undefined;
+        if (localCenter) {
+          _localCenterOffset.copy(localCenter).sub(orig);
+          m.position.copy(basePos).addScaledVector(_localCenterOffset, 1 - s);
+        } else {
+          m.position.copy(basePos);
+        }
+      }
+    };
+
+    const resetCentroidScale = (m: THREE.Mesh) => {
+      const baseScale = m.userData.baseScale as THREE.Vector3 | undefined;
+      if (baseScale) m.scale.copy(baseScale);
+      else m.scale.set(1, 1, 1);
+      const basePos =
+        (m.userData.prePulsePos as THREE.Vector3 | undefined) ||
+        (m.userData.originalPosition as THREE.Vector3 | undefined);
+      if (basePos) m.position.copy(basePos);
+    };
+
     function applyVisualState(delta: number): boolean {
       let needsAnotherFrame = false;
-      const vis = visibleSystemsRef.current;
-      const isoKey = isolatedKeyRef.current;
-      const pulseOn = cardiacPulseRef.current;
+      const isDark = darkModeRef.current;
 
-      const heartActive = vis.cardiovascular && !isoKey;
-      if (pulseOn && heartActive) {
-        pulseClock += delta * 4.2;
-        const beat = 1 + Math.max(0, Math.sin(pulseClock)) * 0.045;
-        currentHeartPulseMeshes.forEach((m) => {
-          const base = m.userData.baseScale as THREE.Vector3 | undefined;
-          if (base) {
-            m.scale.set(base.x * beat, base.y * beat, base.z * beat);
+      if (atlasDomainRef.current === "cell") {
+        anatomyRoot.visible = false;
+        cellRoot.visible = true;
+        shadowPlane.visible = false;
+        controls.autoRotate = false;
+
+        if (visualDirtyRef.current) {
+          visualDirtyRef.current = false;
+          const targetBg = isDark ? 0x0f1218 : 0xe9eef6;
+          if (scene.background instanceof THREE.Color) {
+            scene.background.setHex(targetBg);
           }
-        });
-        needsAnotherFrame = true;
-      } else if (visualDirtyRef.current) {
-        currentHeartPulseMeshes.forEach((m) => {
-          const base = m.userData.baseScale as THREE.Vector3 | undefined;
-          if (base) m.scale.copy(base);
-        });
-      }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.setHex(targetBg);
+          }
+          scene.environmentIntensity = isDark ? 0.28 : 0.2;
+          studioLighting.update(isDark);
 
-      if (visualDirtyRef.current) {
-        visualDirtyRef.current = false;
-        const opacities = systemOpacitiesRef.current;
-        const sex = biologicalSexRef.current;
-        const mode = filterModeRef.current;
-        const region = activeRegionRef.current;
-        const exp = explodeRef.current / 100;
-        const xr = xrayRef.current;
-        const attachmentsOn = showAttachmentsRef.current;
-        const pathologyOn = showPathologyRef.current;
-        const isDark = darkModeRef.current;
-        const selId = selectedIdRef.current;
-        const selMeshName = selectedMeshNameRef.current;
-        const hovKey = hoveredKeyRef.current;
-        const hiddenList = hiddenKeysRef.current;
-        const ghostMode = ghostOthersRef.current;
-        const popOutOn = popOutSelectedRef.current;
-        const clip = clipModeRef.current;
-        const clipPct = clipSlicePercentRef.current / 100;
-        const loMatches = loHighlightedIdsRef.current;
-        const activeSkinPreset =
-          SKIN_TONE_PRESETS.find((p) => p.id === skinToneIdRef.current) ||
-          SKIN_TONE_PRESETS[1];
+          const selOrg = selectedOrganelleIdRef.current;
+          const hovOrg = hoveredKeyRef.current;
+          for (let i = 0; i < cellClickables.length; i++) {
+            const m = cellClickables[i];
+            const mat = m.material as THREE.MeshStandardMaterial;
+            if (!mat || !mat.emissive) continue;
+            const orgId = m.userData?.organelleId as string | undefined;
+            const baseEmissive = m.userData?.baseEmissive as THREE.Color | undefined;
+            const baseIntensity =
+              (m.userData?.baseEmissiveIntensity as number | undefined) ?? 0.25;
 
-        const targetBg = isDark ? 0x0f1218 : 0xe9eef6;
-        if (scene.background instanceof THREE.Color) {
-          scene.background.setHex(targetBg);
-        }
-        if (scene.fog instanceof THREE.FogExp2) {
-          scene.fog.color.setHex(targetBg);
-        }
-        pedestalMat.color.setHex(isDark ? 0x181c26 : 0xdde5f0);
-        scene.environmentIntensity = isDark ? 0.28 : 0.2;
-        studioLighting.update(isDark);
-
-        currentSkinGroup.visible = false;
-
-        sagittalPlane.constant = clipPct * 0.58;
-        coronalPlane.constant = clipPct * 0.38;
-        axialPlane.constant = 0.35 + clipPct * 2.0;
-
-        const activeClipPlanes =
-          clip === "sagittal"
-            ? SAGITTAL_CLIP
-            : clip === "coronal"
-            ? CORONAL_CLIP
-            : clip === "axial"
-            ? AXIAL_CLIP
-            : NO_CLIP_PLANES;
-
-        const styleMeshList = (
-          meshes: THREE.Mesh[],
-          groupVisible: boolean,
-          key: ConcreteSystemId,
-          systemToggledOn: boolean,
-          targetSystemOpacity: number,
-          isPathologyList = false
-        ) => {
-          for (let idx = 0; idx < meshes.length; idx++) {
-            const child = meshes[idx];
-
-            if (!child.userData.originalPosition) {
-              child.userData.originalPosition = child.position.clone();
+            if (selOrg && orgId === selOrg) {
+              mat.emissive.setHex(isDark ? 0x38bdf8 : 0x0284c7);
+              mat.emissiveIntensity = 0.72;
+            } else if (hovOrg && orgId === hovOrg) {
+              mat.emissive.setHex(isDark ? 0x60a5fa : 0x2563eb);
+              mat.emissiveIntensity = 0.45;
+            } else {
+              if (baseEmissive) mat.emissive.copy(baseEmissive);
+              else mat.emissive.setHex(0x000000);
+              mat.emissiveIntensity = baseIntensity;
             }
-            applyCleanSystemExplode(child, key, exp);
+          }
+        }
+      } else {
+        anatomyRoot.visible = true;
+        cellRoot.visible = false;
 
-            const sIdEarly = child.userData.structureId as string;
-            const meshKeyEarly = getMeshSelectionKey(child);
-            const isSelectedEarly = selMeshName
-              ? meshKeyEarly === selMeshName
-              : sIdEarly === selId;
+        const vis = visibleSystemsRef.current;
+        const isoKey = isolatedKeyRef.current;
+        const pulseOn = cardiacPulseRef.current;
+        const activeOrgan = activeOrganStudioRef.current;
+        const studioTab = organStudioTabRef.current;
 
-            if (popOutOn && isSelectedEarly && !isoKey) {
-              const origPos = child.userData.originalPosition as THREE.Vector3;
-              const refCenter =
-                (child.userData.meshCenter as THREE.Vector3 | undefined) || origPos;
-              const horizLen = Math.hypot(refCenter.x, refCenter.z);
-              if (horizLen > 0.06) {
-                const dirX = refCenter.x / horizLen;
-                const dirZ = refCenter.z / horizLen;
-                const anteriorLift = refCenter.z < -0.14 ? 0 : 0.14;
-                _popDir.set(dirX * 0.68, 0.06, dirZ * 0.68 + anteriorLift);
-              } else {
-                _popDir.set(0.18, 0.06, 0.72);
+        const targetExp = activeOrgan ? 0 : explodeRef.current / 100;
+        explodeDisplayRef.current = THREE.MathUtils.damp(
+          explodeDisplayRef.current,
+          targetExp,
+          9,
+          delta
+        );
+        if (Math.abs(explodeDisplayRef.current - targetExp) > 0.002) {
+          visualDirtyRef.current = true;
+          needsAnotherFrame = true;
+        }
+        const smoothExp = explodeDisplayRef.current;
+
+        shadowPlane.visible =
+          !(explodeModeRef.current !== "radial" && smoothExp >= 0.05) &&
+          !activeOrgan;
+
+        controls.autoRotate = Boolean(activeOrgan && organAutoRotateRef.current);
+        controls.autoRotateSpeed = 1.4;
+        if (controls.autoRotate) {
+          needsAnotherFrame = true;
+        }
+
+        if (visualDirtyRef.current) {
+          visualDirtyRef.current = false;
+          const opacities = systemOpacitiesRef.current;
+          const sex = biologicalSexRef.current;
+          const mode = filterModeRef.current;
+          const region = activeRegionRef.current;
+          const xr = xrayRef.current;
+          const attachmentsOn = showAttachmentsRef.current;
+          const pathologyOn = showPathologyRef.current;
+          const selId = selectedIdRef.current;
+          const selMeshName = selectedMeshNameRef.current;
+          const hovKey = hoveredKeyRef.current;
+          const hiddenList = hiddenKeysRef.current;
+          const ghostMode = ghostOthersRef.current;
+          const popOutOn = popOutSelectedRef.current;
+          const clip = clipModeRef.current;
+          const clipPct = clipSlicePercentRef.current / 100;
+          const loMatches = loHighlightedIdsRef.current;
+          const snappedList = snappedBackKeysRef.current;
+          const expMode = explodeModeRef.current;
+          const deepBrainVessels = brainDeepVesselsRef.current;
+          const activeSkinPreset =
+            SKIN_TONE_PRESETS.find((p) => p.id === skinToneIdRef.current) ||
+            SKIN_TONE_PRESETS[1];
+
+          const targetBg = isDark ? 0x0f1218 : 0xe9eef6;
+          if (scene.background instanceof THREE.Color) {
+            scene.background.setHex(targetBg);
+          }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.setHex(targetBg);
+          }
+          pedestalMat.color.setHex(isDark ? 0x181c26 : 0xdde5f0);
+          scene.environmentIntensity = isDark ? 0.28 : 0.2;
+          studioLighting.update(isDark);
+
+          currentSkinGroup.visible = false;
+
+          sagittalPlane.constant = clipPct * 0.58;
+          coronalPlane.constant = clipPct * 0.38;
+          axialPlane.constant = 0.35 + clipPct * 2.0;
+
+          const activeClipPlanes =
+            clip === "sagittal"
+              ? SAGITTAL_CLIP
+              : clip === "coronal"
+              ? CORONAL_CLIP
+              : clip === "axial"
+              ? AXIAL_CLIP
+              : NO_CLIP_PLANES;
+
+          const styleMeshList = (
+            meshes: THREE.Mesh[],
+            groupVisible: boolean,
+            key: ConcreteSystemId,
+            systemToggledOn: boolean,
+            targetSystemOpacity: number,
+            isPathologyList = false
+          ) => {
+            for (let idx = 0; idx < meshes.length; idx++) {
+              const child = meshes[idx];
+
+              if (!child.userData.originalPosition) {
+                child.userData.originalPosition = child.position.clone();
               }
-              child.position.add(_popDir);
-            }
+              const origPos = child.userData.originalPosition as THREE.Vector3;
 
-            const mat = child.material as THREE.MeshStandardMaterial;
-            if (!mat) continue;
+              const sIdEarly = child.userData.structureId as string;
+              const meshKeyEarly = getMeshSelectionKey(child);
+              const isSelectedEarly = selMeshName
+                ? meshKeyEarly === selMeshName
+                : sIdEarly === selId;
 
-            if (child.userData.baseOpacity === undefined) {
-              child.userData.baseOpacity = mat.opacity;
-              child.userData.baseTransparent = mat.transparent;
-            }
-            const baseOpacity = child.userData.baseOpacity as number;
-
-            const sId = child.userData.structureId as string;
-            const meshKey = getMeshSelectionKey(child);
-            const meta = STRUCTURE_CATALOG[sId];
-            const meshSex = child.userData.sex as BiologicalSex | undefined;
-            const attachmentType = child.userData.attachmentType as
-              | "origin"
-              | "insertion"
-              | undefined;
-
-            if (attachmentType) {
-              child.visible = attachmentsOn;
-              if (attachmentsOn) {
-                mat.transparent = false;
-                mat.opacity = 1.0;
-                mat.depthWrite = true;
-                if (attachmentType === "origin") {
-                  mat.color.setHex(0xd62839);
-                  mat.emissive.setHex(0xd62839);
-                  mat.emissiveIntensity = 0.5;
+              if (activeOrgan) {
+                child.position.copy(origPos);
+              } else if (expMode !== "radial") {
+                const isSnapped =
+                  snappedList.includes(meshKeyEarly) ||
+                  (Boolean(sIdEarly) && snappedList.includes(sIdEarly));
+                const knollDelta = child.userData.knollLocalDelta as
+                  | THREE.Vector3
+                  | undefined;
+                if (isSnapped || !knollDelta) {
+                  child.position.copy(origPos);
                 } else {
-                  mat.color.setHex(0x1d63dc);
-                  mat.emissive.setHex(0x1d63dc);
-                  mat.emissiveIntensity = 0.5;
+                  _knollTargetPos.copy(origPos).add(knollDelta);
+                  child.position.lerpVectors(origPos, _knollTargetPos, smoothExp);
+                }
+              } else {
+                applyCleanSystemExplode(child, key, smoothExp);
+              }
+
+              if (popOutOn && isSelectedEarly && !isoKey) {
+                const refCenter =
+                  (child.userData.meshCenter as THREE.Vector3 | undefined) || origPos;
+                const horizLen = Math.hypot(refCenter.x, refCenter.z);
+                if (horizLen > 0.06) {
+                  const dirX = refCenter.x / horizLen;
+                  const dirZ = refCenter.z / horizLen;
+                  const anteriorLift = refCenter.z < -0.14 ? 0 : 0.14;
+                  _popDir.set(dirX * 0.68, 0.06, dirZ * 0.68 + anteriorLift);
+                } else {
+                  _popDir.set(0.18, 0.06, 0.72);
+                }
+                child.position.add(_popDir);
+              }
+
+              if (!child.userData.prePulsePos) {
+                child.userData.prePulsePos = new THREE.Vector3();
+              }
+              (child.userData.prePulsePos as THREE.Vector3).copy(child.position);
+
+              const baseScale = child.userData.baseScale as THREE.Vector3 | undefined;
+              if (baseScale) child.scale.copy(baseScale);
+              else child.scale.set(1, 1, 1);
+
+              const mat = child.material as THREE.MeshStandardMaterial;
+              if (!mat) continue;
+
+              if (child.userData.baseOpacity === undefined) {
+                child.userData.baseOpacity = mat.opacity;
+                child.userData.baseTransparent = mat.transparent;
+              }
+              const baseOpacity = child.userData.baseOpacity as number;
+
+              const sId = child.userData.structureId as string;
+              const meshKey = getMeshSelectionKey(child);
+              const meta = STRUCTURE_CATALOG[sId];
+              const meshSex = child.userData.sex as BiologicalSex | undefined;
+              const attachmentType = child.userData.attachmentType as
+                | "origin"
+                | "insertion"
+                | undefined;
+
+              if (attachmentType) {
+                child.visible = !activeOrgan && attachmentsOn;
+                if (child.visible) {
+                  mat.transparent = false;
+                  mat.opacity = 1.0;
+                  mat.depthWrite = true;
+                  if (attachmentType === "origin") {
+                    mat.color.setHex(0xd62839);
+                    mat.emissive.setHex(0xd62839);
+                    mat.emissiveIntensity = 0.5;
+                  } else {
+                    mat.color.setHex(0x1d63dc);
+                    mat.emissive.setHex(0x1d63dc);
+                    mat.emissiveIntensity = 0.5;
+                  }
+                }
+                continue;
+              }
+
+              if (meshSex === "female" && sex === "male") {
+                child.visible = false;
+                continue;
+              }
+              if (meshSex === "male" && sex === "female") {
+                child.visible = false;
+                continue;
+              }
+
+              const nl = child.name.toLowerCase();
+              if (
+                sex === "female" &&
+                (nl.includes("testis") ||
+                  nl.includes("testicular") ||
+                  nl.includes("pampiniform") ||
+                  nl.includes("prostate") ||
+                  nl.includes("penis") ||
+                  nl.includes("glans") ||
+                  nl.includes("cavernosum") ||
+                  nl.includes("spongiosum") ||
+                  nl.includes("bulbospongios") ||
+                  nl.includes("scrotum") ||
+                  nl.includes("scrotal") ||
+                  nl.includes("vas deferens") ||
+                  nl.includes("ductus deferens") ||
+                  nl.includes("seminal") ||
+                  nl.includes("male urethra") ||
+                  nl.includes("epididym"))
+              ) {
+                child.visible = false;
+                continue;
+              }
+              if (
+                sex === "male" &&
+                (nl.includes("uterus") ||
+                  nl.includes("uterine") ||
+                  nl.includes("ovary") ||
+                  nl.includes("ovarian") ||
+                  nl.includes("fallopian") ||
+                  nl.includes("fimbriae") ||
+                  nl.includes("infundibulum") ||
+                  nl.includes("cervix") ||
+                  nl.includes("vagina") ||
+                  nl.includes("clitor") ||
+                  nl.includes("prepuce") ||
+                  nl.includes("vulva") ||
+                  nl.includes("vestibular") ||
+                  nl.includes("bartholin") ||
+                  nl.includes("introitus") ||
+                  nl.includes("labia") ||
+                  nl.includes("labium") ||
+                  nl.includes("mons pubis") ||
+                  nl.includes("perineal body") ||
+                  nl.includes("broad ligament") ||
+                  nl.includes("round ligament of uterus") ||
+                  nl.includes("suspensory ligament of ovary") ||
+                  nl.includes("uterosacral") ||
+                  nl.includes("female urethra") ||
+                  nl.includes("mammary") ||
+                  nl.includes("breast") ||
+                  nl.includes("areola") ||
+                  nl.includes("nipple"))
+              ) {
+                child.visible = false;
+                continue;
+              }
+
+              const isSelected = selMeshName
+                ? meshKey === selMeshName
+                : sId === selId;
+              const isHovered = hovKey !== null && meshKey === hovKey;
+              const isLoMatched = loMatches.includes(sId);
+              const isHidden =
+                hiddenList.includes(meshKey) || hiddenList.includes(sId);
+
+              if (activeOrgan) {
+                child.visible =
+                  !isPathologyList &&
+                  !isHidden &&
+                  matchesOrganStudioMesh(child, activeOrgan);
+              } else if (isoKey) {
+                const isSkinGroupMatch =
+                  (isoKey === "integument_layers" || isoKey === "integumentary") &&
+                  key === "integumentary";
+                const isSkeletonGroupMatch =
+                  isoKey === "skeleton" && key === "skeletal";
+                child.visible =
+                  isSkinGroupMatch ||
+                  isSkeletonGroupMatch ||
+                  meshKey === isoKey ||
+                  sId === isoKey;
+              } else if (isHidden) {
+                child.visible = false;
+              } else if (isPathologyList) {
+                child.visible = groupVisible;
+              } else {
+                const regionMatch =
+                  mode !== "regions" ||
+                  region === "all" ||
+                  meta?.graysRegion === region ||
+                  (region === "back" && sId === "skeleton");
+
+                if (
+                  mode === "regions" &&
+                  region !== "all" &&
+                  !xr &&
+                  key !== "skeletal"
+                ) {
+                  child.visible = regionMatch && systemToggledOn;
+                } else {
+                  child.visible = groupVisible;
                 }
               }
-              continue;
-            }
 
-            if (meshSex === "female" && sex === "male") {
-              child.visible = false;
-              continue;
-            }
-            if (meshSex === "male" && sex === "female") {
-              child.visible = false;
-              continue;
-            }
-
-            const nl = child.name.toLowerCase();
-            if (sex === "female" && (
-              nl.includes("testis") ||
-              nl.includes("testicular") ||
-              nl.includes("pampiniform") ||
-              nl.includes("prostate") ||
-              nl.includes("penis") ||
-              nl.includes("glans") ||
-              nl.includes("cavernosum") ||
-              nl.includes("spongiosum") ||
-              nl.includes("bulbospongios") ||
-              nl.includes("scrotum") ||
-              nl.includes("scrotal") ||
-              nl.includes("vas deferens") ||
-              nl.includes("ductus deferens") ||
-              nl.includes("seminal") ||
-              nl.includes("male urethra") ||
-              nl.includes("epididym")
-            )) {
-              child.visible = false;
-              continue;
-            }
-            if (sex === "male" && (
-              nl.includes("uterus") ||
-              nl.includes("uterine") ||
-              nl.includes("ovary") ||
-              nl.includes("ovarian") ||
-              nl.includes("fallopian") ||
-              nl.includes("fimbriae") ||
-              nl.includes("infundibulum") ||
-              nl.includes("cervix") ||
-              nl.includes("vagina") ||
-              nl.includes("clitor") ||
-              nl.includes("prepuce") ||
-              nl.includes("vulva") ||
-              nl.includes("vestibular") ||
-              nl.includes("bartholin") ||
-              nl.includes("introitus") ||
-              nl.includes("labia") ||
-              nl.includes("labium") ||
-              nl.includes("mons pubis") ||
-              nl.includes("perineal body") ||
-              nl.includes("broad ligament") ||
-              nl.includes("round ligament of uterus") ||
-              nl.includes("suspensory ligament of ovary") ||
-              nl.includes("uterosacral") ||
-              nl.includes("female urethra") ||
-              nl.includes("mammary") ||
-              nl.includes("breast") ||
-              nl.includes("areola") ||
-              nl.includes("nipple")
-            )) {
-              child.visible = false;
-              continue;
-            }
-
-            const isSelected = selMeshName
-              ? meshKey === selMeshName
-              : sId === selId;
-            const isHovered = hovKey !== null && meshKey === hovKey;
-            const isLoMatched = loMatches.includes(sId);
-            const isHidden =
-              hiddenList.includes(meshKey) || hiddenList.includes(sId);
-
-            if (isoKey) {
-              const isSkinGroupMatch =
-                (isoKey === "integument_layers" || isoKey === "integumentary") &&
-                key === "integumentary";
-              const isSkeletonGroupMatch =
-                isoKey === "skeleton" && key === "skeletal";
-              child.visible =
-                isSkinGroupMatch ||
-                isSkeletonGroupMatch ||
-                meshKey === isoKey ||
-                sId === isoKey;
-            } else if (isHidden) {
-              child.visible = false;
-            } else if (isPathologyList) {
-              child.visible = groupVisible;
-            } else {
-              const regionMatch =
-                mode !== "regions" ||
-                region === "all" ||
-                meta?.graysRegion === region ||
-                (region === "back" && sId === "skeleton");
-
-              if (
-                mode === "regions" &&
-                region !== "all" &&
-                !xr &&
-                key !== "skeletal"
-              ) {
-                child.visible = regionMatch && systemToggledOn;
-              } else {
-                child.visible = groupVisible;
+              if (mat.clippingPlanes !== activeClipPlanes) {
+                mat.clippingPlanes = activeClipPlanes;
               }
-            }
 
-            if (mat.clippingPlanes !== activeClipPlanes) {
-              mat.clippingPlanes = activeClipPlanes;
-            }
+              if (isPathologyList) {
+                mat.transparent = false;
+                mat.opacity = 1;
+                if (mat.emissive) {
+                  if (isSelected) {
+                    mat.emissive.setHex(0xfbbf24);
+                    mat.emissiveIntensity = 0.72;
+                  } else if (isHovered) {
+                    mat.emissive.setHex(0xf97316);
+                    mat.emissiveIntensity = 0.55;
+                  } else {
+                    mat.emissive.setHex(0x881337);
+                    mat.emissiveIntensity = 0.24;
+                  }
+                }
+                continue;
+              }
 
-            if (isPathologyList) {
-              mat.transparent = false;
-              mat.opacity = 1;
+              const glassForDeepBrain =
+                (selId === "circle_of_willis" && sId === "cerebrum") ||
+                (activeOrgan === "brain" &&
+                  deepBrainVessels &&
+                  sId !== "circle_of_willis" &&
+                  (sId === "cerebrum" ||
+                    /\b(cortex|frontal|parietal|temporal|occipital|cerebral hemisphere|gyrus)\b/i.test(
+                      nl
+                    )));
+              const glassForDeepHeart =
+                selId === "cardiac_valves" && sId === "heart";
+
+              if (activeOrgan) {
+                if (glassForDeepBrain) {
+                  mat.transparent = true;
+                  mat.opacity = isDark ? 0.16 : 0.18;
+                } else {
+                  mat.transparent = baseOpacity < 0.99;
+                  mat.opacity = baseOpacity;
+                }
+              } else if (ghostMode && !isoKey) {
+                if (isSelected) {
+                  mat.transparent = targetSystemOpacity < 0.99;
+                  mat.opacity = baseOpacity * targetSystemOpacity;
+                } else {
+                  mat.transparent = true;
+                  mat.opacity = isDark ? 0.11 : 0.12;
+                }
+              } else if (key === "skeletal") {
+                const regionMatch =
+                  mode !== "regions" ||
+                  region === "all" ||
+                  meta?.graysRegion === region ||
+                  (region === "back" && sId === "skeleton");
+
+                if (systemToggledOn) {
+                  mat.transparent =
+                    (!regionMatch && xr) || targetSystemOpacity < 0.99;
+                  mat.opacity =
+                    !regionMatch && xr
+                      ? 0.24 * targetSystemOpacity
+                      : baseOpacity * targetSystemOpacity;
+                } else {
+                  mat.transparent = true;
+                  mat.opacity = xr ? (isDark ? 0.18 : 0.22) : 0.0;
+                }
+              } else if (glassForDeepBrain || glassForDeepHeart) {
+                mat.transparent = true;
+                mat.opacity = (isDark ? 0.22 : 0.25) * targetSystemOpacity;
+              } else {
+                const regionMatch =
+                  mode !== "regions" ||
+                  region === "all" ||
+                  meta?.graysRegion === region;
+                if (!regionMatch && xr) {
+                  mat.transparent = true;
+                  mat.opacity = (isDark ? 0.14 : 0.12) * targetSystemOpacity;
+                } else {
+                  mat.transparent = targetSystemOpacity < 0.99;
+                  mat.opacity = baseOpacity * targetSystemOpacity;
+                }
+              }
+
+              if (key === "integumentary") {
+                if (!activeOrgan && !isoKey && !isHidden) {
+                  child.visible = groupVisible;
+                }
+                const isTranslucentSkin =
+                  targetSystemOpacity < 0.96 || (ghostMode && !isSelected);
+                const effectiveSkinOpacity =
+                  ghostMode && !isSelected
+                    ? Math.min(targetSystemOpacity, isDark ? 0.12 : 0.14)
+                    : targetSystemOpacity;
+                child.renderOrder = isTranslucentSkin ? 2 : 0;
+                mat.side =
+                  child.userData.structureId === "mammary_glands"
+                    ? THREE.DoubleSide
+                    : THREE.FrontSide;
+                mat.depthWrite = !isTranslucentSkin || targetSystemOpacity > 0.85;
+                mat.opacity = effectiveSkinOpacity;
+                if (mat.transparent !== isTranslucentSkin) {
+                  mat.transparent = isTranslucentSkin;
+                  mat.needsUpdate = true;
+                }
+                if (child.userData.skinRole === "areola" && mat.color) {
+                  mat.color.set(activeSkinPreset.areolaHex);
+                } else if (mat.color) {
+                  mat.color.set(activeSkinPreset.hex);
+                }
+                const physMat = mat as THREE.MeshPhysicalMaterial;
+                if (physMat.sheenColor) {
+                  physMat.sheenColor.set(activeSkinPreset.sheenHex);
+                  physMat.sheen = isTranslucentSkin ? 0.1 : 0.24;
+                }
+              } else if (child.userData.skinToneSync) {
+                if (mat.color) {
+                  mat.color.set(activeSkinPreset.hex);
+                }
+                const physMat = mat as THREE.MeshPhysicalMaterial;
+                if (physMat.sheenColor) {
+                  physMat.sheenColor.set(activeSkinPreset.sheenHex);
+                }
+              }
+
               if (mat.emissive) {
                 if (isSelected) {
-                  mat.emissive.setHex(0xfbbf24);
-                  mat.emissiveIntensity = 0.72;
+                  mat.emissive.setHex(
+                    osceModeRef.current === "spotter"
+                      ? 0xf59e0b
+                      : isDark
+                      ? 0x2563eb
+                      : 0x1d4ed8
+                  );
+                  mat.emissiveIntensity =
+                    osceModeRef.current === "spotter" ? 0.65 : isDark ? 0.45 : 0.32;
                 } else if (isHovered) {
-                  mat.emissive.setHex(0xf97316);
-                  mat.emissiveIntensity = 0.55;
+                  mat.emissive.setHex(isDark ? 0x38bdf8 : 0x0284c7);
+                  mat.emissiveIntensity = 0.26;
+                } else if (isLoMatched) {
+                  mat.emissive.setHex(0x0284c7);
+                  mat.emissiveIntensity = 0.28;
                 } else {
-                  mat.emissive.setHex(0x881337);
-                  mat.emissiveIntensity = 0.24;
+                  mat.emissive.setHex(0x000000);
+                  mat.emissiveIntensity = 0;
                 }
               }
-              continue;
             }
+          };
 
-            const glassForDeepBrain =
-              selId === "circle_of_willis" && sId === "cerebrum";
-            const glassForDeepHeart =
-              selId === "cardiac_valves" && sId === "heart";
+          if (currentFemalePelvisGroup) {
+            const femaleOn = Boolean(vis.renal) && sex === "female";
+            const femaleGroupVis =
+              !activeOrgan &&
+              (Boolean(isoKey) || femaleOn) &&
+              !hiddenList.includes("pelvic_floor");
+            currentFemalePelvisGroup.visible = femaleGroupVis;
+            styleMeshList(
+              currentFemalePelvisMeshes,
+              femaleGroupVis,
+              "renal",
+              femaleOn,
+              (opacities.renal ?? 100) / 100
+            );
+          }
 
-            if (ghostMode && !isoKey) {
-              if (isSelected) {
-                mat.transparent = targetSystemOpacity < 0.99;
-                mat.opacity = baseOpacity * targetSystemOpacity;
-              } else {
-                mat.transparent = true;
-                mat.opacity = isDark ? 0.11 : 0.12;
-              }
-            } else if (key === "skeletal") {
-              const regionMatch =
-                mode !== "regions" ||
-                region === "all" ||
-                meta?.graysRegion === region ||
-                (region === "back" && sId === "skeleton");
+          if (!activeOrgan && currentPathologyMeshes.length > 0) {
+            const pathVis = Boolean(isoKey) || pathologyOn;
+            currentPathologyGroup.visible = pathVis;
+            styleMeshList(currentPathologyMeshes, pathVis, "cardiovascular", pathVis, 1, true);
+          } else {
+            currentPathologyGroup.visible = false;
+          }
 
-              if (systemToggledOn) {
-                mat.transparent =
-                  (!regionMatch && xr) || targetSystemOpacity < 0.99;
-                mat.opacity =
-                  !regionMatch && xr
-                    ? 0.24 * targetSystemOpacity
-                    : baseOpacity * targetSystemOpacity;
-              } else {
-                mat.transparent = true;
-                mat.opacity = xr ? (isDark ? 0.18 : 0.22) : 0.0;
-              }
-            } else if (glassForDeepBrain || glassForDeepHeart) {
-              mat.transparent = true;
-              mat.opacity = (isDark ? 0.22 : 0.25) * targetSystemOpacity;
-            } else {
-              const regionMatch =
-                mode !== "regions" ||
-                region === "all" ||
-                meta?.graysRegion === region;
-              if (!regionMatch && xr) {
-                mat.transparent = true;
-                mat.opacity = (isDark ? 0.14 : 0.12) * targetSystemOpacity;
-              } else {
-                mat.transparent = targetSystemOpacity < 0.99;
-                mat.opacity = baseOpacity * targetSystemOpacity;
-              }
-            }
+          ALL_SYSTEM_IDS.forEach((key) => {
+            const grp = currentSystemGroups[key];
+            const systemToggledOn = Boolean(vis[key]);
+            const grpVis = activeOrgan
+              ? currentSystemMeshes[key].some((m) =>
+                  matchesOrganStudioMesh(m, activeOrgan)
+                )
+              : Boolean(isoKey) || systemToggledOn || (key === "skeletal" && xr);
+            grp.visible = grpVis;
+            styleMeshList(
+              currentSystemMeshes[key],
+              grpVis,
+              key,
+              systemToggledOn,
+              (opacities[key] ?? 100) / 100
+            );
+          });
+        }
 
-            if (key === "integumentary") {
-              if (!isoKey && !isHidden) {
-                child.visible = groupVisible;
-              }
-              const isTranslucentSkin = targetSystemOpacity < 0.96 || (ghostMode && !isSelected);
-              const effectiveSkinOpacity =
-                ghostMode && !isSelected
-                  ? Math.min(targetSystemOpacity, isDark ? 0.12 : 0.14)
-                  : targetSystemOpacity;
-              child.renderOrder = isTranslucentSkin ? 2 : 0;
-              mat.side = THREE.DoubleSide;
-              mat.depthWrite = !isTranslucentSkin || targetSystemOpacity > 0.85;
-              mat.opacity = effectiveSkinOpacity;
-              if (mat.transparent !== isTranslucentSkin) {
-                mat.transparent = isTranslucentSkin;
-                mat.needsUpdate = true;
-              }
-              if (child.userData.skinRole === "areola" && mat.color) {
-                mat.color.set(activeSkinPreset.areolaHex);
-              } else if (mat.color) {
-                mat.color.set(activeSkinPreset.hex);
-              }
-              const physMat = mat as THREE.MeshPhysicalMaterial;
-              if (physMat.sheenColor) {
-                physMat.sheenColor.set(activeSkinPreset.sheenHex);
-                physMat.sheen = isTranslucentSkin ? 0.1 : 0.24;
-              }
-            } else if (child.userData.skinToneSync) {
-              if (mat.color) {
-                mat.color.set(activeSkinPreset.hex);
-              }
-              const physMat = mat as THREE.MeshPhysicalMaterial;
-              if (physMat.sheenColor) {
-                physMat.sheenColor.set(activeSkinPreset.sheenHex);
+        // Per-frame live physiology scaling (zero allocations, centroid-anchored)
+        const heartStudioPhys = activeOrgan === "heart" && studioTab === "physiology";
+        const lungsStudioPhys = activeOrgan === "lungs" && studioTab === "physiology";
+        const kidneysStudioPhys = activeOrgan === "kidneys" && studioTab === "physiology";
+        const brainStudioPhys = activeOrgan === "brain" && studioTab === "physiology";
+        const ambientHeartPulse = !activeOrgan && pulseOn && vis.cardiovascular && !isoKey;
+
+        if (heartStudioPhys || ambientHeartPulse) {
+          const bpm = heartStudioPhys ? heartRateBpmRef.current : 72;
+          pulseClock += delta * (bpm / 60) * Math.PI * 2;
+          const phase = ((pulseClock / (Math.PI * 2)) % 1 + 1) % 1;
+          const systolic =
+            phase < 0.35
+              ? Math.sin((phase / 0.35) * Math.PI)
+              : phase < 0.6
+              ? Math.sin(((phase - 0.35) / 0.25) * Math.PI) * 0.35
+              : 0;
+          const beatScale = 1 + systolic * 0.055;
+
+          if (heartStudioPhys) {
+            const cardioList = currentSystemMeshes.cardiovascular;
+            for (let i = 0; i < cardioList.length; i++) {
+              const m = cardioList[i];
+              if (m.visible && matchesOrganStudioMesh(m, "heart")) {
+                applyCentroidScale(m, beatScale);
               }
             }
+          } else {
+            for (let i = 0; i < currentHeartPulseMeshes.length; i++) {
+              applyCentroidScale(currentHeartPulseMeshes[i], beatScale);
+            }
+          }
+          needsAnotherFrame = true;
+        } else {
+          for (let i = 0; i < currentHeartPulseMeshes.length; i++) {
+            resetCentroidScale(currentHeartPulseMeshes[i]);
+          }
+        }
 
-            if (mat.emissive) {
-              if (isSelected) {
-                mat.emissive.setHex(
-                  osceModeRef.current === "spotter"
-                    ? 0xf59e0b
-                    : isDark
-                    ? 0x2563eb
-                    : 0x1d4ed8
-                );
-                mat.emissiveIntensity =
-                  osceModeRef.current === "spotter" ? 0.65 : isDark ? 0.45 : 0.32;
-              } else if (isHovered) {
-                mat.emissive.setHex(isDark ? 0x38bdf8 : 0x0284c7);
-                mat.emissiveIntensity = 0.26;
-              } else if (isLoMatched) {
-                mat.emissive.setHex(0x0284c7);
-                mat.emissiveIntensity = 0.28;
-              } else {
-                mat.emissive.setHex(0x000000);
-                mat.emissiveIntensity = 0;
+        if (lungsStudioPhys) {
+          breathClock += delta * (breathingBpmRef.current / 60) * Math.PI * 2;
+          const phase = ((breathClock / (Math.PI * 2)) % 1 + 1) % 1;
+          const breathCurve =
+            phase < 0.42
+              ? 0.5 - 0.5 * Math.cos((phase / 0.42) * Math.PI)
+              : 0.5 + 0.5 * Math.cos(((phase - 0.42) / 0.58) * Math.PI);
+          const lungScale = 1 + breathCurve * 0.065;
+          const respList = currentSystemMeshes.respiratory;
+          for (let i = 0; i < respList.length; i++) {
+            const m = respList[i];
+            if (
+              m.visible &&
+              matchesOrganStudioMesh(m, "lungs") &&
+              !isAirwayMeshForLungs(m)
+            ) {
+              applyCentroidScale(m, lungScale);
+            }
+          }
+          needsAnotherFrame = true;
+        }
+
+        if (kidneysStudioPhys || brainStudioPhys) {
+          perfClock += delta * 3.8;
+          const amp = kidneysStudioPhys
+            ? 0.015 + ((gfrRateRef.current - 30) / 90) * 0.03
+            : 0.012 + ((cerebralMapRef.current - 70) / 30) * 0.024;
+          const perfScale = 1 + (0.5 + 0.5 * Math.sin(perfClock)) * amp;
+          const cardioList = currentSystemMeshes.cardiovascular;
+          const targetOrgan = kidneysStudioPhys ? "kidneys" : "brain";
+          for (let i = 0; i < cardioList.length; i++) {
+            const m = cardioList[i];
+            if (m.visible && matchesOrganStudioMesh(m, targetOrgan)) {
+              applyCentroidScale(m, perfScale);
+            }
+          }
+          if (kidneysStudioPhys) {
+            const renalList = currentSystemMeshes.renal;
+            for (let i = 0; i < renalList.length; i++) {
+              const m = renalList[i];
+              if (m.visible && matchesOrganStudioMesh(m, "kidneys")) {
+                applyCentroidScale(m, perfScale);
               }
             }
           }
-        };
-
-        if (currentFemalePelvisGroup) {
-          const femaleOn = Boolean(vis.renal) && sex === "female";
-          const femaleGroupVis =
-            (Boolean(isoKey) || femaleOn) &&
-            !hiddenList.includes("pelvic_floor");
-          currentFemalePelvisGroup.visible = femaleGroupVis;
-          styleMeshList(
-            currentFemalePelvisMeshes,
-            femaleGroupVis,
-            "renal",
-            femaleOn,
-            (opacities.renal ?? 100) / 100
-          );
+          needsAnotherFrame = true;
         }
-
-        if (currentPathologyMeshes.length > 0) {
-          const pathVis = Boolean(isoKey) || pathologyOn;
-          currentPathologyGroup.visible = pathVis;
-          styleMeshList(currentPathologyMeshes, pathVis, "cardiovascular", pathVis, 1, true);
-        } else {
-          currentPathologyGroup.visible = false;
-        }
-
-        ALL_SYSTEM_IDS.forEach((key) => {
-          const grp = currentSystemGroups[key];
-          const systemToggledOn = Boolean(vis[key]);
-          const grpVis =
-            Boolean(isoKey) || systemToggledOn || (key === "skeletal" && xr);
-          grp.visible = grpVis;
-          styleMeshList(
-            currentSystemMeshes[key],
-            grpVis,
-            key,
-            systemToggledOn,
-            (opacities[key] ?? 100) / 100
-          );
-        });
       }
 
       if (cameraTweenRef.current.active) {
@@ -3783,10 +4559,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
           const w = container?.clientWidth || 960;
           const h = container?.clientHeight || 600;
+          const isCellMode = atlasDomainRef.current === "cell";
+
+          // Body 3D structure pins
           const pinsOn =
+            !isCellMode &&
             showPinsRef.current &&
             !isolatedKeyRef.current &&
-            !osceModeRef.current;
+            !osceModeRef.current &&
+            !activeOrganStudioRef.current;
           const visNow = visibleSystemsRef.current;
           const modeNow = filterModeRef.current;
           const regNow = activeRegionRef.current;
@@ -3836,6 +4617,80 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               1
             )}px, 0) translate(-50%, -100%)`;
           });
+
+          // Knolling floating group header pills
+          const showKnollHeaders =
+            !isCellMode &&
+            explodeModeRef.current !== "radial" &&
+            explodeDisplayRef.current > 0.35 &&
+            !isolatedKeyRef.current &&
+            !activeOrganStudioRef.current;
+          const knollMap = new Map<string, KnollGroupHeader>();
+          if (showKnollHeaders) {
+            knollHeadersRef.current.forEach((hdr) => knollMap.set(hdr.id, hdr));
+          }
+          (
+            Object.entries(knollHeaderElementsRef.current) as Array<
+              [string, HTMLDivElement | null]
+            >
+          ).forEach(([id, el]) => {
+            if (!el) return;
+            const hdr = knollMap.get(id);
+            if (!hdr || !showKnollHeaders) {
+              el.style.display = "none";
+              return;
+            }
+            _pinProj.copy(hdr.worldPos).project(camera);
+            if (_pinProj.z > 1 || _pinProj.z < -1) {
+              el.style.display = "none";
+              return;
+            }
+            const px = (_pinProj.x * 0.5 + 0.5) * w;
+            const py = (-_pinProj.y * 0.5 + 0.5) * h;
+            if (px < 20 || px > w - 20 || py < 12 || py > h - 20) {
+              el.style.display = "none";
+              return;
+            }
+            el.style.display = "inline-flex";
+            el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(
+              1
+            )}px, 0) translate(-50%, -100%)`;
+          });
+
+          // 3D Cell organelle pins
+          const activeCellTypeNow = cellTypeRef.current;
+          (
+            Object.entries(cellPinElementsRef.current) as Array<
+              [string, HTMLButtonElement | null]
+            >
+          ).forEach(([orgId, el]) => {
+            if (!el) return;
+            if (!isCellMode) {
+              el.style.display = "none";
+              return;
+            }
+            const orgInfo = CELL_ORGANELLES.find((o) => o.id === orgId);
+            if (!orgInfo || !orgInfo.cellTypes.includes(activeCellTypeNow)) {
+              el.style.display = "none";
+              return;
+            }
+            _pinProj.set(orgInfo.anchor[0], orgInfo.anchor[1], orgInfo.anchor[2]);
+            _pinProj.project(camera);
+            if (_pinProj.z > 1 || _pinProj.z < -1) {
+              el.style.display = "none";
+              return;
+            }
+            const px = (_pinProj.x * 0.5 + 0.5) * w;
+            const py = (-_pinProj.y * 0.5 + 0.5) * h;
+            if (px < 16 || px > w - 16 || py < 16 || py > h - 16) {
+              el.style.display = "none";
+              return;
+            }
+            el.style.display = "inline-flex";
+            el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(
+              1
+            )}px, 0) translate(-50%, -100%)`;
+          });
         } catch (err) {
           console.error("AnatomyAtlas3D render error:", err);
         } finally {
@@ -3869,6 +4724,11 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       requestRender();
     };
     window.addEventListener("resize", handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => handleResize())
+        : null;
+    resizeObserver?.observe(container);
 
     requestRender();
 
@@ -3877,6 +4737,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener("resize", handleResize);
+      resizeObserver?.disconnect();
       controls.removeEventListener("change", handleOrbitChange);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
@@ -3896,6 +4757,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       pedestalMat.dispose();
       if (envTex) envTex.dispose();
       clearCurrentAnatomy();
+      clearCellScene();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -3910,10 +4772,197 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     }, 0);
   }, [dissectionGuide, spotterAnswers]);
 
-  const hideNormalPlate = osceMode !== null && osceMode !== "peel";
+  const activeOrganelleInfo = useMemo(
+    () =>
+      CELL_ORGANELLES.find(
+        (o) => o.id === selectedOrganelleId && o.cellTypes.includes(cellType)
+      ) ||
+      CELL_ORGANELLES.find((o) => o.cellTypes.includes(cellType)) ||
+      CELL_ORGANELLES[0],
+    [selectedOrganelleId, cellType]
+  );
+
+  const activeCellOrganelles = useMemo(
+    () => CELL_ORGANELLES.filter((o) => o.cellTypes.includes(cellType)),
+    [cellType]
+  );
+
+  const matchedOrganForSelection = useMemo(
+    () => resolveOrganStudioIdForStructure(selectedStructure?.id, selectedMeshName),
+    [selectedStructure?.id, selectedMeshName]
+  );
+
+  const handleSwitchDomain = useCallback(
+    (nextDomain: "body" | "cell") => {
+      if (nextDomain === atlasDomain) return;
+      if (nextDomain === "cell") {
+        if (osceMode) exitOsceMode();
+        setActiveOrganStudio(null);
+        setTreeOpen(false);
+        setLabOpen(false);
+        setOsceMenuOpen(false);
+        setSearchOpen(false);
+        setAtlasDomain("cell");
+        if (!selectedOrganelleId || !CELL_ORGANELLES.some((o) => o.id === selectedOrganelleId && o.cellTypes.includes(cellType))) {
+          setSelectedOrganelleId("nucleus");
+        }
+        cameraTweenRef.current = {
+          active: true,
+          pos: new THREE.Vector3(0, 1.45, 3.35),
+          look: new THREE.Vector3(0, 0, 0),
+        };
+        requestRenderFnRef.current?.(true);
+      } else {
+        setAtlasDomain("body");
+        applyCameraPreset("anterior");
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [atlasDomain, osceMode, cellType, selectedOrganelleId, applyCameraPreset]
+  );
+
+  const handleToggleFloatingWindow = useCallback(() => {
+    setFloatingWindow((prev) => {
+      const next = !prev;
+      if (next && typeof window !== "undefined") {
+        const maxW = Math.max(320, window.innerWidth - 32);
+        const maxH = Math.max(340, window.innerHeight - 32);
+        const w = Math.min(floatSize.width, maxW);
+        const h = Math.min(floatSize.height, maxH);
+        setFloatSize({ width: w, height: h });
+        setFloatPos({
+          x: Math.max(16, Math.min(floatPos.x, window.innerWidth - w - 16)),
+          y: Math.max(16, Math.min(floatPos.y, window.innerHeight - h - 16)),
+        });
+      }
+      return next;
+    });
+  }, [floatPos.x, floatPos.y, floatSize.height, floatSize.width]);
+
+  const handleStartFloatDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest("button")) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = floatPos.x;
+      const origY = floatPos.y;
+      const onMove = (ev: PointerEvent) => {
+        const maxX = Math.max(0, window.innerWidth - floatSize.width);
+        const maxY = Math.max(0, window.innerHeight - floatSize.height);
+        setFloatPos({
+          x: Math.max(0, Math.min(maxX, origX + (ev.clientX - startX))),
+          y: Math.max(0, Math.min(maxY, origY + (ev.clientY - startY))),
+        });
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [floatPos.x, floatPos.y, floatSize.height, floatSize.width]
+  );
+
+  const handleStartFloatResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origW = floatSize.width;
+      const origH = floatSize.height;
+      const onMove = (ev: PointerEvent) => {
+        const maxW = Math.max(320, window.innerWidth - floatPos.x - 8);
+        const maxH = Math.max(340, window.innerHeight - floatPos.y - 8);
+        setFloatSize({
+          width: Math.max(320, Math.min(maxW, origW + (ev.clientX - startX))),
+          height: Math.max(340, Math.min(maxH, origH + (ev.clientY - startY))),
+        });
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [floatPos.x, floatPos.y, floatSize.height, floatSize.width]
+  );
+
+  const handleOpenOrganStudio = useCallback(
+    (organId: OrganStudioId) => {
+      if (atlasDomain !== "body") setAtlasDomain("body");
+      if (osceMode) exitOsceMode();
+      setTreeOpen(false);
+      setLabOpen(false);
+      setOsceMenuOpen(false);
+      setSearchOpen(false);
+      setBrainDeepVessels(false);
+      setActiveOrganStudio(organId);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [atlasDomain, osceMode]
+  );
+
+  const handleCloseOrganStudio = useCallback(() => {
+    setActiveOrganStudio(null);
+    setOrganAutoRotate(false);
+    setBrainDeepVessels(false);
+    applyCameraPreset("anterior");
+  }, [applyCameraPreset]);
+
+  const hideNormalPlate =
+    (osceMode !== null && osceMode !== "peel") ||
+    atlasDomain === "cell" ||
+    activeOrganStudio !== null;
 
   return (
-    <div className="relative flex-1 w-full h-full min-h-[540px] overflow-hidden bg-[var(--bg-canvas)]">
+    <div
+      style={
+        floatingWindow
+          ? {
+              left: floatPos.x,
+              top: floatPos.y,
+              width: floatSize.width,
+              height: floatSize.height,
+            }
+          : undefined
+      }
+      className={
+        floatingWindow
+          ? "fixed z-40 rounded-2xl shadow-2xl border border-[var(--border-bright)] bg-[var(--bg-canvas)] flex flex-col overflow-hidden"
+          : "relative flex-1 w-full h-full min-h-[540px] overflow-hidden bg-[var(--bg-canvas)] flex flex-col"
+      }
+    >
+      {floatingWindow && (
+        <div
+          onPointerDown={handleStartFloatDrag}
+          className="h-9 shrink-0 px-3 flex items-center justify-between gap-2 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] cursor-move select-none"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+            <GripHorizontal className="w-4 h-4 text-[var(--text-muted)]" />
+            <span>
+              {atlasDomain === "cell"
+                ? `3D Cell Explorer (${cellType === "plant" ? "Plant" : "Animal"})`
+                : activeOrganStudio
+                ? `Organ Studio: ${activeOrganStudio.toUpperCase()}`
+                : "3D Anatomy Atlas"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFloatingWindow(false)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+          >
+            <Minimize2 className="w-3 h-3" />
+            Dock Back
+          </button>
+        </div>
+      )}
+
+      <div className="relative flex-1 w-full h-full overflow-hidden">
       <div
         ref={mountRef}
         className="w-full h-full cursor-grab active:cursor-grabbing"
@@ -3968,7 +5017,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               hoveredInfo.y - 12
             )}px, 0)`,
           }}
-          className="pointer-events-none absolute top-0 left-0 z-30 px-2.5 py-1.5 rounded-xl bg-[#111827]/90 dark:bg-[#0B0F17]/95 text-white shadow-lg border border-white/10 backdrop-blur-xs"
+          className="pointer-events-none absolute top-0 left-0 z-30 px-2.5 py-1.5 rounded-xl bg-[#111827]/95 dark:bg-[#0B0F17]/95 text-white shadow-lg border border-white/15"
         >
           <div className="text-[11px] font-semibold leading-tight">
             {hoveredInfo.label}
@@ -3981,7 +5030,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
       {/* GLB Status Toast */}
       {glbStatus && (
-        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1D222B]/90 text-white text-xs font-medium shadow-lg">
+        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1D222B]/95 text-white text-xs font-medium shadow-lg border border-white/10">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
           <span>{glbStatus}</span>
         </div>
@@ -4014,6 +5063,47 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             </button>
           );
         })}
+
+        {/* Knolling Group Floating Headers */}
+        {knollHeaders.map((hdr) => (
+          <div
+            key={hdr.id}
+            ref={(el) => {
+              knollHeaderElementsRef.current[hdr.id] = el;
+            }}
+            style={{ display: "none", left: 0, top: 0 }}
+            className="pointer-events-none absolute inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#111827]/95 dark:bg-[#0B0F17]/95 text-white text-[11px] font-semibold border border-white/15 shadow-lg whitespace-nowrap"
+          >
+            {hdr.label}
+          </div>
+        ))}
+
+        {/* 3D Cell Organelle Pins */}
+        {activeCellOrganelles.map((org) => {
+          const isSel = selectedOrganelleId === org.id;
+          return (
+            <button
+              key={org.id}
+              ref={(el) => {
+                cellPinElementsRef.current[org.id] = el;
+              }}
+              type="button"
+              onClick={() => setSelectedOrganelleId(org.id)}
+              style={{ display: "none", left: 0, top: 0 }}
+              className={`pointer-events-auto absolute inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border shadow-sm transition-colors whitespace-nowrap cursor-pointer ${
+                isSel
+                  ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)] z-20"
+                  : "bg-[var(--bg-surface)]/95 text-[var(--text-primary)] border-[var(--border-dim)] hover:border-[var(--color-accent)]"
+              }`}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: org.colorHex }}
+              />
+              <span>{org.name.split(" (")[0]}</span>
+            </button>
+          );
+        })}
       </div>
 
       {contextLost && (
@@ -4042,10 +5132,197 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
       {/* Unified Non-Overlapping Top HUD Row */}
       <div className="absolute top-3 left-3 right-3 z-20 pointer-events-none flex flex-col-reverse md:flex-row items-stretch md:items-start justify-between gap-2">
-        {/* Top-Left Slot: Active OSCE Card OR Structure Plate */}
-        <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0">
+        {/* Top-Left Slot: Domain Switcher + OSCE / Cell Inspector / Organ Studio / Structure Plate */}
+        <div className="pointer-events-auto min-w-0 max-w-full md:shrink-0 space-y-2">
+          {!osceMode && (
+            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeOrganStudio) handleCloseOrganStudio();
+                  handleSwitchDomain("body");
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  atlasDomain === "body" && !activeOrganStudio
+                    ? "bg-[var(--color-accent)] text-white shadow-2xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                Body
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeOrganStudio) {
+                    handleCloseOrganStudio();
+                  } else {
+                    handleOpenOrganStudio(matchedOrganForSelection || "heart");
+                  }
+                }}
+                title="Dedicated Organ Studio (Heart, Brain, Lungs, Kidneys + Live Physiology)"
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  atlasDomain === "body" && activeOrganStudio
+                    ? "bg-[var(--color-accent)] text-white shadow-2xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Heart className="w-3.5 h-3.5" />
+                Organ Studio
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchDomain("cell")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  atlasDomain === "cell"
+                    ? "bg-[var(--color-accent)] text-white shadow-2xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Microscope className="w-3.5 h-3.5" />
+                Cell
+              </button>
+            </div>
+          )}
+
+          {atlasDomain === "cell" && !osceMode && (
+            <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl p-3.5 space-y-3 max-h-[70vh] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Microscope className="w-4 h-4 text-[var(--color-accent)]" />
+                  <span className="font-display text-xs font-bold text-[var(--text-primary)]">
+                    3D Cell Inspector
+                  </span>
+                </div>
+                <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                  <button
+                    type="button"
+                    onClick={() => setCellType("plant")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      cellType === "plant"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Plant Cell
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCellType("animal")}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      cellType === "animal"
+                        ? "bg-[var(--color-accent)] text-white"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    Animal Cell
+                  </button>
+                </div>
+              </div>
+
+              {activeOrganelleInfo && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: activeOrganelleInfo.colorHex }}
+                    />
+                    <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+                      {activeOrganelleInfo.name}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                    {activeOrganelleInfo.summary}
+                  </p>
+                  <div className="p-2.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-[11px] text-[var(--text-primary)] leading-relaxed">
+                    {activeOrganelleInfo.medBioPearl}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <span className="block text-[10.5px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                  Organelles ({activeCellOrganelles.length})
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeCellOrganelles.map((org) => {
+                    const active = selectedOrganelleId === org.id;
+                    return (
+                      <button
+                        key={org.id}
+                        type="button"
+                        onClick={() => setSelectedOrganelleId(org.id)}
+                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+                            : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: org.colorHex }}
+                        />
+                        {org.name.split(" (")[0]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskStudyBuddy(
+                    activeOrganelleInfo.name,
+                    `${cellType === "plant" ? "Plant Cell" : "Animal Cell"} Organelle`,
+                    `${activeOrganelleInfo.summary} ${activeOrganelleInfo.medBioPearl}`
+                  )
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Ask Study Buddy
+              </button>
+            </div>
+          )}
+
+          {atlasDomain === "body" && activeOrganStudio && !osceMode && (
+            <OrganStudioPanel
+              activeOrgan={activeOrganStudio}
+              onSelectOrgan={(org) => {
+                setBrainDeepVessels(false);
+                setActiveOrganStudio(org);
+              }}
+              tab={organStudioTab}
+              onSelectTab={setOrganStudioTab}
+              autoRotate={organAutoRotate}
+              onToggleAutoRotate={() => setOrganAutoRotate((v) => !v)}
+              heartRateBpm={heartRateBpm}
+              onSetHeartRateBpm={setHeartRateBpm}
+              breathingBpm={breathingBpm}
+              onSetBreathingBpm={setBreathingBpm}
+              gfrRate={gfrRate}
+              onSetGfrRate={setGfrRate}
+              cerebralMap={cerebralMap}
+              onSetCerebralMap={setCerebralMap}
+              brainDeepVessels={brainDeepVessels}
+              onToggleBrainDeepVessels={() => {
+                setBrainDeepVessels((v) => !v);
+                focusOrganSubPartFnRef.current?.("brain", "circle_of_willis");
+              }}
+              onFocusSubPart={(query) => {
+                if (activeOrganStudio === "brain" && query === "circle_of_willis") {
+                  setBrainDeepVessels(true);
+                }
+                focusOrganSubPartFnRef.current?.(activeOrganStudio, query);
+              }}
+              onClose={handleCloseOrganStudio}
+              onAskStudyBuddy={(topic, sub, notes) => onAskStudyBuddy(topic, sub, notes)}
+            />
+          )}
+
           {osceMode && (
-            <div className="w-[90vw] max-w-[395px] rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl overflow-hidden">
+            <div className="w-[90vw] max-w-[395px] rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2 bg-[var(--bg-elevated)]">
             <div className="flex items-center gap-2 min-w-0">
               <Target className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
@@ -4391,7 +5668,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={() => setPlateHidden(false)}
                   title="Expand structure plate"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all cursor-pointer"
                 >
                   <Layers className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
                   <span className="truncate max-w-[160px] font-medium">
@@ -4400,85 +5677,64 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <Maximize2 className="w-3 h-3 text-[var(--text-muted)]" />
                 </button>
               ) : (
-                <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md overflow-hidden">
-                         
-                       {/* Header + Search Bar */}
-              <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="block truncate text-[11px] font-medium text-[var(--color-accent)]">
-                    {activeMuscleDetail
-                      ? `${activeMuscleDetail.graysChapter} · ${selectedStructure?.systemLabel || "Muscular System"}`
-                      : selectedStructure
-                      ? `${selectedStructure.graysChapter} · ${selectedStructure.systemLabel}`
-                      : "Full Human 8-System Atlas"}
-                  </span>
-                </div>
+                <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl overflow-hidden">
+                  {/* Plate Header */}
+                  <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)]/65 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{
+                          backgroundColor:
+                            BODY_SYSTEMS.find((s) => s.id === selectedStructure?.system)?.swatchHex ||
+                            "var(--color-accent)",
+                        }}
+                      />
+                      <span className="block truncate text-[11px] font-semibold text-[var(--color-accent)]">
+                        {activeMuscleDetail
+                          ? `${activeMuscleDetail.graysChapter} · ${selectedStructure?.systemLabel || "Muscular System"}`
+                          : selectedStructure
+                          ? `${selectedStructure.graysChapter} · ${selectedStructure.systemLabel}`
+                          : "Full 9-System Human Atlas"}
+                      </span>
+                    </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setSearchOpen((v) => !v)}
-                    title="Search anatomical structures"
-                    className={`lg:hidden p-1.5 rounded-lg text-xs transition-colors ${
-                      searchOpen
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                  </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSearchOpen((v) => !v)}
+                        title="Search anatomical structures"
+                        className={`lg:hidden p-1.5 rounded-lg text-xs transition-colors ${
+                          searchOpen
+                            ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                            : "bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setTreeOpen((v) => !v)}
-                    title="Toggle Z-Anatomy Structure Tree Directory"
-                    className={`p-1.5 rounded-lg text-xs transition-colors ${
-                      treeOpen
-                        ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                        : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlateCollapsed((v) => !v)}
+                        title={plateCollapsed ? "Expand readout" : "Minimize readout"}
+                        className="p-1.5 rounded-lg bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {plateCollapsed ? (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        )}
+                      </button>
 
-                  {onToggleDarkMode && (
-                    <button
-                      type="button"
-                      onClick={onToggleDarkMode}
-                      title={darkMode ? "Light Studio" : "Dark Studio"}
-                      className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      {darkMode ? (
-                        <Sun className="w-3.5 h-3.5" />
-                      ) : (
-                        <Moon className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setPlateCollapsed((v) => !v)}
-                    title={plateCollapsed ? "Expand readout" : "Minimize readout"}
-                    className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    {plateCollapsed ? (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setPlateHidden(true)}
-                    title="Collapse structure plate completely"
-                    className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
-                  >
-                    <Minimize2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => setPlateHidden(true)}
+                        title="Minimize plate to badge"
+                        className="p-1.5 rounded-lg bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+                      >
+                        <Minimize2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
               {/* Search Catalog Panel (Mobile / Tablet) */}
               {searchOpen && (
                 <div className="lg:hidden p-2.5 border-b border-[var(--border-dim)] bg-[var(--bg-elevated)] space-y-2">
@@ -4919,6 +6175,16 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         + Bony Pelvis
                       </button>
                     )}
+                    {matchedOrganForSelection && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenOrganStudio(matchedOrganForSelection)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Heart className="w-3 h-3" />
+                        Open in Organ Studio
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -4929,7 +6195,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
         </div>
 
         {/* Top-Center Always-Visible Z-Anatomy Search Bar & Selected-Part Pill (desktop) */}
-        {!osceMode && (
+        {!osceMode && atlasDomain === "body" && !activeOrganStudio && (
           <div className="pointer-events-auto hidden lg:flex flex-col items-center gap-1.5 flex-1 max-w-md mx-2 relative">
             <div className="w-full relative">
               <div className="relative flex items-center">
@@ -4943,7 +6209,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     setSearchOpen(true);
                   }}
                   placeholder={`Search ${glbMeshEntries.length > 0 ? glbMeshEntries.length.toLocaleString() : "anatomical"} bones, muscles, vessels, nerves...`}
-                  className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)]/95 text-xs text-[var(--text-primary)] shadow-sm outline-none focus:border-[var(--color-accent)] backdrop-blur-md"
+                  className="w-full pl-9 pr-8 py-2 rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)]/95 text-xs text-[var(--text-primary)] shadow-md outline-none focus:border-[var(--color-accent)]"
                 />
                 {searchQuery ? (
                   <button
@@ -5069,7 +6335,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
             {/* Peel Tool Active Banner or Floating Selected-Part Study Bar */}
             {peelMode ? (
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[var(--color-accent)]/95 text-white border border-white/15 shadow-lg backdrop-blur-md">
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[var(--color-accent)]/95 text-white border border-white/15 shadow-lg">
                 <Scissors className="w-3.5 h-3.5 shrink-0" />
                 <span className="text-[11px] font-semibold">
                   Peel Mode · Tap any structure ({hiddenKeys.length} peeled)
@@ -5103,7 +6369,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 </div>
               </div>
             ) : activeSelectionKey && (
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-md backdrop-blur-md max-w-full">
+              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md max-w-full">
                 <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate max-w-[140px] pl-1">
                   {activeDisplayTitle}
                 </span>
@@ -5190,7 +6456,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
         {/* Mobile & Tablet Floating Quick Selected-Part & Peel Strip */}
         {!osceMode && (activeSelectionKey || peelMode || hiddenKeys.length > 0) && (
-          <div className="pointer-events-auto lg:hidden w-full flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] shadow-md backdrop-blur-md overflow-x-auto">
+          <div className="pointer-events-auto lg:hidden w-full flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md overflow-x-auto">
             <button
               type="button"
               onClick={() => setPeelMode((v) => !v)}
@@ -5275,226 +6541,204 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           </div>
         )}
 
-        {/* Top-Right Controls: Tree, Peel Tool, Origins/Insertions, Snapshot, OSCE Exam, Zen, Lab */}
+        {/* Top-Right Controls: Grouped Capsules (Dissection Tools · Assessment & Lab · Canvas Utilities) */}
         <div className="pointer-events-auto flex items-start gap-1.5 shrink-0 flex-wrap justify-end">
-          <button
-            type="button"
-            onClick={() => setPeelMode((v) => !v)}
-            title="Click-to-Peel Tool: tap any structure directly on the 3D body to peel it away"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
-              peelMode
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-            }`}
-          >
-            <Scissors className="w-4 h-4" />
-            <span className="hidden xl:inline">{peelMode ? "Peel On" : "Peel"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setTreeOpen((v) => !v)}
-            title="Z-Anatomy Structure Directory Tree"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
-              treeOpen
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span className="hidden xl:inline">Hierarchy</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowAttachments((v) => !v)}
-            title="Toggle Z-Anatomy Muscle Origin (Red) & Insertion (Blue) maps on bones"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors ${
-              showAttachments
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-                : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-            }`}
-          >
-            <span className="inline-flex items-center gap-0.5">
-              <span className="w-2 h-2 rounded-full bg-[#d62839]" />
-              <span className="w-2 h-2 rounded-full bg-[#1d63dc]" />
-            </span>
-            <span className="hidden xl:inline">O / I Map</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCaptureSnapshot}
-            title="Save high-resolution PNG snapshot"
-            className="p-2 rounded-2xl border bg-[var(--bg-surface)]/95 backdrop-blur-md border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)] shadow-sm transition-colors"
-          >
-            <Camera className="w-4 h-4" />
-          </button>
-
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setOsceMenuOpen((v) => !v);
-                setLabOpen(false);
-              }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-semibold shadow-sm transition-colors whitespace-nowrap ${
-              osceMode || osceMenuOpen
-                ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-                : "bg-[var(--bg-surface)]/95 backdrop-blur-md border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
-            }`}
-          >
-            <Target className="w-4 h-4" />
-            <span>OSCE Exam</span>
-          </button>
-
-          {osceMenuOpen && (
-            <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl p-2.5 space-y-1.5">
-              <div className="px-2 py-1">
-                <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  OSCE & Surgical Practical Modes
-                </div>
-                <div className="text-[10px] text-[var(--text-muted)]">
-                  Misses automatically log to your Weak-Spots tracker
-                </div>
-              </div>
+          {atlasDomain === "body" && (
+            <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md">
               <button
                 type="button"
-                onClick={() => startOsceMode("locate")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                onClick={() => setPeelMode((v) => !v)}
+                title="Click-to-Peel Tool: tap any structure directly on the 3D body to peel it away"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  peelMode
+                    ? "bg-[var(--color-accent)] text-white"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                }`}
               >
-                <MousePointerClick className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Pin-Drop Locate Challenge
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
-                    Click the requested organ directly on the 3D body
-                  </div>
-                </div>
+                <Scissors className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">{peelMode ? "Peel On" : "Peel"}</span>
               </button>
+
               <button
                 type="button"
-                onClick={() => startOsceMode("spotter")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                onClick={() => setTreeOpen((v) => !v)}
+                title="Z-Anatomy Structure Directory Tree"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  treeOpen
+                    ? "bg-[var(--color-accent)] text-white"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                }`}
               >
-                <Clock className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Timed Pin Spotter (30s)
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
-                    Identifies pinned 3D structures with labels hidden
-                  </div>
-                </div>
+                <Layers className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Hierarchy</span>
               </button>
+
               <button
                 type="button"
-                onClick={() => startOsceMode("peel")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                onClick={() => setShowAttachments((v) => !v)}
+                title="Toggle Z-Anatomy Muscle Origin (Red) & Insertion (Blue) maps on bones"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                  showAttachments
+                    ? "bg-[var(--color-accent)] text-white"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                }`}
               >
-                <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Layer Peeling Drill
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
-                    Dissect skin/muscle/bone to expose deep targets
-                  </div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => startOsceMode("danger_zones")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
-              >
-                <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Surgical Danger Zones
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
-                    High-yield nerve/vessel traps in procedures
-                  </div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => startOsceMode("relations")}
-                className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
-              >
-                <Compass className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-semibold text-[var(--text-primary)]">
-                    Relations & Ordering Drill
-                  </div>
-                  <div className="text-[10px] text-[var(--text-muted)]">
-                    VAN, NAVEL, V-A-P, TAN, Portal Triad, T8/T10/T12
-                  </div>
-                </div>
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="w-2 h-2 rounded-full bg-[#d62839]" />
+                  <span className="w-2 h-2 rounded-full bg-[#1d63dc]" />
+                </span>
+                <span className="hidden xl:inline">O / I Map</span>
               </button>
             </div>
           )}
-        </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            const bothHidden = plateHidden && dockHidden;
-            setPlateHidden(!bothHidden);
-            setDockHidden(!bothHidden);
-          }}
-          title={
-            plateHidden && dockHidden
-              ? "Restore all panels"
-              : "Zen Mode (Hide all panels for 100% unobstructed view)"
-          }
-          className={`p-2 rounded-2xl border text-xs font-semibold shadow-sm transition-all ${
-            plateHidden && dockHidden
-              ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
-              : "bg-[var(--bg-surface)]/95 border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
-          }`}
-        >
-          {plateHidden && dockHidden ? (
-            <Eye className="w-4 h-4" />
-          ) : (
-            <EyeOff className="w-4 h-4" />
-          )}
-        </button>
-
-        <div className="flex flex-col items-end">
-          <button
-            type="button"
-            onClick={() => {
-              setLabOpen((v) => !v);
-              setOsceMenuOpen(false);
-            }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-dim)] text-xs font-semibold text-[var(--text-primary)] shadow-sm hover:border-[var(--color-accent)]"
-          >
-            <BookOpen className="w-4 h-4 text-[var(--color-accent)]" />
-            <span className="hidden sm:inline">Textbook PDF &amp; Dissection Lab</span>
-            <span className="sm:hidden">Lab</span>
-          </button>
-
-          {labOpen && (
-            <div className="mt-2 w-[92vw] max-w-[420px] max-h-[75vh] flex flex-col rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                    Dissection Lab &amp; PDF Examiner
-                  </h3>
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    Load your Anatomy PDF, map lecture LOs, or test real .glb meshes
-                  </p>
-                </div>
+          {atlasDomain === "body" && (
+            <div className="relative flex items-start gap-1">
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md">
                 <button
                   type="button"
-                  onClick={() => setLabOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                  onClick={() => {
+                    setOsceMenuOpen((v) => !v);
+                    setLabOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    osceMode || osceMenuOpen
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  }`}
                 >
-                  <X className="w-4 h-4" />
+                  <Target className="w-3.5 h-3.5" />
+                  <span>OSCE Exam</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLabOpen((v) => !v);
+                    setOsceMenuOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    labOpen
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  }`}
+                >
+                  <BookOpen
+                    className={`w-3.5 h-3.5 ${
+                      labOpen ? "text-white" : "text-[var(--color-accent)]"
+                    }`}
+                  />
+                  <span className="hidden sm:inline">PDF &amp; Lab</span>
                 </button>
               </div>
+
+              {osceMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl p-2.5 space-y-1.5 z-30">
+                  <div className="px-2 py-1">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      OSCE & Surgical Practical Modes
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      Misses automatically log to your Weak-Spots tracker
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("locate")}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                  >
+                    <MousePointerClick className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        Pin-Drop Locate Challenge
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        Click the requested organ directly on the 3D body
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("spotter")}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                  >
+                    <Clock className="w-4 h-4 text-[var(--color-accent)] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        Timed Pin Spotter (30s)
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        Identifies pinned 3D structures with labels hidden
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("peel")}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                  >
+                    <Layers className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        Layer Peeling Drill
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        Dissect skin/muscle/bone to expose deep targets
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("danger_zones")}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        Surgical Danger Zones
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        High-yield nerve/vessel traps in procedures
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startOsceMode("relations")}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors flex items-start gap-2.5"
+                  >
+                    <Compass className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        Relations & Ordering Drill
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        VAN, NAVEL, V-A-P, TAN, Portal Triad, T8/T10/T12
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              )}
+
+              {labOpen && (
+                <div className="absolute right-0 top-full mt-2 w-[92vw] max-w-[420px] max-h-[75vh] flex flex-col rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl overflow-hidden z-30">
+                  <div className="px-4 py-3 border-b border-[var(--border-dim)] flex items-center justify-between">
+                    <div>
+                      <h3 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                        Dissection Lab &amp; PDF Examiner
+                      </h3>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Load your Anatomy PDF, map lecture LOs, or test real .glb meshes
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLabOpen(false)}
+                      className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
                 <GraysUploadCard grays={grays} />
@@ -5508,7 +6752,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         <span className="text-[var(--color-accent)]">
                           {modelMode === "glb"
                             ? `Z-Anatomy (${glbMeshEntries.length} parts)`
-                            : "Built-in 8-System Model"}
+                            : "Built-in 9-System Model"}
                         </span>
                       </span>
                       <span className="block text-[10px] text-[var(--text-muted)] truncate">
@@ -6016,25 +7260,164 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               </div>
             </div>
           )}
-        </div>
+            </div>
+          )}
+
+          {/* Group 3: Canvas Utilities (Snapshot · Pop-Out Window · Zen · Theme) */}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md">
+            <button
+              type="button"
+              onClick={handleCaptureSnapshot}
+              title="Save high-resolution PNG snapshot"
+              className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleFloatingWindow}
+              title={floatingWindow ? "Dock Atlas back to full view" : "Pop-Out Floating Resizable Window"}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                floatingWindow
+                  ? "bg-[var(--color-accent)] text-white"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <PictureInPicture2 className="w-4 h-4" />
+              <span className="hidden xl:inline">{floatingWindow ? "Docked" : "Pop-Out"}</span>
+            </button>
+
+            {atlasDomain === "body" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const bothHidden = plateHidden && dockHidden;
+                  setPlateHidden(!bothHidden);
+                  setDockHidden(!bothHidden);
+                }}
+                title={
+                  plateHidden && dockHidden
+                    ? "Restore all panels"
+                    : "Zen Mode (Hide all panels for 100% unobstructed view)"
+                }
+                className={`p-1.5 rounded-xl transition-colors cursor-pointer ${
+                  plateHidden && dockHidden
+                    ? "bg-[var(--color-accent)] text-white"
+                    : "text-[var(--text-muted)] hover:text-[var(--color-accent)] hover:bg-[var(--bg-elevated)]"
+                }`}
+              >
+                {plateHidden && dockHidden ? (
+                  <Eye className="w-4 h-4" />
+                ) : (
+                  <EyeOff className="w-4 h-4" />
+                )}
+              </button>
+            )}
+
+            {onToggleDarkMode && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                title={darkMode ? "Switch to Light Studio" : "Switch to Dark Studio"}
+                className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--color-accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              >
+                {darkMode ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Bottom Collapsible Multi-System Dock with Sex Toggle & Opacity Sliders */}
-      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 w-[95vw] max-w-[1080px] pointer-events-auto flex flex-col items-center">
-        {dockHidden ? (
+      {/* Bottom Collapsible Multi-System Dock (or Compact Cell / Organ Studio Dock) */}
+      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 w-[95vw] max-w-[1100px] pointer-events-auto flex flex-col items-center">
+        {atlasDomain === "cell" ? (
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl">
+            <button
+              type="button"
+              onClick={() => setCellType("plant")}
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                cellType === "plant"
+                  ? "bg-[var(--color-accent)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Plant Cell
+            </button>
+            <button
+              type="button"
+              onClick={() => setCellType("animal")}
+              className={`px-3 py-1 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                cellType === "animal"
+                  ? "bg-[var(--color-accent)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              Animal Cell
+            </button>
+            <span className="h-4 w-px bg-[var(--border-dim)]" />
+            <button
+              type="button"
+              onClick={() => {
+                cameraTweenRef.current = {
+                  active: true,
+                  pos: new THREE.Vector3(0, 1.45, 3.35),
+                  look: new THREE.Vector3(0, 0, 0),
+                };
+                requestRenderFnRef.current?.(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset View
+            </button>
+          </div>
+        ) : activeOrganStudio ? (
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl">
+            <button
+              type="button"
+              onClick={() => enterOrganStudioFnRef.current?.(activeOrganStudio)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:text-[var(--color-accent)] cursor-pointer"
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              Center Organ
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrganAutoRotate((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium cursor-pointer ${
+                organAutoRotate
+                  ? "bg-[var(--color-accent)] text-white"
+                  : "bg-[var(--bg-elevated)] text-[var(--text-muted)]"
+              }`}
+            >
+              Auto-Rotate
+            </button>
+            <button
+              type="button"
+              onClick={handleCloseOrganStudio}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
+            >
+              Back to Body
+            </button>
+          </div>
+        ) : dockHidden ? (
           <button
             type="button"
             onClick={() => setDockHidden(false)}
             title="Expand Systems & Controls Toolbar"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-lg text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-              <span>Systems & Controls ({activeSystemCount}/{ATLAS_SYSTEM_IDS.length})</span>
+              <span>Systems &amp; Controls ({activeSystemCount}/{ATLAS_SYSTEM_IDS.length})</span>
             <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
           </button>
         ) : (
-          <div className="w-full rounded-2xl bg-[var(--bg-surface)]/95 backdrop-blur-md border border-[var(--border-dim)] shadow-md overflow-hidden">
+          <div className="w-full rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl overflow-hidden">
             {/* Slim toolbar */}
             <div className="px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
               <div className="flex items-center gap-1.5 shrink-0">
@@ -6043,7 +7426,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <button
                     type="button"
                     onClick={() => handleChangeBiologicalSex("male")}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       biologicalSex === "male"
                         ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
@@ -6055,7 +7438,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <button
                     type="button"
                     onClick={() => handleChangeBiologicalSex("female")}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       biologicalSex === "female"
                         ? "bg-[var(--bg-surface)] text-[#d4708a]"
                         : "text-[var(--text-muted)]"
@@ -6067,7 +7450,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     type="button"
                     onClick={handleSoloReproductive}
                     title={`Isolate & focus ${biologicalSex === "female" ? "Female" : "Male"} Reproductive & Pelvic Anatomy`}
-                    className="ml-0.5 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95"
+                    className="ml-0.5 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-[var(--color-accent-soft)] text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
                   >
                     Solo Repro
                   </button>
@@ -6078,18 +7461,18 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <button
                     type="button"
                     onClick={() => setFilterMode("systems")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       filterMode === "systems"
                         ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
                     }`}
                   >
-                    8 Systems
+                    9 Systems
                   </button>
                   <button
                     type="button"
                     onClick={() => setFilterMode("regions")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                       filterMode === "regions"
                         ? "bg-[var(--bg-surface)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)]"
@@ -6102,29 +7485,29 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 {/* Layer Bundles */}
                 <button
                   type="button"
-                  onClick={() => applyLayerBundle("all_8")}
-                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
+                  onClick={() => applyLayerBundle("all_plus_skin")}
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
                 >
-                  All 8
+                  Full + Skin
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyLayerBundle("viscera")}
-                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
+                  onClick={() => applyLayerBundle("all_8")}
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
                 >
-                  Viscera
+                  Internal 8
                 </button>
                 <button
                   type="button"
                   onClick={() => applyLayerBundle("neurovascular")}
-                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
                 >
                   Neurovasc
                 </button>
                 <button
                   type="button"
                   onClick={() => applyLayerBundle("lymph")}
-                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)]"
+                  className="px-2 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
                 >
                   Lymph
                 </button>
@@ -6145,7 +7528,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     key={v.id}
                     type="button"
                     onClick={() => applyCameraPreset(v.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 ${
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
                       preset === v.id
                         ? "bg-[var(--color-accent)] text-white"
                         : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -6158,22 +7541,26 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={() => {
                     setExplodeAmount(0);
+                    setExplodeMode("radial");
+                    setSnappedBackKeys([]);
+                    setTapSnapsBack(false);
                     setClipMode("off");
                     setClipSlicePercent(0);
                     setLoHighlightedIds([]);
+                    setVisibleSystems(makeInitialVisibleSystems(initialSystem, false));
                     handleRestoreAllHidden();
                     setSystemOpacities(makeInitialOpacities());
                     applyCameraPreset("anterior");
                   }}
-                  title="Reset Camera & Dissection"
-                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+                  title="Reset Camera, Systems & Dissection"
+                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setHudExpanded((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-muted)]"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-muted)] cursor-pointer"
                 >
                   <Layers className="w-3.5 h-3.5" />
                   {hudExpanded ? (
@@ -6186,7 +7573,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   type="button"
                   onClick={() => setDockHidden(true)}
                   title="Collapse toolbar to floating pill"
-                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+                  className="p-1.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
                 >
                   <Minimize2 className="w-3.5 h-3.5" />
                 </button>
@@ -6195,70 +7582,124 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
             {hudExpanded && (
               <div className="px-3 pb-3 pt-1.5 border-t border-[var(--border-dim)] space-y-2.5 max-h-[38vh] md:max-h-none overflow-y-auto">
-                {/* Row 1: System Toggles with Inline 0-100% Opacity Sliders */}
+                {/* Row 1: All 9 System Toggles with Inline 0-100% Opacity Sliders */}
                 {filterMode === "systems" ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {BODY_SYSTEMS.filter((s) => s.id !== "integumentary").map((sys) => {
-                      const sysKey = sys.id as ConcreteSystemId;
-                      const isOn = Boolean(visibleSystems[sysKey]);
-                      const opacity = systemOpacities[sysKey] ?? 100;
-                      const isSliderActive = activeOpacitySys === sysKey;
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {BODY_SYSTEMS.map((sys) => {
+                        const sysKey = sys.id as ConcreteSystemId;
+                        const isOn = Boolean(visibleSystems[sysKey]);
+                        const opacity = systemOpacities[sysKey] ?? 100;
+                        const isSliderActive = activeOpacitySys === sysKey;
 
-                      return (
-                        <div
-                          key={sys.id}
-                          className={`inline-flex items-center rounded-xl border transition-colors ${
-                            isOn
-                              ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
-                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75"
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => toggleSystemLayer(sysKey)}
-                            title={`Toggle ${sys.name} layer`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[var(--text-primary)]"
+                        return (
+                          <div
+                            key={sys.id}
+                            className={`inline-flex items-center rounded-xl border transition-colors ${
+                              isOn
+                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40"
+                                : "bg-[var(--bg-elevated)] border-[var(--border-dim)] opacity-75"
+                            }`}
                           >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: sys.swatchHex }}
-                            />
-                            <span>{sys.shortName}</span>
-                            {isOn ? (
-                              <Eye className="w-3 h-3 text-[var(--color-accent)]" />
-                            ) : (
-                              <EyeOff className="w-3 h-3 text-[var(--text-muted)]" />
-                            )}
-                          </button>
-
-                          {isOn && (
                             <button
                               type="button"
+                              onClick={() => toggleSystemLayer(sysKey)}
+                              title={`Toggle ${sys.name} layer`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: sys.swatchHex }}
+                              />
+                              <span>{sys.shortName}</span>
+                              {isOn ? (
+                                <Eye className="w-3 h-3 text-[var(--color-accent)]" />
+                              ) : (
+                                <EyeOff className="w-3 h-3 text-[var(--text-muted)]" />
+                              )}
+                            </button>
+
+                            {isOn && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActiveOpacitySys(isSliderActive ? null : sysKey)
+                                }
+                                title={`Adjust ${sys.shortName} Opacity (${opacity}%)`}
+                                className={`px-1.5 py-1 text-[10px] font-mono tabular-nums border-l border-[var(--border-dim)] cursor-pointer ${
+                                  opacity < 100
+                                    ? "text-[var(--color-accent)] font-semibold"
+                                    : "text-[var(--text-muted)]"
+                                }`}
+                              >
+                                {opacity}%
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => isolateSystem(sysKey)}
+                              title={`Solo ${sys.name}`}
+                              className="pr-2 pl-1 py-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] border-l border-[var(--border-dim)] cursor-pointer"
+                            >
+                              Solo
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {visibleSystems.integumentary && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px]">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-[var(--text-muted)]">
+                            Skin Tone:
+                          </span>
+                          {SKIN_TONE_PRESETS.map((tone) => (
+                            <button
+                              key={tone.id}
+                              type="button"
+                              title={tone.label}
+                              onClick={() => setSkinToneId(tone.id)}
+                              className={`w-4 h-4 rounded-full border transition-transform cursor-pointer ${
+                                skinToneId === tone.id
+                                  ? "border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]/40 scale-110"
+                                  : "border-black/20 dark:border-white/25 hover:scale-105"
+                              }`}
+                              style={{ backgroundColor: tone.hex }}
+                            />
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <span className="font-semibold text-[var(--text-muted)] mr-0.5">
+                            Skin Layer:
+                          </span>
+                          {(
+                            [
+                              { label: "Sheer 22%", value: 22 },
+                              { label: "Ghost 55%", value: 55 },
+                              { label: "Solid 100%", value: 100 },
+                            ] as const
+                          ).map((presetOpt) => (
+                            <button
+                              key={presetOpt.value}
+                              type="button"
                               onClick={() =>
-                                setActiveOpacitySys(isSliderActive ? null : sysKey)
+                                setSystemOpacity("integumentary", presetOpt.value)
                               }
-                              title={`Adjust ${sys.shortName} Opacity (${opacity}%)`}
-                              className={`px-1.5 py-1 text-[10px] font-mono tabular-nums border-l border-[var(--border-dim)] ${
-                                opacity < 100
-                                  ? "text-[var(--color-accent)] font-semibold"
-                                  : "text-[var(--text-muted)]"
+                              className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                                Math.abs((systemOpacities.integumentary ?? 22) - presetOpt.value) <= 3
+                                  ? "bg-[var(--color-accent)] text-white"
+                                  : "bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                               }`}
                             >
-                              {opacity}%
+                              {presetOpt.label}
                             </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => isolateSystem(sysKey)}
-                            title={`Solo ${sys.name}`}
-                            className="pr-2 pl-1 py-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] border-l border-[var(--border-dim)]"
-                          >
-                            Solo
-                          </button>
+                          ))}
                         </div>
-                      );
-                    })}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -6267,7 +7708,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         key={reg.id}
                         type="button"
                         onClick={() => handleSelectRegion(reg.id)}
-                        className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-colors ${
+                        className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                           activeRegion === reg.id
                             ? "bg-[var(--color-accent)] text-white"
                             : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--color-accent-soft)]"
@@ -6284,7 +7725,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs">
                     <Sliders className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
                     <span className="font-semibold text-[var(--text-primary)] capitalize">
-                      {activeOpacitySys} Opacity:
+                      {activeOpacitySys === "integumentary" ? "Skin" : activeOpacitySys} Opacity:
                     </span>
                     <input
                       type="range"
@@ -6302,14 +7743,14 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => setSystemOpacity(activeOpacitySys, 100)}
-                      className="px-2 py-0.5 rounded-lg text-[10px] bg-[var(--bg-surface)] border border-[var(--border-dim)]"
+                      className="px-2 py-0.5 rounded-lg text-[10px] bg-[var(--bg-surface)] border border-[var(--border-dim)] cursor-pointer"
                     >
                       Reset 100%
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveOpacitySys(null)}
-                      className="p-1 rounded-lg hover:bg-[var(--bg-surface)] ml-auto"
+                      className="p-1 rounded-lg hover:bg-[var(--bg-surface)] ml-auto cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -6322,7 +7763,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => setXrayFrame((v) => !v)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                         xrayFrame
                           ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
                           : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
@@ -6333,7 +7774,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => setCardiacPulse((v) => !v)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                         cardiacPulse
                           ? "bg-rose-50 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/50 text-rose-700 dark:text-rose-300"
                           : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
@@ -6345,7 +7786,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowPins((v) => !v)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                         showPins
                           ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
                           : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
@@ -6359,7 +7800,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         type="button"
                         onClick={() => setShowPathology((v) => !v)}
                         title="Toggle uploaded Pathology overlays"
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
                           showPathology
                             ? "bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800/60 text-rose-700 dark:text-rose-300"
                             : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
@@ -6377,15 +7818,15 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => applyPeelLayer(Math.max(0, peelLayer - 1) as 0 | 1 | 2 | 3)}
                         disabled={peelLayer === 0}
                         title="Restore 1 anatomical layer outward"
-                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40"
+                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
                       >
                         −
                       </button>
                       {(
                         [
-                          { lvl: 0, label: "Intact" },
-                          { lvl: 1, label: "Muscle Ghost" },
-                          { lvl: 2, label: "Deep Viscera" },
+                          { lvl: 0, label: "Skin" },
+                          { lvl: 1, label: "Muscle" },
+                          { lvl: 2, label: "Viscera" },
                           { lvl: 3, label: "Core" },
                         ] as const
                       ).map((step) => (
@@ -6393,7 +7834,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                           key={step.lvl}
                           type="button"
                           onClick={() => applyPeelLayer(step.lvl)}
-                          className={`px-1.5 py-0.5 rounded-md transition-colors ${
+                          className={`px-1.5 py-0.5 rounded-md transition-colors cursor-pointer ${
                             peelLayer === step.lvl
                               ? "bg-[var(--color-accent)] text-white"
                               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -6407,7 +7848,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         onClick={() => applyPeelLayer(Math.min(3, peelLayer + 1) as 0 | 1 | 2 | 3)}
                         disabled={peelLayer === 3}
                         title="Peel 1 anatomical layer deeper"
-                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40"
+                        className="px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
                       >
                         +
                       </button>
@@ -6429,6 +7870,73 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                         {explodeAmount}%
                       </span>
                     </div>
+
+                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)]">
+                      {(
+                        [
+                          { id: "radial", label: "Radial" },
+                          { id: "tray", label: "Tray" },
+                          { id: "side_by_side", label: "Side by Side" },
+                          { id: "by_size", label: "By Size" },
+                        ] as const
+                      ).map((lm) => (
+                        <button
+                          key={lm.id}
+                          type="button"
+                          onClick={() => {
+                            if (lm.id === "radial") {
+                              const wasMaxed = explodeAmount >= 95 && explodeMode !== "radial";
+                              setExplodeMode("radial");
+                              setSnappedBackKeys([]);
+                              setTapSnapsBack(false);
+                              if (wasMaxed) {
+                                setExplodeAmount(0);
+                                applyCameraPreset("anterior");
+                              }
+                            } else {
+                              setExplodeMode(lm.id);
+                              if (explodeAmount < 10) {
+                                setExplodeAmount(100);
+                              }
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            explodeMode === lm.id
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {lm.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {explodeMode !== "radial" && explodeAmount > 5 && (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setTapSnapsBack((v) => !v)}
+                          title="Tap any structure in the knolling grid to snap it back onto the skeleton"
+                          className={`px-2 py-1 rounded-lg border text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            tapSnapsBack
+                              ? "bg-emerald-600 text-white border-emerald-600"
+                              : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                          }`}
+                        >
+                          Tap → Snap Back
+                        </button>
+                        {snappedBackKeys.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSnappedBackKeys([])}
+                            title="Re-explode snapped-back structures to grid"
+                            className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-800/50 text-[10px] font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap cursor-pointer"
+                          >
+                            Re-Grid ({snappedBackKeys.length})
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -6485,8 +7993,20 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           grays={grays}
           page={viewerPage}
           onClose={() => setViewerPage(null)}
+          onSaveCardsToRecall={onSaveCardsToRecall}
         />
       )}
+
+      {floatingWindow && (
+        <div
+          onPointerDown={handleStartFloatResize}
+          title="Drag to resize window"
+          className="absolute bottom-0 right-0 z-50 w-5 h-5 cursor-nwse-resize flex items-end justify-end p-1 text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+        >
+          <span className="w-2.5 h-2.5 border-r-2 border-b-2 border-current rounded-br-xs" />
+        </div>
+      )}
+      </div>
     </div>
   );
 };

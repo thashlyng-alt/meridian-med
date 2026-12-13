@@ -64,6 +64,8 @@ import {
   type VaultBookmark,
 } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
+import { VisualDocumentViewerModal } from "./VisualDocumentViewerModal";
+import type { FlashcardDraftInput } from "../types";
 
 interface CoursesHubProps {
   profile: UserProfile;
@@ -75,7 +77,7 @@ interface CoursesHubProps {
   onUpdateUpload?: (
     id: string,
     patch: Partial<
-      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId">
+      Pick<CourseUpload, "title" | "courseId" | "termPeriod" | "kind" | "caseId" | "content">
     >
   ) => void;
   onDeleteUpload: (id: string, removeEverywhere?: boolean) => void;
@@ -90,12 +92,7 @@ interface CoursesHubProps {
   onSaveCardsToRecall: (
     title: string,
     specialty: string,
-    cards: Array<{
-      front: string;
-      back: string;
-      clinicalPearl: string;
-      highYieldTag: string;
-    }>
+    cards: FlashcardDraftInput[]
   ) => void;
   onImportCourseUploads?: (uploads: CourseUpload[]) => void;
   onOpenUploadInNotebook?: (upload: CourseUpload) => void;
@@ -212,6 +209,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [editingUploadCaseId, setEditingUploadCaseId] = useState<string>("");
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [courseSearch, setCourseSearch] = useState("");
+  const [visualUpload, setVisualUpload] = useState<CourseUpload | null>(null);
 
   // Upload form & Cloud Picker
   const uploadFormRef = React.useRef<HTMLFormElement | null>(null);
@@ -2189,6 +2187,16 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               Study in Notebook
                             </button>
                           )}
+                          {u.vaultId && (
+                            <button
+                              type="button"
+                              onClick={() => setVisualUpload(u)}
+                              className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer transition-colors"
+                            >
+                              <Layers className="w-3 h-3" />
+                              Occlude / OCR
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={studioLoading}
@@ -3541,6 +3549,26 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
+      {visualUpload && (
+        <VisualDocumentViewerModal
+          title={visualUpload.title}
+          fileName={visualUpload.fileName || `${visualUpload.title}.pdf`}
+          vaultId={visualUpload.vaultId}
+          specialty={getCourseMeta(visualUpload.courseId).title}
+          numPages={visualUpload.numPages}
+          onClose={() => setVisualUpload(null)}
+          onSaveCardsToRecall={(title, specialty, cards) => {
+            onSaveCardsToRecall(title, specialty, cards);
+            setVisualUpload(null);
+          }}
+          onOcrExtracted={(extractedText) => {
+            if (onUpdateUpload) {
+              onUpdateUpload(visualUpload.id, { content: extractedText.slice(0, 60000) });
+            }
+            setSortToast(`OCR indexed text for "${visualUpload.title}"!`);
+          }}
+        />
       )}
     </div>
   );

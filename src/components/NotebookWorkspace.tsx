@@ -159,6 +159,10 @@ interface NotebookWorkspaceProps {
   pendingTaskCount?: number;
   activeWeakSpotCount?: number;
   onOpenView?: (view: WorkspaceView, studyLabTab?: "quiz" | "exam_sim" | "focus_stats") => void;
+  onOpenPathwayCanvas?: (mindMap: {
+    centralTopic: string;
+    branches: Array<{ title: string; nodes: string[]; clinicalLink: string }>;
+  }) => void;
 }
 
 export interface SavedStudioEntry {
@@ -660,6 +664,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   pendingTaskCount = 0,
   activeWeakSpotCount = 0,
   onOpenView,
+  onOpenPathwayCanvas,
 }) => {
   const [mobileTab, setMobileTab] = useState<"sources" | "chat" | "studio">(
     "chat"
@@ -2283,10 +2288,19 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
     if (out.kind === "mind_map") {
       return (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 text-center">
-            <p className="font-display text-sm font-semibold text-[var(--color-accent)]">
+          <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25">
+            <p className="font-display text-sm font-semibold text-[var(--color-accent)] truncate">
               {out.centralTopic}
             </p>
+            {onOpenPathwayCanvas && (
+              <button
+                type="button"
+                onClick={() => onOpenPathwayCanvas(out)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 shrink-0 cursor-pointer"
+              >
+                Open in Interactive Canvas →
+              </button>
+            )}
           </div>
 
           <div className="space-y-2.5 pl-1">
