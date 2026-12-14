@@ -513,17 +513,17 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Action & Filter Strip */}
-      <div className="px-4 sm:px-6 py-3.5 border-b border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-2.5">
+      <div className="px-3 sm:px-6 py-3 border-b border-[var(--border-dim)] bg-[var(--bg-surface)] space-y-2.5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-            <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-baseline gap-2">
+            <h1 className="font-display text-base sm:text-lg lg:text-xl font-semibold text-[var(--text-primary)] flex items-center gap-2 leading-snug">
               <FolderKanban className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-              <span>Cases &amp; Teaching Plans for {displayName}</span>
+              <span className="break-words">Cases &amp; Teaching Plans for {displayName}</span>
             </h1>
             {totalObjectives > 0 && (
               <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
                 <span>Block Mastery</span>
-                <div className="w-20 h-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-hidden">
+                <div className="w-16 sm:w-20 h-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[var(--color-accent)] transition-all duration-300"
                     style={{ width: `${overallMasteryPct}%` }}
@@ -555,7 +555,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         </div>
 
         {strategyBanner && (
-          <div className="rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 px-3.5 py-2 text-xs text-[var(--text-primary)] flex items-center justify-between gap-3">
+          <div className="rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/25 px-3 py-2 text-xs text-[var(--text-primary)] flex items-center justify-between gap-3">
             <span>
               <strong className="text-[var(--color-accent)]">
                 Curriculum Strategy:{" "}
@@ -572,7 +572,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         )}
 
         {/* Search, Sort & System Filter Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -580,19 +580,19 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search cases, learning objectives, drugs, or symptoms..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
+              className="w-full pl-8 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] text-xs outline-none focus:border-[var(--color-accent)]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+            <Filter className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 hidden sm:inline" />
             <select
               aria-label="Filter by course"
               value={courseFilter}
               onChange={(e) =>
                 setCourseFilter(e.target.value as CourseId | "biomedical" | "all")
               }
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
             >
               <option value="all">All Courses</option>
               <option value="biomedical">Biomedical Blocks</option>
@@ -607,7 +607,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               aria-label="Filter by term or exam"
               value={termFilter}
               onChange={(e) => setTermFilter(e.target.value as TermPeriod)}
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
             >
               <option value="all">All Terms</option>
               {getAllTerms(profile).map((t) => (
@@ -621,7 +621,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               aria-label="Filter by body system"
               value={systemFilter}
               onChange={(e) => setSystemFilter(e.target.value as BodySystemId)}
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
             >
               <option value="all">All Systems</option>
               {BODY_SYSTEMS.map((b) => (
@@ -637,7 +637,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               onChange={(e) =>
                 setMasteryFilter(e.target.value as MasteryFilter)
               }
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
             >
               <option value="all">All Status</option>
               <option value="needs_review">Needs Review (0%)</option>
@@ -645,21 +645,19 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               <option value="mastered">Mastered (100%)</option>
             </select>
 
-            <span className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] pl-1">
-              <ArrowUpDown className="w-3.5 h-3.5" />
-            </span>
             <select
               aria-label="Sort cases"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs"
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
             >
-              <option value="manual">Sort: Custom / Pinned Order</option>
-              <option value="priority">Sort: High-Yield Priority</option>
-              <option value="mastery_asc">Sort: Least Mastered First</option>
-              <option value="system">Sort: Body System</option>
-              <option value="newest">Sort: Newest Added</option>
+              <option value="manual">Sort: Custom</option>
+              <option value="priority">Sort: High-Yield</option>
+              <option value="mastery_asc">Sort: Least Mastered</option>
+              <option value="system">Sort: System</option>
+              <option value="newest">Sort: Newest</option>
             </select>
+
             {(courseFilter !== "all" ||
               termFilter !== "all" ||
               systemFilter !== "all" ||
@@ -676,7 +674,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 }}
                 className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Reset filters
+                Reset
               </button>
             )}
           </div>
