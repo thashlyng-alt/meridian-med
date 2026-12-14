@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BookmarkPlus,
   BookPlus,
   Box,
   Layers,
@@ -11,6 +12,7 @@ import {
   Square,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import type {
   BodySystemId,
@@ -24,6 +26,7 @@ import {
   listLectureRecordings,
   saveLectureRecording,
   type LectureDetectedStructure,
+  type LecturePinnedNote,
   type LectureTranscriptSegment,
   type StoredLectureRecording,
 } from "../utils/audioRecordingStore";
@@ -148,12 +151,22 @@ export const LectureRecorderView: React.FC<LectureRecorderViewProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
+  // FreeNotes-style audio-linked timestamped notes (live + playback)
+  const [pinNoteDraft, setPinNoteDraft] = useState("");
+  const [livePinnedNotes, setLivePinnedNotes] = useState<LecturePinnedNote[]>([]);
+  const livePinnedNotesRef = useRef<LecturePinnedNote[]>([]);
+  const recSecondsRef = useRef(0);
+
   useEffect(() => {
     void listLectureRecordings().then((list) => {
       setRecordings(list);
       if (list[0]) setSelectedId(list[0].id);
     });
   }, []);
+
+  useEffect(() => {
+    recSecondsRef.current = recSeconds;
+  }, [recSeconds]);
 
   useEffect(() => {
     if (!isRecording || isRecPaused) return;
@@ -229,17 +242,25 @@ export const LectureRecorderView: React.FC<LectureRecorderViewProps> = ({
               minute: "2-digit",
             })})`,
           createdAt: now,
-          durationSec: Math.max(1, recSeconds),
+          durationSec: Math.max(1, recSecondsRef.current),
           mimeType: finalMime,
           blob,
+          pinnedNotes:
+            livePinnedNotesRef.current.length > 0
+              ? [...livePinnedNotesRef.current]
+              : undefined,
         };
         await saveLectureRecording(newRec);
         setRecordings((prev) => [newRec, ...prev]);
         setSelectedId(newRec.id);
         setLectureTitleInput("");
+        livePinnedNotesRef.current = [];
+        setLivePinnedNotes([]);
         setStatusMsg("Lecture saved locally! Tap 'Transcribe & Link 3D Anatomy' to clean notes.");
       };
 
+      livePinnedNotesRef.current = [];
+      setLivePinnedNotes([]);
       mediaRecorderRef.current = recorder;
       recorder.start(500);
       setRecSeconds(0);
@@ -292,6 +313,44 @@ export const LectureRecorderView: React.FC<LectureRecorderViewProps> = ({
       /* ignore autoplay error */
     });
     setIsPlaying(true);
+  };
+
+  const handlePinTimestampNote = async (textOverride?: string, tag?: string) => {
+    const clean = (textOverride ?? pinNoteDraft).trim();
+    if (!clean) return;
+    const note: LecturePinnedNote = {
+      id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      timeSec: isRecording ? recSeconds : Math.round(currentTimeSec),
+      text: clean,
+      tag,
+      createdAt: Date.now(),
+    };
+    if (isRecording) {
+      livePinnedNotesRef.current = [...livePinnedNotesRef.current, note];
+      setLivePinnedNotes(livePinnedNotesRef.current);
+      if (!textOverride) setPinNoteDraft("");
+      return;
+    }
+    if (!activeRecording) return;
+    const updated: StoredLectureRecording = {
+      ...activeRecording,
+      pinnedNotes: [...(activeRecording.pinnedNotes || []), note].sort(
+        (a, b) => a.timeSec - b.timeSec
+      ),
+    };
+    await saveLectureRecording(updated);
+    setRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (!textOverride) setPinNoteDraft("");
+  };
+
+  const handleDeletePinnedNote = async (noteId: string) => {
+    if (!activeRecording) return;
+    const updated: StoredLectureRecording = {
+      ...activeRecording,
+      pinnedNotes: (activeRecording.pinnedNotes || []).filter((n) => n.id !== noteId),
+    };
+    await saveLectureRecording(updated);
+    setRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
   };
 
   const handleTranscribe = async (rec: StoredLectureRecording) => {
@@ -500,6 +559,50 @@ export const LectureRecorderView: React.FC<LectureRecorderViewProps> = ({
           )}
         </div>
 
+        {isRecording && (
+          <div className="pt-2 border-t border-[var(--border-dim)] space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={pinNoteDraft}
+                onChange={(e) => setPinNoteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handlePinTimestampNote();
+                  }
+                }}
+                placeholder={`Pin quick note at ${formatClock(recSeconds)} (e.g., Exam hint / drug dose)...`}
+                className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+              />
+              <button
+                type="button"
+                disabled={!pinNoteDraft.trim()}
+                onClick={() => void handlePinTimestampNote()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" />
+                Pin @ {formatClock(recSeconds)}
+              </button>
+            </div>
+            {livePinnedNotes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {livePinnedNotes.map((pn) => (
+                  <span
+                    key={pn.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px]"
+                  >
+                    <span className="font-mono font-semibold text-[var(--color-accent)]">
+                      {formatClock(pn.timeSec)}
+                    </span>
+                    <span className="text-[var(--text-primary)]">{pn.text}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {micError && (
           <p className="text-xs text-rose-600 dark:text-rose-400">{micError}</p>
         )}
@@ -669,6 +772,84 @@ export const LectureRecorderView: React.FC<LectureRecorderViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Audio-Linked Timestamped Margin Notes (FreeNotes-style Jump Pins) */}
+              {!isRecording && (
+                <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                      <BookmarkPlus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Timestamped Audio Notes
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {["Exam Pearl", "High-Yield", "Re-listen"].map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => void handlePinTimestampNote(`${chip} marker`, chip)}
+                          className="px-2 py-0.5 rounded-md border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer"
+                        >
+                          + {chip} @ {formatClock(currentTimeSec)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={pinNoteDraft}
+                      onChange={(e) => setPinNoteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handlePinTimestampNote();
+                        }
+                      }}
+                      placeholder={`Write note pinned to ${formatClock(currentTimeSec)} (click any pin later to jump audio)...`}
+                      className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!pinNoteDraft.trim()}
+                      onClick={() => void handlePinTimestampNote()}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-semibold disabled:opacity-45 cursor-pointer"
+                    >
+                      Pin @ {formatClock(currentTimeSec)}
+                    </button>
+                  </div>
+
+                  {(activeRecording.pinnedNotes || []).length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {(activeRecording.pinnedNotes || []).map((pn) => (
+                        <div
+                          key={pn.id}
+                          onClick={() => handleSeekAndPlay(pn.timeSec)}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:border-[var(--color-accent)] text-xs cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--color-accent-soft)] font-mono text-[10px] font-semibold tabular-nums text-[var(--color-accent)] shrink-0">
+                              {formatClock(pn.timeSec)}
+                            </span>
+                            <span className="text-[var(--text-primary)] truncate">{pn.text}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDeletePinnedNote(pn.id);
+                            }}
+                            title="Delete note pin"
+                            className="p-0.5 text-[var(--text-muted)] hover:text-rose-600 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 3D Atlas Auto-Linked Structures */}
               {detectedCatalogLinks.length > 0 && onJumpToAnatomyStructure && (

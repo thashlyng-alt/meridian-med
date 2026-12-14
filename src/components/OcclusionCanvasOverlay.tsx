@@ -1,15 +1,34 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Eraser,
   Eye,
   EyeOff,
+  Highlighter,
   Layers,
+  MousePointerClick,
   Pencil,
+  PenTool,
   RotateCcw,
   Sparkles,
+  SquareDashedBottom,
   Trash2,
   X,
 } from "lucide-react";
 import type { FlashcardDraftInput, OcclusionRect } from "../types";
+
+export interface InkStrokePoint {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  p?: number; // stylus pressure 0..1
+}
+
+export interface InkStroke {
+  id: string;
+  tool: "pen" | "highlighter";
+  color: string;
+  width: number; // SVG 0..1000 viewBox units
+  points: InkStrokePoint[];
+}
 
 interface OcclusionCanvasOverlayProps {
   enabled: boolean;
@@ -25,8 +44,28 @@ interface OcclusionCanvasOverlayProps {
   ) => void;
   /** Optional key to auto-reset strips when switching PDF page */
   resetKey?: string | number;
+  /** Optional persistence key (when set, auto-saves & restores tape + stylus ink per slide/plate) */
+  persistenceKey?: string;
   children: React.ReactNode;
 }
+
+type ToolMode = "draw" | "pen" | "highlighter" | "eraser" | "study";
+
+const PEN_COLORS = [
+  { id: "ink", label: "Deep Ink", hex: "#1e293b" },
+  { id: "crimson", label: "Clinical Red", hex: "#dc2626" },
+  { id: "cobalt", label: "Vessel Blue", hex: "#2563eb" },
+  { id: "emerald", label: "Path Emerald", hex: "#059669" },
+] as const;
+
+const HIGHLIGHTER_COLORS = [
+  { id: "yellow", label: "Sunbeam", hex: "#fde047" },
+  { id: "mint", label: "Mint", hex: "#6ee7b7" },
+  { id: "pink", label: "Rose", hex: "#f9a8d4" },
+  { id: "sky", label: "Cyan", hex: "#7dd3fc" },
+] as const;
+
+const ANNOT_STORAGE_PREFIX = "mm_doc_annot_v1_";
 
 async function downscaleDataUrlForRecall(
   dataUrl: string,
@@ -58,6 +97,24 @@ async function downscaleDataUrlForRecall(
   });
 }
 
+function buildSmoothSvgPath(points: InkStrokePoint[]): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) {
+    const x = (points[0].x * 1000).toFixed(1);
+    const y = (points[0].y * 1000).toFixed(1);
+    return `M ${x} ${y} L ${(Number(x) + 0.5).toFixed(1)} ${y}`;
+  }
+  let d = `M ${(points[0].x * 1000).toFixed(1)} ${(points[0].y * 1000).toFixed(1)}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const xc = (((points[i].x + points[i + 1].x) / 2) * 1000).toFixed(1);
+    const yc = (((points[i].y + points[i + 1].y) / 2) * 1000).toFixed(1);
+    d += ` Q ${(points[i].x * 1000).toFixed(1)} ${(points[i].y * 1000).toFixed(1)} ${xc} ${yc}`;
+  }
+  const last = points[points.length - 1];
+  d += ` L ${(last.x * 1000).toFixed(1)} ${(last.y * 1000).toFixed(1)}`;
+  return d;
+}
+
 export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
   enabled,
   sourceTitle,
@@ -65,18 +122,25 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
   captureImageDataUrl,
   onSaveCardsToRecall,
   resetKey,
+  persistenceKey,
   children,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const lastResetRef = useRef<string | number | undefined>(resetKey);
 
   const [rects, setRects] = useState<OcclusionRect[]>([]);
+  const [strokes, setStrokes] = useState<InkStroke[]>([]);
+  const [historyStack, setHistoryStack] = useState<Array<"rect" | "stroke">>([]);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
-  const [mode, setMode] = useState<"draw" | "study">("draw");
+  const [mode, setMode] = useState<ToolMode>("draw");
+  const [penColor, setPenColor] = useState<string>(PEN_COLORS[1].hex);
+  const [highlighterColor, setHighlighterColor] = useState<string>(HIGHLIGHTER_COLORS[0].hex);
+  const [penWidth, setPenWidth] = useState<number>(3.5);
   const [editingRectId, setEditingRectId] = useState<string | null>(null);
   const [labelDraft, setLabelDraft] = useState("");
   const [savingCards, setSavingCards] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | undefined>(undefined);
 
   const [draftRect, setDraftRect] = useState<{
     startX: number;
@@ -85,16 +149,65 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
     curY: number;
   } | null>(null);
 
-  // Clear temporary tape strips cleanly when navigating pages
+  const [draftStroke, setDraftStroke] = useState<InkStroke | null>(null);
+  const erasingRef = useRef(false);
+
+  // Load saved annotations when persistenceKey changes, or reset on resetKey change
   useEffect(() => {
+    if (persistenceKey) {
+      try {
+        const raw = localStorage.getItem(`${ANNOT_STORAGE_PREFIX}${persistenceKey}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            rects?: OcclusionRect[];
+            strokes?: InkStroke[];
+          };
+          setRects(Array.isArray(parsed.rects) ? parsed.rects : []);
+          setStrokes(Array.isArray(parsed.strokes) ? parsed.strokes : []);
+        } else {
+          setRects([]);
+          setStrokes([]);
+        }
+      } catch {
+        setRects([]);
+        setStrokes([]);
+      }
+      setRevealedIds({});
+      setEditingRectId(null);
+      setStatusMsg(null);
+      setHistoryStack([]);
+      setLoadedKey(persistenceKey);
+      lastResetRef.current = resetKey;
+      return;
+    }
+
     if (lastResetRef.current !== resetKey) {
       lastResetRef.current = resetKey;
       setRects([]);
+      setStrokes([]);
+      setHistoryStack([]);
       setRevealedIds({});
       setEditingRectId(null);
       setStatusMsg(null);
     }
-  }, [resetKey]);
+  }, [resetKey, persistenceKey]);
+
+  // Persist tape & stylus ink cleanly to localStorage when persistenceKey is active
+  useEffect(() => {
+    if (!persistenceKey || loadedKey !== persistenceKey) return;
+    try {
+      if (rects.length === 0 && strokes.length === 0) {
+        localStorage.removeItem(`${ANNOT_STORAGE_PREFIX}${persistenceKey}`);
+      } else {
+        localStorage.setItem(
+          `${ANNOT_STORAGE_PREFIX}${persistenceKey}`,
+          JSON.stringify({ rects, strokes })
+        );
+      }
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [rects, strokes, persistenceKey, loadedKey]);
 
   const getNormalizedCoords = (clientX: number, clientY: number) => {
     const el = stageRef.current;
@@ -105,39 +218,121 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
     return { x, y };
   };
 
+  const eraseStrokeNearPoint = (pt: { x: number; y: number }) => {
+    const hitRadius = 0.024;
+    setStrokes((prev) => {
+      const next = prev.filter(
+        (s) =>
+          !s.points.some(
+            (p) => Math.hypot(p.x - pt.x, p.y - pt.y) <= hitRadius
+          )
+      );
+      return next.length === prev.length ? prev : next;
+    });
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!enabled || mode !== "draw") return;
+    if (!enabled || mode === "study") return;
     if ((e.target as HTMLElement).closest("[data-occlusion-control='true']")) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getNormalizedCoords(e.clientX, e.clientY);
-    setDraftRect({ startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
+
+    if (mode === "draw") {
+      setDraftRect({ startX: pt.x, startY: pt.y, curX: pt.x, curY: pt.y });
+      return;
+    }
+
+    if (mode === "eraser") {
+      erasingRef.current = true;
+      eraseStrokeNearPoint(pt);
+      return;
+    }
+
+    if (mode === "pen" || mode === "highlighter") {
+      const pressure = e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.6;
+      const baseWidth = mode === "highlighter" ? 20 : penWidth * (0.75 + pressure * 0.55);
+      setDraftStroke({
+        id: `ink-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        tool: mode,
+        color: mode === "highlighter" ? highlighterColor : penColor,
+        width: Number(baseWidth.toFixed(1)),
+        points: [{ x: pt.x, y: pt.y, p: pressure }],
+      });
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draftRect) return;
-    const pt = getNormalizedCoords(e.clientX, e.clientY);
-    setDraftRect((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
+    if (draftRect) {
+      const pt = getNormalizedCoords(e.clientX, e.clientY);
+      setDraftRect((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
+      return;
+    }
+    if (erasingRef.current && mode === "eraser") {
+      const pt = getNormalizedCoords(e.clientX, e.clientY);
+      eraseStrokeNearPoint(pt);
+      return;
+    }
+    if (draftStroke) {
+      const pt = getNormalizedCoords(e.clientX, e.clientY);
+      setDraftStroke((prev) => {
+        if (!prev) return null;
+        const last = prev.points[prev.points.length - 1];
+        if (last && Math.hypot(last.x - pt.x, last.y - pt.y) < 0.002) {
+          return prev;
+        }
+        return {
+          ...prev,
+          points: [
+            ...prev.points,
+            {
+              x: pt.x,
+              y: pt.y,
+              p: e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 0.6,
+            },
+          ],
+        };
+      });
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draftRect) return;
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
     } catch {
       // ignore if not captured
     }
+
+    if (erasingRef.current) {
+      erasingRef.current = false;
+      return;
+    }
+
+    if (draftStroke) {
+      const finalized = draftStroke;
+      setDraftStroke(null);
+      if (finalized.points.length >= 1) {
+        setStrokes((prev) => [...prev, finalized]);
+        setHistoryStack((prev) => [...prev, "stroke"]);
+        setStatusMsg(null);
+      }
+      return;
+    }
+
+    if (!draftRect) return;
     const x = Math.min(draftRect.startX, draftRect.curX);
     const y = Math.min(draftRect.startY, draftRect.curY);
     const w = Math.abs(draftRect.curX - draftRect.startX);
     const h = Math.abs(draftRect.curY - draftRect.startY);
     setDraftRect(null);
 
-    // Require minimum drag size so accidental taps don't leave microscopic boxes
     if (w < 0.025 || h < 0.015) return;
 
     const id = `occ-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setRects((prev) => [...prev, { id, x, y, w, h }]);
+    setHistoryStack((prev) => [...prev, "rect"]);
     setStatusMsg(null);
   };
 
@@ -165,11 +360,26 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
   };
 
   const handleUndo = () => {
-    setRects((prev) => prev.slice(0, -1));
+    const last = historyStack[historyStack.length - 1];
+    if (last === "stroke" || (!last && strokes.length > 0 && rects.length === 0)) {
+      setStrokes((prev) => prev.slice(0, -1));
+      setHistoryStack((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (last === "rect" || rects.length > 0) {
+      setRects((prev) => prev.slice(0, -1));
+      setHistoryStack((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (strokes.length > 0) {
+      setStrokes((prev) => prev.slice(0, -1));
+    }
   };
 
   const handleClear = () => {
     setRects([]);
+    setStrokes([]);
+    setHistoryStack([]);
     setRevealedIds({});
     setEditingRectId(null);
     setStatusMsg(null);
@@ -213,104 +423,221 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
   };
 
   const hiddenCount = rects.filter((r) => !revealedIds[r.id]).length;
+  const hasAnyAnnotations = rects.length > 0 || strokes.length > 0;
+  const activeCursor =
+    !enabled || mode === "study"
+      ? "default"
+      : mode === "eraser"
+      ? "cell"
+      : "crosshair";
 
   return (
     <div className="flex flex-col items-center w-full gap-2.5">
       {enabled && (
         <div
           data-occlusion-control="true"
-          className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm"
+          className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] px-3 py-2 space-y-2 text-xs shadow-sm"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode("draw")}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                  mode === "draw"
-                    ? "bg-[var(--color-accent)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Draw Tape
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("study")}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                  mode === "study"
-                    ? "bg-[var(--color-accent)] text-white"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Test / Tap Tape
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Primary FreeNotes + Occlusion Tool Switcher */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex flex-wrap rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMode("draw")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mode === "draw"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <SquareDashedBottom className="w-3 h-3" />
+                  Tape
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("pen")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mode === "pen"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <PenTool className="w-3 h-3" />
+                  Pen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("highlighter")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mode === "highlighter"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Highlighter className="w-3 h-3" />
+                  Highlight
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("eraser")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mode === "eraser"
+                      ? "bg-rose-600 text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Eraser className="w-3 h-3" />
+                  Erase Ink
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("study")}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    mode === "study"
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <MousePointerClick className="w-3 h-3" />
+                  Tap / Peek
+                </button>
+              </div>
+
+              <span className="text-[11px] text-[var(--text-muted)] tabular-nums px-1">
+                {rects.length} tape · {strokes.length} ink
+              </span>
             </div>
 
-            <span className="text-[11px] text-[var(--text-muted)] tabular-nums px-1">
-              {rects.length} strip{rects.length === 1 ? "" : "s"} · {hiddenCount} hidden
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={rects.length === 0 || hiddenCount === 0}
-              onClick={handleRevealOne}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
-            >
-              <Eye className="w-3 h-3 text-[var(--color-accent)]" />
-              Reveal One
-            </button>
-            <button
-              type="button"
-              disabled={rects.length === 0}
-              onClick={handleHideAll}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
-            >
-              <EyeOff className="w-3 h-3" />
-              Hide All
-            </button>
-            <button
-              type="button"
-              disabled={rects.length === 0}
-              onClick={handleRevealAll}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
-            >
-              Reveal All
-            </button>
-            <button
-              type="button"
-              disabled={rects.length === 0}
-              onClick={handleUndo}
-              title="Remove last tape strip"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" />
-              Undo
-            </button>
-            <button
-              type="button"
-              disabled={rects.length === 0}
-              onClick={handleClear}
-              title="Clear all tape strips"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] text-rose-600 dark:text-rose-400 disabled:opacity-40 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              Clear
-            </button>
-            {onSaveCardsToRecall && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={rects.length === 0 || savingCards}
-                onClick={() => void handleExportCards()}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                disabled={rects.length === 0 || hiddenCount === 0}
+                onClick={handleRevealOne}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
               >
-                {savingCards ? <Sparkles className="w-3 h-3 animate-spin" /> : <Layers className="w-3 h-3" />}
-                {savingCards ? "Saving..." : `Make Recall Cards (${rects.length})`}
+                <Eye className="w-3 h-3 text-[var(--color-accent)]" />
+                Reveal 1
               </button>
-            )}
+              <button
+                type="button"
+                disabled={rects.length === 0}
+                onClick={handleHideAll}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
+              >
+                <EyeOff className="w-3 h-3" />
+                Hide All
+              </button>
+              <button
+                type="button"
+                disabled={rects.length === 0}
+                onClick={handleRevealAll}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] disabled:opacity-40 cursor-pointer"
+              >
+                Reveal All
+              </button>
+              <button
+                type="button"
+                disabled={!hasAnyAnnotations}
+                onClick={handleUndo}
+                title="Undo last strip or stroke"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                disabled={!hasAnyAnnotations}
+                onClick={handleClear}
+                title="Clear all annotations on this page"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] text-rose-600 dark:text-rose-400 disabled:opacity-40 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                Clear
+              </button>
+              {onSaveCardsToRecall && (
+                <button
+                  type="button"
+                  disabled={rects.length === 0 || savingCards}
+                  onClick={() => void handleExportCards()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                >
+                  {savingCards ? (
+                    <Sparkles className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Layers className="w-3 h-3" />
+                  )}
+                  {savingCards ? "Saving..." : `Make Cards (${rects.length})`}
+                </button>
+              )}
+            </div>
           </div>
+
+          {/* Pen & Highlighter Palette Strip */}
+          {(mode === "pen" || mode === "highlighter") && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-dim)] text-[11px]">
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--text-muted)] font-medium">
+                  {mode === "pen" ? "Stylus Pen Ink:" : "Highlighter Ink:"}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(mode === "pen" ? PEN_COLORS : HIGHLIGHTER_COLORS).map((c) => {
+                    const active =
+                      (mode === "pen" ? penColor : highlighterColor) === c.hex;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          mode === "pen"
+                            ? setPenColor(c.hex)
+                            : setHighlighterColor(c.hex)
+                        }
+                        title={c.label}
+                        className={`w-5 h-5 rounded-full border-2 transition-transform cursor-pointer ${
+                          active
+                            ? "border-[var(--text-primary)] scale-110"
+                            : "border-transparent hover:scale-105"
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              {mode === "pen" && (
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[var(--text-muted)]">Tip:</span>
+                  {[
+                    { label: "Fine", val: 2.2 },
+                    { label: "Medium", val: 3.8 },
+                    { label: "Bold", val: 6.2 },
+                  ].map((sz) => (
+                    <button
+                      key={sz.label}
+                      type="button"
+                      onClick={() => setPenWidth(sz.val)}
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer ${
+                        penWidth === sz.val
+                          ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]"
+                          : "border-[var(--border-dim)] text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {sz.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {persistenceKey && (
+                <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium">
+                  Auto-saved to page
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -357,19 +684,58 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
         </form>
       )}
 
-      {/* Diagram Container with Touch + Pointer Occlusion Stage */}
+      {/* Diagram Container with Touch + Stylus Ink + Occlusion Stage */}
       <div
         ref={stageRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         style={{
-          touchAction: enabled && mode === "draw" ? "none" : "auto",
-          cursor: enabled && mode === "draw" ? "crosshair" : "default",
+          touchAction: enabled && mode !== "study" ? "none" : "auto",
+          cursor: activeCursor,
         }}
         className="relative inline-block max-w-full select-none"
       >
         {children}
+
+        {/* FreeNotes Vector Ink & Translucent Highlighter SVG Layer */}
+        {(strokes.length > 0 || draftStroke) && (
+          <svg
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            {strokes.map((s) => (
+              <path
+                key={s.id}
+                d={buildSmoothSvgPath(s.points)}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={s.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={s.tool === "highlighter" ? 0.38 : 0.92}
+                style={{
+                  mixBlendMode: s.tool === "highlighter" ? "multiply" : "normal",
+                }}
+              />
+            ))}
+            {draftStroke && (
+              <path
+                d={buildSmoothSvgPath(draftStroke.points)}
+                fill="none"
+                stroke={draftStroke.color}
+                strokeWidth={draftStroke.width}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeOpacity={draftStroke.tool === "highlighter" ? 0.38 : 0.92}
+                style={{
+                  mixBlendMode: draftStroke.tool === "highlighter" ? "multiply" : "normal",
+                }}
+              />
+            )}
+          </svg>
+        )}
 
         {enabled &&
           rects.map((r, idx) => {
@@ -443,9 +809,9 @@ export const OcclusionCanvasOverlay: React.FC<OcclusionCanvasOverlayProps> = ({
         )}
       </div>
 
-      {enabled && rects.length === 0 && (
+      {enabled && !hasAnyAnnotations && (
         <p className="text-[11px] text-[var(--text-muted)] text-center">
-          Drag across any anatomical label or box to lay opaque occlusion tape · Tap tape to peek or convert all strips to flashcards.
+          Switch between <strong>Tape</strong> (image occlusion), <strong>Pen</strong> (stylus ink), and <strong>Highlight</strong> — drag across labels or ink directly onto slides.
         </p>
       )}
     </div>

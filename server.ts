@@ -3859,6 +3859,165 @@ ${combined.slice(0, 12000)}`,
     }
   });
 
+  // 13. Live AI Standardized Patient Consultation Turn (Medlapril-style OSCE)
+  app.post("/api/ai/osce-patient-turn", async (req, res) => {
+    const {
+      stationTitle = "Clinical OSCE Station",
+      scenario = "",
+      vitals = "",
+      focusedExam = "",
+      orderedLabs = [],
+      history = [],
+      doctorMessage = "",
+      track = "uct_clinical",
+    } = req.body ?? {};
+
+    const cleanDoctorMsg = String(doctorMessage).trim().slice(0, 1500);
+    if (!cleanDoctorMsg) {
+      res.status(400).json({ error: "Doctor message is required." });
+      return;
+    }
+
+    try {
+      const ai = getAiClient();
+      const recentHistory = (Array.isArray(history) ? history : [])
+        .slice(-10)
+        .map((m: { role?: string; text?: string }) =>
+          `${m.role === "doctor" ? "DOCTOR" : "PATIENT"}: ${String(m.text || "").slice(0, 500)}`
+        )
+        .join("\n");
+
+      const prompt = `You are acting as a realistic Standardized Patient in a medical school OSCE (${track}).
+Station: ${String(stationTitle).slice(0, 160)}
+Scenario & Background: ${String(scenario).slice(0, 900)}
+True Patient Vitals (do NOT recite raw numbers unless the doctor asks about vitals or says they are examining you): ${String(vitals).slice(0, 300)}
+Physical Exam Truth (only reveal sensations if the doctor asks about or examines that area): ${String(focusedExam).slice(0, 400)}
+Labs Already Ordered by Doctor: ${Array.isArray(orderedLabs) && orderedLabs.length > 0 ? orderedLabs.join(", ") : "None yet"}
+
+Recent Consultation Dialogue:
+${recentHistory || "(Start of consultation)"}
+
+DOCTOR JUST SAID:
+"${cleanDoctorMsg}"
+
+Roleplay Guidelines:
+- Reply ONLY as the patient in natural first-person speech (2 to 4 concise, realistic sentences).
+- Answer the specific question the doctor just asked using plausible clinical details consistent with the scenario (onset, severity, radiation, associated symptoms, ICE — Ideas/Concerns/Expectations, PMHx, meds, allergies).
+- Never break character, never give medical textbook lists, and never reveal the rubric or diagnosis prematurely.
+- If the doctor uses heavy medical jargon, ask a brief natural clarifying question like a real patient would.`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              patientReply: { type: Type.STRING },
+              emotionCue: { type: Type.STRING },
+            },
+            required: ["patientReply"],
+          },
+        },
+      });
+
+      const parsed = safeParseJson(response.text) as {
+        patientReply?: string;
+        emotionCue?: string;
+      };
+      res.json({
+        patientReply: String(parsed?.patientReply || "").trim(),
+        emotionCue: String(parsed?.emotionCue || "").trim(),
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 14. Snap-to-Study Multimodal Photo / Handwritten Note -> Flashcards & Breakdown
+  app.post("/api/ai/snap-study", async (req, res) => {
+    const {
+      title = "Snapped Study Notes",
+      imageBase64 = "",
+      mimeType = "image/jpeg",
+      extraText = "",
+      track = "uct_clinical",
+      count = 8,
+    } = req.body ?? {};
+
+    const cleanB64 = String(imageBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+    const cleanExtra = String(extraText || "").trim().slice(0, 6000);
+    if (!cleanB64 && cleanExtra.length < 15) {
+      res.status(400).json({ error: "Provide an image photo or pasted note text to snap into study cards." });
+      return;
+    }
+
+    const safeCount = Math.min(14, Math.max(3, Number(count) || 8));
+
+    try {
+      const ai = getAiClient();
+      const parts: Array<any> = [
+        {
+          text: `You are a high-yield medical study coach (${track}). Inspect the attached photo of handwritten notes, lecture slide, whiteboard diagram, or lab printout (plus any pasted context below) and convert it into active-recall study material.
+
+Title hint: "${String(title).slice(0, 120)}"
+${cleanExtra ? `Additional note text:\n${cleanExtra}` : ""}
+
+Requirements:
+1. Extract & synthesize the core clinical concepts into a crisp "summaryMarkdown" (bulleted, bold key terms, SA STG / clinical exam pearls where applicable).
+2. Generate exactly ${safeCount} high-yield spaced-repetition flashcards directly from the content (clear question/vignette on "front", concise accurate answer on "back", a practical ward/exam "clinicalPearl", and a short "highYieldTag").`,
+        },
+      ];
+
+      if (cleanB64) {
+        parts.push({
+          inlineData: {
+            mimeType: String(mimeType).startsWith("image/") ? String(mimeType) : "image/jpeg",
+            data: cleanB64,
+          },
+        });
+      }
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: [{ role: "user", parts }],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deckTitle: { type: Type.STRING },
+              specialty: { type: Type.STRING },
+              summaryMarkdown: { type: Type.STRING },
+              detectedTopics: { type: Type.ARRAY, items: { type: Type.STRING } },
+              cards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    clinicalPearl: { type: Type.STRING },
+                    highYieldTag: { type: Type.STRING },
+                  },
+                  required: ["front", "back", "clinicalPearl", "highYieldTag"],
+                },
+              },
+            },
+            required: ["deckTitle", "specialty", "summaryMarkdown", "cards"],
+          },
+        },
+      });
+
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
   // Production and Vite Dev Serving
 
   if (process.env.NODE_ENV !== "production") {

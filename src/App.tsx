@@ -49,6 +49,7 @@ import {
   Star,
   Film,
   GitBranch,
+  Keyboard,
 } from "lucide-react";
 import type {
   AttachmentPayload,
@@ -164,6 +165,7 @@ import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { FloatingFocusTimer } from "./components/FloatingFocusTimer";
 import { FloatingVideoMiniPlayer } from "./components/FloatingVideoMiniPlayer";
 import { FeatureDiscoveryTourModal } from "./components/FeatureDiscoveryTourModal";
+import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
 
 const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
@@ -1017,6 +1019,7 @@ export default function App() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const [toolkitOpen, setToolkitOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [floatingVideoOpen, setFloatingVideoOpen] = useState(false);
   const [deletedSessionUndo, setDeletedSessionUndo] = useState<StudySession | null>(null);
@@ -1234,6 +1237,20 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((open) => !open);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable);
+      if (!isTyping && e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((open) => !open);
+      } else if (e.key === "Escape") {
+        setShortcutsOpen(false);
       }
     };
     window.addEventListener("keydown", onGlobalKeyDown);
@@ -3948,6 +3965,16 @@ export default function App() {
             </button>
 
             <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+              className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={() => setShowProfileModal(true)}
               title="Workspace settings & profile"
               className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -3960,6 +3987,12 @@ export default function App() {
 
         {/* Active View */}
         <main className="flex-1 flex min-h-0 min-w-0 w-full max-w-full overflow-hidden print:overflow-visible print:block print:h-auto">
+          <ViewErrorBoundary
+            resetKey={activeView}
+            viewLabel={VIEW_FRIENDLY_LABELS[activeView] || activeView}
+            onGoHome={() => setActiveView("notebook")}
+          >
+            <div key={activeView} className="flex-1 flex min-h-0 min-w-0 w-full meridian-view-enter print:block print:h-auto">
           {activeView === "notebook" && activeSession && (
             <NotebookWorkspace
               profile={profile}
@@ -4768,9 +4801,57 @@ export default function App() {
           )}
             </div>
           )}
+            </div>
+          </ViewErrorBoundary>
 
         </main>
       </div>
+
+      {/* Keyboard Shortcuts Reference Modal */}
+      {shortcutsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
+          onClick={() => setShortcutsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 shadow-2xl space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--border-dim)]">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-[var(--color-accent)]" />
+                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                  Keyboard Shortcuts
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(false)}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="divide-y divide-[var(--border-dim)]">
+              {[
+                { keys: "Ctrl / ⌘ + K", desc: "Open Global Command & Search Palette" },
+                { keys: "?", desc: "Toggle this shortcuts panel" },
+                { keys: "Space", desc: "Flip card in Active Recall Studio" },
+                { keys: "1 / 2 / 3 / 4", desc: "Rate flashcard (Again / Hard / Good / Easy)" },
+                { keys: "← / →", desc: "Flip pages inside PDF & Slide Viewer" },
+                { keys: "Esc", desc: "Close open viewer or modal" },
+              ].map((row) => (
+                <div key={row.keys} className="py-2.5 flex items-center justify-between gap-3">
+                  <span className="text-[var(--text-primary)]">{row.desc}</span>
+                  <kbd className="px-2 py-1 rounded-md border border-[var(--border-dim)] bg-[var(--bg-elevated)] font-mono text-[11px] font-semibold text-[var(--color-accent)] shrink-0">
+                    {row.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Medical Study-Aid Educational Notice Modal */}
       {showDisclaimerModal && (

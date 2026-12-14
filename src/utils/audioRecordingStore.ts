@@ -9,6 +9,14 @@ export interface LectureDetectedStructure {
   clinicalContext: string;
 }
 
+export interface LecturePinnedNote {
+  id: string;
+  timeSec: number;
+  text: string;
+  tag?: string;
+  createdAt: number;
+}
+
 export interface StoredLectureRecording {
   id: string;
   title: string;
@@ -20,6 +28,7 @@ export interface StoredLectureRecording {
   cleanedTranscript?: string;
   segments?: LectureTranscriptSegment[];
   detectedStructures?: LectureDetectedStructure[];
+  pinnedNotes?: LecturePinnedNote[];
 }
 
 const DB_NAME = "meridian_lecture_audio_v1";

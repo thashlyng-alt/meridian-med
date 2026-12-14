@@ -16,6 +16,9 @@ import {
   X,
   XCircle,
   Volume2,
+  VolumeX,
+  Mic,
+  MicOff,
   Download,
   BookmarkPlus,
   Sparkles,
@@ -399,6 +402,15 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
   const [aiGrading, setAiGrading] = useState(false);
   const [aiEvalError, setAiEvalError] = useState<string | null>(null);
   const [aiEvaluation, setAiEvaluation] = useState<OsceAiEvaluation | null>(null);
+  const [liveAiPatient, setLiveAiPatient] = useState(true);
+  const [patientTyping, setPatientTyping] = useState(false);
+  const [autoSpeakPatient, setAutoSpeakPatient] = useState(false);
+  const [isListeningMic, setIsListeningMic] = useState(false);
+  const speechRecRef = React.useRef<any>(null);
+  const chatEndRef = React.useRef<HTMLDivElement>(null);
+  const speechRecognitionSupported =
+    typeof window !== "undefined" &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   // Station 7-minute countdown timer
   const [secondsLeft, setSecondsLeft] = useState<number>(INITIAL_STATIONS[0].durationMinutes * 60);
@@ -417,6 +429,23 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
   });
   const attempts = syncedAttempts ?? localAttempts;
   const [showHistory, setShowHistory] = useState(false);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, patientTyping]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        speechRecRef.current?.stop?.();
+      } catch {
+        // ignore
+      }
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!timerRunning || evalSubmitted) return;
@@ -566,32 +595,116 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 0.9;
+    utter.rate = 0.94;
     window.speechSynthesis.speak(utter);
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleToggleMicDictation = () => {
+    if (!speechRecognitionSupported) return;
+    if (isListeningMic) {
+      try {
+        speechRecRef.current?.stop?.();
+      } catch {
+        // ignore
+      }
+      setIsListeningMic(false);
+      return;
+    }
+    const SpeechRec =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.lang = "en-ZA";
+    rec.interimResults = true;
+    rec.continuous = false;
+    const startingText = inputMessage.trim();
+    rec.onresult = (event: any) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0]?.transcript || "";
+      }
+      setInputMessage(
+        startingText ? `${startingText} ${transcript.trim()}` : transcript.trim()
+      );
+    };
+    rec.onerror = () => setIsListeningMic(false);
+    rec.onend = () => setIsListeningMic(false);
+    speechRecRef.current = rec;
+    setIsListeningMic(true);
+    rec.start();
+  };
+
+  const getKeywordFallbackReply = (userText: string) => {
+    const lower = userText.toLowerCase();
+    const meta = getStationClinicalMeta(activeStation.id);
+    const matched = meta.replyRules.find((r) =>
+      r.keywords.some((kw) => lower.includes(kw))
+    );
+    return matched ? matched.reply : meta.fallbackReply;
+  };
+
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputMessage.trim()) return;
+    if (!inputMessage.trim() || patientTyping) return;
 
     if (!timerRunning && !evalSubmitted && secondsLeft > 0) {
       setTimerRunning(true);
     }
 
+    if (isListeningMic) {
+      try {
+        speechRecRef.current?.stop?.();
+      } catch {
+        // ignore
+      }
+      setIsListeningMic(false);
+    }
+
     const userText = inputMessage.trim();
+    const priorHistory = messages;
     setMessages((prev) => [...prev, { role: "doctor", text: userText }]);
     setInputMessage("");
 
-    setTimeout(() => {
-      const lower = userText.toLowerCase();
-      const meta = getStationClinicalMeta(activeStation.id);
-      const matched = meta.replyRules.find((r) =>
-        r.keywords.some((kw) => lower.includes(kw))
-      );
-      const patientReply = matched ? matched.reply : meta.fallbackReply;
+    const pushPatientReply = (reply: string) => {
+      setMessages((prev) => [...prev, { role: "patient", text: reply }]);
+      if (autoSpeakPatient) {
+        handleSpeakPatient(reply);
+      }
+    };
 
-      setMessages((prev) => [...prev, { role: "patient", text: patientReply }]);
-    }, 550);
+    if (liveAiPatient && navigator.onLine) {
+      setPatientTyping(true);
+      try {
+        const meta = getStationClinicalMeta(activeStation.id);
+        const resp = await fetch("/api/ai/osce-patient-turn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            stationTitle: activeStation.title,
+            scenario: activeStation.scenario,
+            vitals: meta.vitals,
+            focusedExam: meta.focusedExam,
+            orderedLabs,
+            history: priorHistory,
+            doctorMessage: userText,
+            track: profile?.yearLabel || "uct_clinical",
+          }),
+        });
+        const data = await resp.json();
+        if (resp.ok && data?.patientReply) {
+          pushPatientReply(String(data.patientReply));
+          setPatientTyping(false);
+          return;
+        }
+      } catch {
+        // fall back cleanly to deterministic station rules
+      }
+      setPatientTyping(false);
+    }
+
+    window.setTimeout(() => {
+      pushPatientReply(getKeywordFallbackReply(userText));
+    }, 380);
   };
 
   const handleOrderTest = (testName: string) => {
@@ -1251,7 +1364,40 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
             </span>
             <h2 className="text-lg font-bold tracking-tight truncate">{activeStation.title}</h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLiveAiPatient((v) => !v)}
+              title="Toggle live Gemini AI Standardized Patient dialogue (falls back offline automatically)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                liveAiPatient
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/50 text-[var(--color-accent)]"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {liveAiPatient ? "Live AI Patient" : "Scripted Patient"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoSpeakPatient((v) => {
+                  if (v && "speechSynthesis" in window) {
+                    window.speechSynthesis.cancel();
+                  }
+                  return !v;
+                });
+              }}
+              title="Automatically read patient responses aloud"
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                autoSpeakPatient
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/50 text-[var(--color-accent)]"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)]"
+              }`}
+            >
+              {autoSpeakPatient ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Voice</span>
+            </button>
             <div
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-mono font-semibold tabular-nums ${
                 secondsLeft === 0
@@ -1269,7 +1415,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               onClick={() => setTimerRunning((r) => !r)}
               disabled={secondsLeft === 0 || evalSubmitted}
               aria-label={timerRunning ? "Pause station timer" : "Start station timer"}
-              className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[var(--text-primary)] disabled:opacity-40 transition-colors"
+              className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[var(--text-primary)] disabled:opacity-40 transition-colors cursor-pointer"
             >
               {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
             </button>
@@ -1277,7 +1423,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               type="button"
               onClick={resetCurrentTimer}
               aria-label="Reset station timer"
-              className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+              className="p-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -1520,6 +1666,22 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               </div>
             </div>
           ))}
+          {patientTyping && (
+            <div className="flex flex-col items-start">
+              <span className="text-[10px] font-mono uppercase text-[var(--text-muted)] mb-1 px-1">
+                Standardized Patient
+              </span>
+              <div className="rounded-2xl rounded-tl-sm px-4 py-3 bg-[var(--bg-surface)] border border-[var(--border-dim)] text-xs text-[var(--text-muted)] inline-flex items-center gap-2">
+                <span className="meridian-thinking-dots text-[var(--color-accent)]">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>Patient responding...</span>
+              </div>
+            </div>
+          )}
+          <div ref={chatEndRef} />
         </div>
 
         {/* Quick Investigations Bar */}
@@ -1531,7 +1693,7 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
               <button
                 key={test}
                 onClick={() => handleOrderTest(test)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors border ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors border cursor-pointer ${
                   ordered
                     ? "bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700"
                     : "bg-[var(--bg-elevated)] hover:border-[var(--border-bright)] border-[var(--border-dim)] text-[var(--text-primary)]"
@@ -1543,21 +1705,40 @@ export const OsceSimulatorView: React.FC<OsceSimulatorViewProps> = ({
           })}
         </div>
 
-        {/* Input Form */}
+        {/* Input Form + Voice Mic Dictation */}
         <form
           onSubmit={handleSendMessage}
-          className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border-dim)] flex items-center gap-3"
+          className="p-4 bg-[var(--bg-surface)] border-t border-[var(--border-dim)] flex items-center gap-2.5"
         >
+          {speechRecognitionSupported && (
+            <button
+              type="button"
+              onClick={handleToggleMicDictation}
+              title={isListeningMic ? "Stop voice dictation" : "Speak history question via microphone"}
+              className={`p-3 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                isListeningMic
+                  ? "bg-rose-600 border-rose-600 text-white"
+                  : "bg-[var(--bg-elevated)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]"
+              }`}
+            >
+              {isListeningMic ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+          )}
           <input
             type="text"
             value={inputMessage}
             onChange={(e) => setInputMessage(e.target.value)}
-            placeholder="Ask history question, explain diagnosis, or give management plan..."
+            placeholder={
+              isListeningMic
+                ? "Listening... speak your consultation question clearly"
+                : "Ask history question, explain diagnosis, or give management plan..."
+            }
             className="flex-1 px-4 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
           />
           <button
             type="submit"
-            className="p-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 text-white transition-opacity shrink-0 cursor-pointer"
+            disabled={!inputMessage.trim() || patientTyping}
+            className="p-3 rounded-xl bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-50 text-white transition-opacity shrink-0 cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>

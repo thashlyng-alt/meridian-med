@@ -2993,6 +2993,100 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     let cellClickables: THREE.Mesh[] = [];
     let cellDisposables: Array<{ dispose: () => void }> = [];
 
+    const createRimShaderMaterial = (
+      hex: number,
+      intensity: number,
+      power: number
+    ) =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(hex) },
+          uIntensity: { value: intensity },
+          uPower: { value: power },
+          uClipPlane: { value: new THREE.Vector4(0, 0, 0, 0) },
+          uClipEnabled: { value: 0 },
+        },
+        vertexShader: `
+          varying vec3 vNormalView;
+          varying vec3 vViewPos;
+          varying vec3 vWorldPos;
+          void main() {
+            vNormalView = normalize(normalMatrix * normal);
+            vec4 worldPos = modelMatrix * vec4(position, 1.0);
+            vWorldPos = worldPos.xyz;
+            vec4 mvPosition = viewMatrix * worldPos;
+            vViewPos = -mvPosition.xyz;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uIntensity;
+          uniform float uPower;
+          uniform vec4 uClipPlane;
+          uniform float uClipEnabled;
+          varying vec3 vNormalView;
+          varying vec3 vViewPos;
+          varying vec3 vWorldPos;
+          void main() {
+            if (uClipEnabled > 0.5 && (dot(vWorldPos, uClipPlane.xyz) + uClipPlane.w) < 0.0) {
+              discard;
+            }
+            vec3 N = normalize(vNormalView);
+            vec3 V = normalize(vViewPos);
+            float ndotv = abs(dot(N, V));
+            float fresnel = pow(clamp(1.0 - ndotv, 0.0, 1.0), uPower);
+            float alpha = clamp(fresnel * uIntensity, 0.0, 0.9);
+            if (alpha < 0.015) discard;
+            gl_FragColor = vec4(uColor * (0.9 + 0.35 * fresnel), alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.NormalBlending,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+
+    const MAX_SELECTION_RIM_POOL = 40;
+    const MAX_HOVER_RIM_POOL = 8;
+    const selectionRimGroup = new THREE.Group();
+    selectionRimGroup.renderOrder = 6;
+    scene.add(selectionRimGroup);
+
+    const selectionRimMaterial = createRimShaderMaterial(0x38bdf8, 0.92, 2.35);
+    const hoverRimMaterial = createRimShaderMaterial(0x7dd3fc, 0.65, 2.8);
+    const sharedPlaceholderGeo = new THREE.BufferGeometry();
+
+    const selectionRimPool: THREE.Mesh[] = Array.from(
+      { length: MAX_SELECTION_RIM_POOL },
+      () => {
+        const rm = new THREE.Mesh(sharedPlaceholderGeo, selectionRimMaterial);
+        rm.visible = false;
+        rm.matrixAutoUpdate = false;
+        rm.frustumCulled = false;
+        rm.renderOrder = 6;
+        selectionRimGroup.add(rm);
+        return rm;
+      }
+    );
+    const hoverRimPool: THREE.Mesh[] = Array.from(
+      { length: MAX_HOVER_RIM_POOL },
+      () => {
+        const hm = new THREE.Mesh(sharedPlaceholderGeo, hoverRimMaterial);
+        hm.visible = false;
+        hm.matrixAutoUpdate = false;
+        hm.frustumCulled = false;
+        hm.renderOrder = 5;
+        selectionRimGroup.add(hm);
+        return hm;
+      }
+    );
+    let highlightedSelectedTargets: THREE.Mesh[] = [];
+    let highlightedHoverTargets: THREE.Mesh[] = [];
+
     const clearCellScene = () => {
       cellRoot.clear();
       cellDisposables.forEach((d) => {
@@ -3132,6 +3226,17 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       currentPathologyMeshes = [];
       ALL_SYSTEM_IDS.forEach((sysId) => {
         currentSystemMeshes[sysId] = [];
+      });
+      highlightedSelectedTargets = [];
+      highlightedHoverTargets = [];
+      selectionRimGroup.visible = false;
+      selectionRimPool.forEach((rm) => {
+        rm.visible = false;
+        rm.geometry = sharedPlaceholderGeo;
+      });
+      hoverRimPool.forEach((hm) => {
+        hm.visible = false;
+        hm.geometry = sharedPlaceholderGeo;
       });
       setPathologyMeshCount(0);
     };
@@ -3908,6 +4013,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
           const selOrg = selectedOrganelleIdRef.current;
           const hovOrg = hoveredKeyRef.current;
+          highlightedSelectedTargets = [];
+          highlightedHoverTargets = [];
           for (let i = 0; i < cellClickables.length; i++) {
             const m = cellClickables[i];
             const mat = m.material as THREE.MeshStandardMaterial;
@@ -3918,11 +4025,19 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               (m.userData?.baseEmissiveIntensity as number | undefined) ?? 0.25;
 
             if (selOrg && orgId === selOrg) {
-              mat.emissive.setHex(isDark ? 0x38bdf8 : 0x0284c7);
-              mat.emissiveIntensity = 0.72;
+              if (baseEmissive) mat.emissive.copy(baseEmissive);
+              else mat.emissive.setHex(0xfffcf7);
+              mat.emissiveIntensity = Math.max(baseIntensity, 0.16);
+              if (m.visible && highlightedSelectedTargets.length < MAX_SELECTION_RIM_POOL) {
+                highlightedSelectedTargets.push(m);
+              }
             } else if (hovOrg && orgId === hovOrg) {
-              mat.emissive.setHex(isDark ? 0x60a5fa : 0x2563eb);
-              mat.emissiveIntensity = 0.45;
+              if (baseEmissive) mat.emissive.copy(baseEmissive);
+              else mat.emissive.setHex(0xe0f2fe);
+              mat.emissiveIntensity = Math.max(baseIntensity, 0.1);
+              if (m.visible && highlightedHoverTargets.length < MAX_HOVER_RIM_POOL) {
+                highlightedHoverTargets.push(m);
+              }
             } else {
               if (baseEmissive) mat.emissive.copy(baseEmissive);
               else mat.emissive.setHex(0x000000);
@@ -3930,6 +4045,39 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             }
           }
         }
+        cellRoot.updateMatrixWorld(true);
+        selectionRimMaterial.uniforms.uColor.value.setHex(isDark ? 0x38bdf8 : 0x0284c7);
+        selectionRimMaterial.uniforms.uIntensity.value = isDark ? 0.92 : 0.85;
+        selectionRimMaterial.uniforms.uPower.value = 2.35;
+        selectionRimMaterial.uniforms.uClipEnabled.value = 0;
+        hoverRimMaterial.uniforms.uColor.value.setHex(isDark ? 0x7dd3fc : 0x0ea5e9);
+        hoverRimMaterial.uniforms.uClipEnabled.value = 0;
+        for (let i = 0; i < MAX_SELECTION_RIM_POOL; i++) {
+          const rm = selectionRimPool[i];
+          const src = highlightedSelectedTargets[i];
+          if (src && src.visible) {
+            rm.geometry = src.geometry;
+            rm.matrix.copy(src.matrixWorld);
+            rm.matrixWorld.copy(src.matrixWorld);
+            rm.visible = true;
+          } else {
+            rm.visible = false;
+          }
+        }
+        for (let i = 0; i < MAX_HOVER_RIM_POOL; i++) {
+          const hm = hoverRimPool[i];
+          const src = highlightedHoverTargets[i];
+          if (src && src.visible) {
+            hm.geometry = src.geometry;
+            hm.matrix.copy(src.matrixWorld);
+            hm.matrixWorld.copy(src.matrixWorld);
+            hm.visible = true;
+          } else {
+            hm.visible = false;
+          }
+        }
+        selectionRimGroup.visible =
+          highlightedSelectedTargets.length > 0 || highlightedHoverTargets.length > 0;
       } else {
         anatomyRoot.visible = true;
         cellRoot.visible = false;
@@ -4013,6 +4161,9 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               : clip === "axial"
               ? AXIAL_CLIP
               : NO_CLIP_PLANES;
+
+          highlightedSelectedTargets = [];
+          highlightedHoverTargets = [];
 
           const styleMeshList = (
             meshes: THREE.Mesh[],
@@ -4356,23 +4507,45 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                 }
               }
 
+              if (
+                isSelected &&
+                child.visible &&
+                !(sId === "skeleton" && !selMeshName)
+              ) {
+                if (highlightedSelectedTargets.length < MAX_SELECTION_RIM_POOL) {
+                  highlightedSelectedTargets.push(child);
+                }
+              } else if (isHovered && child.visible) {
+                if (highlightedHoverTargets.length < MAX_HOVER_RIM_POOL) {
+                  highlightedHoverTargets.push(child);
+                }
+              }
+
               if (mat.emissive) {
                 if (isSelected) {
-                  mat.emissive.setHex(
-                    osceModeRef.current === "spotter"
-                      ? 0xf59e0b
-                      : isDark
-                      ? 0x2563eb
-                      : 0x1d4ed8
-                  );
-                  mat.emissiveIntensity =
-                    osceModeRef.current === "spotter" ? 0.65 : isDark ? 0.45 : 0.32;
+                  if (osceModeRef.current === "spotter") {
+                    mat.emissive.setHex(0xf59e0b);
+                    mat.emissiveIntensity = 0.18;
+                  } else if (key === "integumentary") {
+                    // Keep translucent skin natural without flooding the envelope purple
+                    mat.emissive.setHex(0x000000);
+                    mat.emissiveIntensity = 0;
+                  } else {
+                    // Neutral studio luminance lift so tissue keeps 100% of its true anatomical color & shading
+                    mat.emissive.setHex(0xfffcf7);
+                    mat.emissiveIntensity = isDark ? 0.055 : 0.035;
+                  }
                 } else if (isHovered) {
-                  mat.emissive.setHex(isDark ? 0x38bdf8 : 0x0284c7);
-                  mat.emissiveIntensity = 0.26;
+                  if (key === "integumentary") {
+                    mat.emissive.setHex(0x000000);
+                    mat.emissiveIntensity = 0;
+                  } else {
+                    mat.emissive.setHex(0xe0f2fe);
+                    mat.emissiveIntensity = isDark ? 0.05 : 0.03;
+                  }
                 } else if (isLoMatched) {
-                  mat.emissive.setHex(0x0284c7);
-                  mat.emissiveIntensity = 0.28;
+                  mat.emissive.setHex(0x0ea5e9);
+                  mat.emissiveIntensity = 0.14;
                 } else {
                   mat.emissive.setHex(0x000000);
                   mat.emissiveIntensity = 0;
@@ -4509,6 +4682,81 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
             }
           }
           needsAnotherFrame = true;
+        }
+
+        // Sync Fresnel rim silhouette overlays to the latest world transforms (follows explode, knolling, pop-out & pulse)
+        const activeClipMode = clipModeRef.current;
+        const activeClipPlane =
+          activeClipMode === "sagittal"
+            ? sagittalPlane
+            : activeClipMode === "coronal"
+            ? coronalPlane
+            : activeClipMode === "axial"
+            ? axialPlane
+            : null;
+        const syncClipUniform = (mat: THREE.ShaderMaterial) => {
+          if (activeClipPlane) {
+            mat.uniforms.uClipEnabled.value = 1;
+            mat.uniforms.uClipPlane.value.set(
+              activeClipPlane.normal.x,
+              activeClipPlane.normal.y,
+              activeClipPlane.normal.z,
+              activeClipPlane.constant
+            );
+          } else {
+            mat.uniforms.uClipEnabled.value = 0;
+          }
+        };
+
+        const hasRimTargets =
+          highlightedSelectedTargets.length > 0 || highlightedHoverTargets.length > 0;
+        if (hasRimTargets) {
+          anatomyRoot.updateMatrixWorld(true);
+          const isSpotter = osceModeRef.current === "spotter";
+          selectionRimMaterial.uniforms.uColor.value.setHex(
+            isSpotter ? 0xf59e0b : isDark ? 0x38bdf8 : 0x0284c7
+          );
+          selectionRimMaterial.uniforms.uIntensity.value = isSpotter
+            ? 1.15
+            : isDark
+            ? 0.92
+            : 0.88;
+          selectionRimMaterial.uniforms.uPower.value = isSpotter ? 2.0 : 2.35;
+          hoverRimMaterial.uniforms.uColor.value.setHex(isDark ? 0x7dd3fc : 0x0ea5e9);
+          syncClipUniform(selectionRimMaterial);
+          syncClipUniform(hoverRimMaterial);
+
+          let visibleSelCount = 0;
+          for (let i = 0; i < MAX_SELECTION_RIM_POOL; i++) {
+            const rm = selectionRimPool[i];
+            const src = highlightedSelectedTargets[i];
+            if (src && src.visible && src.parent?.visible) {
+              rm.geometry = src.geometry;
+              rm.matrix.copy(src.matrixWorld);
+              rm.matrixWorld.copy(src.matrixWorld);
+              rm.visible = true;
+              visibleSelCount++;
+            } else {
+              rm.visible = false;
+            }
+          }
+          let visibleHovCount = 0;
+          for (let i = 0; i < MAX_HOVER_RIM_POOL; i++) {
+            const hm = hoverRimPool[i];
+            const src = highlightedHoverTargets[i];
+            if (src && src.visible && src.parent?.visible) {
+              hm.geometry = src.geometry;
+              hm.matrix.copy(src.matrixWorld);
+              hm.matrixWorld.copy(src.matrixWorld);
+              hm.visible = true;
+              visibleHovCount++;
+            } else {
+              hm.visible = false;
+            }
+          }
+          selectionRimGroup.visible = visibleSelCount > 0 || visibleHovCount > 0;
+        } else {
+          selectionRimGroup.visible = false;
         }
       }
 
@@ -4788,6 +5036,10 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       controls.dispose();
       pedestalGeo.dispose();
       pedestalMat.dispose();
+      selectionRimMaterial.dispose();
+      hoverRimMaterial.dispose();
+      sharedPlaceholderGeo.dispose();
+      selectionRimGroup.clear();
       if (envTex) envTex.dispose();
       clearCurrentAnatomy();
       clearCellScene();

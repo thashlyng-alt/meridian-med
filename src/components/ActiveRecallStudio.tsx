@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   BarChart3,
+  Camera,
   Check,
   CheckCircle2,
   Download,
@@ -18,7 +19,9 @@ import {
   Sparkles,
   Target,
   Trash2,
+  Upload,
   WifiOff,
+  X,
   XCircle,
 } from "lucide-react";
 import type {
@@ -167,6 +170,26 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   const [editTag, setEditTag] = useState("");
   const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(null);
   const [recallToast, setRecallToast] = useState<string | null>(null);
+
+  // Medlapril-style Photo Snap-to-Study & Smart Anki TSV/CSV Importer
+  const [showSnapPanel, setShowSnapPanel] = useState(false);
+  const [snapTitle, setSnapTitle] = useState("");
+  const [snapNotesExtra, setSnapNotesExtra] = useState("");
+  const [snapPreviewUrl, setSnapPreviewUrl] = useState<string | null>(null);
+  const [snapMimeType, setSnapMimeType] = useState("image/jpeg");
+  const [snappingStudy, setSnappingStudy] = useState(false);
+  const [snapError, setSnapError] = useState<string | null>(null);
+  const [snapSummary, setSnapSummary] = useState<{
+    title: string;
+    markdown: string;
+    cardCount: number;
+  } | null>(null);
+  const snapFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const [showImportPanel, setShowImportPanel] = useState(false);
+  const [importDeckTitle, setImportDeckTitle] = useState("");
+  const [importRawText, setImportRawText] = useState("");
+  const importFileRef = React.useRef<HTMLInputElement>(null);
 
   const now = Date.now();
 
@@ -530,6 +553,198 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
     window.setTimeout(() => setRecallToast(null), 3200);
   };
 
+  const stripHtmlTags = (s: string) =>
+    s
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .trim();
+
+  const parseCsvRow = (line: string): string[] => {
+    const out: string[] = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        out.push(cur);
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur);
+    return out;
+  };
+
+  const parsedImportCards = useMemo(() => {
+    const lines = importRawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"));
+    const cards: Array<{ front: string; back: string; pearl: string; tag: string }> = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      let parts: string[] = [];
+      if (line.includes("\t")) {
+        parts = line.split("\t");
+      } else if (line.includes("::")) {
+        parts = line.split("::");
+      } else if (line.includes(";")) {
+        parts = line.split(";");
+      } else if (line.includes(",")) {
+        parts = parseCsvRow(line);
+      } else if (line.includes(" - ")) {
+        const idx = line.indexOf(" - ");
+        parts = [line.slice(0, idx), line.slice(idx + 3)];
+      }
+      if (parts.length < 2) continue;
+      const front = stripHtmlTags(parts[0] || "");
+      const back = stripHtmlTags(parts[1] || "");
+      if (!front || !back) continue;
+      if (
+        i === 0 &&
+        /^(front|question|term)$/i.test(front) &&
+        /^(back|answer|definition)$/i.test(back)
+      ) {
+        continue;
+      }
+      cards.push({
+        front,
+        back,
+        pearl: stripHtmlTags(parts[2] || ""),
+        tag: stripHtmlTags(parts[3] || "") || "Imported",
+      });
+    }
+    return cards;
+  }, [importRawText]);
+
+  const handleCreateImportedDeck = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (parsedImportCards.length === 0) return;
+    const ts = Date.now();
+    const newDeck: FlashcardDeck = {
+      id: `deck-import-${ts}`,
+      title: importDeckTitle.trim() || `Imported Deck (${parsedImportCards.length} cards)`,
+      specialty: "Imported Spaced Repetition",
+      createdAt: ts,
+      cards: parsedImportCards.map((c, idx) => ({
+        id: `card-imp-${ts}-${idx}`,
+        front: c.front,
+        back: c.back,
+        clinicalPearl: c.pearl || "Imported study deck card — press 1–4 to calibrate SM-2 interval.",
+        highYieldTag: c.tag,
+        intervalDays: 1,
+        easeFactor: 2.5,
+        reviews: 0,
+        nextReviewAt: ts,
+      })),
+    };
+    onAddDeck(newDeck);
+    setSelectedDeckId(newDeck.id);
+    setCurrentIndex(0);
+    setRevealed(false);
+    setShowImportPanel(false);
+    setImportRawText("");
+    setImportDeckTitle("");
+    setRecallToast(`Imported ${newDeck.cards.length} flashcards into "${newDeck.title}"!`);
+    window.setTimeout(() => setRecallToast(null), 3200);
+  };
+
+  const handleSelectSnapImage = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setSnapError("Select an image photo (.jpg, .png, .webp) of notes, whiteboard, or labs.");
+      return;
+    }
+    setSnapError(null);
+    setSnapMimeType(file.type || "image/jpeg");
+    if (!snapTitle.trim()) {
+      setSnapTitle(file.name.replace(/\.[^/.]+$/, ""));
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSnapPreviewUrl(String(reader.result || ""));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunSnapToStudy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (snappingStudy || (!snapPreviewUrl && snapNotesExtra.trim().length < 15)) return;
+    setSnappingStudy(true);
+    setSnapError(null);
+    try {
+      const resp = await fetch("/api/ai/snap-study", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: snapTitle.trim() || "Snapped Lecture & Lab Notes",
+          imageBase64: snapPreviewUrl || "",
+          mimeType: snapMimeType,
+          extraText: snapNotesExtra.trim(),
+          track,
+          count: 8,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Snap-to-Study failed.");
+
+      const ts = Date.now();
+      const rawCards = Array.isArray(data.cards) ? data.cards : [];
+      const newDeck: FlashcardDeck = {
+        id: `deck-snap-${ts}`,
+        title: String(data.deckTitle || snapTitle || "Snapped Notes Deck"),
+        specialty: String(data.specialty || "Snap-to-Study"),
+        createdAt: ts,
+        cards: rawCards.map((c: any, idx: number) => ({
+          id: `card-snap-${ts}-${idx}`,
+          front: String(c.front || ""),
+          back: String(c.back || ""),
+          clinicalPearl: String(c.clinicalPearl || ""),
+          highYieldTag: String(c.highYieldTag || "Snap Note"),
+          intervalDays: 1,
+          easeFactor: 2.5,
+          reviews: 0,
+          nextReviewAt: ts,
+        })),
+      };
+      if (newDeck.cards.length > 0) {
+        onAddDeck(newDeck);
+        setSelectedDeckId(newDeck.id);
+        setCurrentIndex(0);
+        setRevealed(false);
+      }
+      setSnapSummary({
+        title: newDeck.title,
+        markdown: String(data.summaryMarkdown || ""),
+        cardCount: newDeck.cards.length,
+      });
+      setShowSnapPanel(false);
+      setSnapPreviewUrl(null);
+      setSnapNotesExtra("");
+      setSnapTitle("");
+      setRecallToast(`Snapped ${newDeck.cards.length} high-yield flashcards from photo!`);
+      window.setTimeout(() => setRecallToast(null), 3500);
+    } catch (err) {
+      setSnapError(err instanceof Error ? err.message : "Could not process snapped notes.");
+    } finally {
+      setSnappingStudy(false);
+    }
+  };
+
   const activeWeakSpots = useMemo(
     () =>
       weakSpots
@@ -729,9 +944,49 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
             </button>
 
             <button
+              type="button"
+              onClick={() => {
+                setShowSnapPanel((v) => !v);
+                setShowImportPanel(false);
+                setShowAddCardForm(false);
+                setShowGenerator(false);
+              }}
+              title="Snap a photo of handwritten notes, whiteboard, or labs into flashcards + summary"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showSnapPanel
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              Snap Photo
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowImportPanel((v) => !v);
+                setShowSnapPanel(false);
+                setShowAddCardForm(false);
+                setShowGenerator(false);
+              }}
+              title="Import Anki (.tsv), CSV, or Quizlet text deck offline"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showImportPanel
+                  ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)]/40 text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              Import TSV/CSV
+            </button>
+
+            <button
               onClick={() => {
                 setShowAddCardForm((v) => !v);
                 setShowGenerator(false);
+                setShowSnapPanel(false);
+                setShowImportPanel(false);
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] whitespace-nowrap cursor-pointer"
             >
@@ -743,6 +998,8 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               onClick={() => {
                 setShowGenerator((v) => !v);
                 setShowAddCardForm(false);
+                setShowSnapPanel(false);
+                setShowImportPanel(false);
               }}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-sm font-medium hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -944,6 +1201,237 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
               </div>
             </div>
           </section>
+        )}
+
+        {/* Snap-to-Study Breakdown Card (shown after photo processing) */}
+        {snapSummary && (
+          <section className="rounded-2xl border border-[var(--color-accent)]/40 bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                  Snap-to-Study Summary: {snapSummary.title}
+                </h2>
+                <p className="text-xs text-[var(--color-accent)] font-medium">
+                  Generated {snapSummary.cardCount} spaced-repetition cards from your photo
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnapSummary(null)}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                aria-label="Dismiss summary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3.5 text-xs leading-relaxed whitespace-pre-wrap text-[var(--text-primary)] max-h-60 overflow-y-auto">
+              {snapSummary.markdown}
+            </div>
+          </section>
+        )}
+
+        {/* Medlapril-style Photo Snap-to-Study Panel */}
+        {showSnapPanel && (
+          <form
+            onSubmit={handleRunSnapToStudy}
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                  Snap Handwritten Notes, Whiteboard, or Labs → Study Deck
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Upload any photo of lecture slides, whiteboard pathways, or handwritten pages to extract a crisp high-yield breakdown and SM-2 flashcards.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSnapPanel(false)}
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+              <div className="md:col-span-5 space-y-2">
+                <input
+                  ref={snapFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleSelectSnapImage(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+                <div
+                  onClick={() => snapFileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleSelectSnapImage(e.dataTransfer.files?.[0]);
+                  }}
+                  className="rounded-xl border-2 border-dashed border-[var(--border-bright)] bg-[var(--bg-canvas)] hover:border-[var(--color-accent)] p-4 text-center cursor-pointer transition-colors"
+                >
+                  {snapPreviewUrl ? (
+                    <img
+                      src={snapPreviewUrl}
+                      alt="Snapped study note preview"
+                      className="max-h-44 mx-auto rounded-lg object-contain"
+                    />
+                  ) : (
+                    <div className="py-6 space-y-1.5">
+                      <Camera className="w-6 h-6 mx-auto text-[var(--color-accent)]" />
+                      <p className="text-xs font-medium text-[var(--text-primary)]">
+                        Click or drop note photo here
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Handwritten pages, slides, ECGs, lab slips (.jpg, .png, .webp)
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="md:col-span-7 space-y-3">
+                <input
+                  type="text"
+                  value={snapTitle}
+                  onChange={(e) => setSnapTitle(e.target.value)}
+                  placeholder="Optional title (e.g., Ward Round AKI Notes)"
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
+                />
+                <textarea
+                  rows={4}
+                  value={snapNotesExtra}
+                  onChange={(e) => setSnapNotesExtra(e.target.value)}
+                  placeholder="Optional extra context or lecturer hint to prioritize..."
+                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
+                />
+                {snapError && (
+                  <p className="text-xs text-rose-600 dark:text-rose-400">{snapError}</p>
+                )}
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSnapPanel(false)}
+                    className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={snappingStudy || (!snapPreviewUrl && snapNotesExtra.trim().length < 15)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                  >
+                    {snappingStudy ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    {snappingStudy ? "Extracting Cards..." : "Snap → Summary & Cards"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* Offline Anki .TSV / .CSV / Quizlet Smart Deck Importer */}
+        {showImportPanel && (
+          <form
+            onSubmit={handleCreateImportedDeck}
+            className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                  Import Anki (.tsv), CSV, or Quizlet Cards (100% Offline)
+                </h2>
+                <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                  Upload a tab-separated Anki export (<span className="font-mono">.tsv/.txt</span>), <span className="font-mono">.csv</span>, or paste <span className="font-mono">Front :: Back</span> lines directly.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  ref={importFileRef}
+                  type="file"
+                  accept=".tsv,.csv,.txt,text/tab-separated-values,text/csv,text/plain"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const text = await file.text();
+                    setImportRawText(text);
+                    if (!importDeckTitle.trim()) {
+                      setImportDeckTitle(file.name.replace(/\.[^/.]+$/, ""));
+                    }
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => importFileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                  Choose .tsv / .csv File
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImportPanel(false)}
+                  className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={importDeckTitle}
+              onChange={(e) => setImportDeckTitle(e.target.value)}
+              placeholder="Deck Title (e.g., Pharmacology Anki Deck)"
+              className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
+            />
+
+            <textarea
+              rows={5}
+              value={importRawText}
+              onChange={(e) => setImportRawText(e.target.value)}
+              placeholder={`Paste cards (one per line):\nFirst-line sepsis antibiotic in SA STG?\tCeftriaxone 1-2g IV\tCheck renal function\tMicrobiology\nTriad of cardiac tamponade :: Hypotension, JVD, muffled heart sounds`}
+              className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--color-accent)]"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                Detected{" "}
+                <strong className="font-mono text-[var(--color-accent)]">
+                  {parsedImportCards.length}
+                </strong>{" "}
+                valid flashcard{parsedImportCards.length === 1 ? "" : "s"} ready to import
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowImportPanel(false)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={parsedImportCards.length === 0}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-45 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Import {parsedImportCards.length} Cards
+                </button>
+              </div>
+            </div>
+          </form>
         )}
 
         {/* Manual Offline Single Card Authoring */}
