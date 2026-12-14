@@ -60,6 +60,7 @@ const ALL_VIEW_OPTIONS: Array<{ id: WorkspaceView; label: string }> = [
   { id: "diagnostics_lab", label: "Diagnostics & Imaging Lab" },
   { id: "osce_sim", label: "OSCE Simulator" },
   { id: "ward_log", label: "WardLog & Competencies" },
+  { id: "pathway_canvas", label: "Interactive Pathway Canvas" },
   { id: "arcade", label: "MedArcade & De-Stress" },
   { id: "offline_backup", label: "Offline & Backup Hub" },
   { id: "biochem_pathways", label: "Biochemistry & Metabolism" },
@@ -412,13 +413,28 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
             <>
               {/* 1-Click Course / Block Workspace Presets */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-xs font-semibold">
                     1-Click Course / Block Workspace Mode
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    Rearranges tabs, courses & AI focus together
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        activeWorkspacePreset: "custom",
+                        visibleViews: [...DEFAULT_USER_PROFILE.visibleViews],
+                      }))
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                      draft.activeWorkspacePreset === "custom" &&
+                      draft.visibleViews.length >= DEFAULT_USER_PROFILE.visibleViews.length
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                        : "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                    }`}
+                  >
+                    🌐 Full Medical Suite (All {DEFAULT_USER_PROFILE.visibleViews.length} Tools)
+                  </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {WORKSPACE_PRESETS.map((preset) => {
@@ -564,7 +580,7 @@ export const ProfileCustomizerModal: React.FC<ProfileCustomizerModalProps> = ({
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {currentCourseOrder.map((cid, idx) => {
-                    const meta = COURSE_META[cid];
+                    const meta = getCourseMeta(cid, draft);
                     if (!meta) return null;
                     return (
                       <div

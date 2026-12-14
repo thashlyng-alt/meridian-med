@@ -372,7 +372,6 @@ const REMOVED_VIEWS = new Set([
   "microscope",
   "media_organizer",
   "offline_hub",
-  "ecg_lab",
   "pharmacology",
   "radiology",
   "calculators",
@@ -391,70 +390,65 @@ const CORE_VIEW_IDS: ReadonlySet<WorkspaceView> = new Set([
   "planner",
 ]);
 
-const V7_NEW_VIEWS: WorkspaceView[] = [
-  "resources_vault",
-  "anatomy",
-  "planner",
-  "recall",
-  "arcade",
-  "osce_sim",
-  "diagnostics_lab",
-  "ward_log",
-  "study_lab",
-  "offline_backup",
-  "ai_vignettes",
-  "mastery_analytics",
-  "podcast_mode",
-  "peer_discussion",
-  "surgical_masterclass",
-  "atls_resus",
-  "pharmacology_matrix",
-  "ecg_lab",
-  "radiology_pacs",
-  "pediatric_pals",
-  "abg_wizard",
-  "ward_lexicon",
-  "biochem_pathways",
-  "histology_atlas",
-  "physiology_autonomics",
-  "obgyn_ctg",
-  "antimicrobial_guide",
-  "neuro_localizer",
-  "toxicology_antidotes",
-  "medical_genetics",
-  "immunology_lab",
-  "renal_physiology",
-  "pathway_canvas",
-];
+const V7_NEW_VIEWS: WorkspaceView[] = DEFAULT_USER_PROFILE.visibleViews;
 
+function matchesPresetSubset(views: WorkspaceView[]): boolean {
+  return WORKSPACE_PRESETS.some(
+    (preset) =>
+      preset.visibleViews.length === views.length &&
+      preset.visibleViews.every((v, i) => views[i] === v)
+  );
+}
+
+function mergeFullSuiteViews(views: WorkspaceView[]): WorkspaceView[] {
+  const next = views.filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string));
+  V7_NEW_VIEWS.forEach((vid) => {
+    if (!next.includes(vid)) {
+      if (vid === "resources_vault") {
+        const coursesIdx = next.indexOf("courses");
+        if (coursesIdx >= 0) next.splice(coursesIdx + 1, 0, vid);
+        else next.push(vid);
+      } else {
+        next.push(vid);
+      }
+    }
+  });
+  return next;
+}
 
 function mergeMissingViewsOnce(
   views: WorkspaceView[],
-  scope: "local" | "cloud"
+  scope: "local" | "cloud",
+  activePreset?: WorkspacePresetId
 ): WorkspaceView[] {
-  const flagKey =
+  const v9FlagKey =
     scope === "local"
-      ? "meridian_med_v8_local_migrated"
-      : "meridian_med_v8_cloud_migrated";
+      ? "meridian_med_v9_local_recovered"
+      : "meridian_med_v9_cloud_recovered";
   const next = views.filter((v): v is WorkspaceView => !REMOVED_VIEWS.has(v as string));
+  const isFullSuiteMode = !activePreset || activePreset === "custom";
+
+  if (!isFullSuiteMode) {
+    return next;
+  }
+
+  let alreadyRecovered = false;
   try {
-    if (!localStorage.getItem(flagKey)) {
-      V7_NEW_VIEWS.forEach((vid) => {
-        if (!next.includes(vid)) {
-          if (vid === "resources_vault") {
-            const coursesIdx = next.indexOf("courses");
-            if (coursesIdx >= 0) next.splice(coursesIdx + 1, 0, vid);
-            else next.push(vid);
-          } else {
-            next.push(vid);
-          }
-        }
-      });
-      localStorage.setItem(flagKey, "1");
-    }
+    alreadyRecovered = Boolean(localStorage.getItem(v9FlagKey));
   } catch {
     /* ignore storage errors */
   }
+
+  if (!alreadyRecovered || matchesPresetSubset(next)) {
+    const restored = mergeFullSuiteViews(next);
+    try {
+      localStorage.setItem(v9FlagKey, "1");
+    } catch {
+      /* ignore storage errors */
+    }
+    return restored;
+  }
+
   return next;
 }
 
@@ -767,7 +761,9 @@ export default function App() {
     } catch {
       /* ignore storage errors */
     }
-    views = mergeMissingViewsOnce(views, "local");
+    const activePreset =
+      saved.activeWorkspacePreset || DEFAULT_USER_PROFILE.activeWorkspacePreset;
+    views = mergeMissingViewsOnce(views, "local", activePreset);
     const safeDefaultView =
       saved.defaultView && !REMOVED_VIEWS.has(saved.defaultView as string)
         ? saved.defaultView
@@ -1404,7 +1400,11 @@ export default function App() {
           ...v,
           visibleViews:
             Array.isArray(v.visibleViews) && v.visibleViews.length >= 2
-              ? mergeMissingViewsOnce(v.visibleViews as WorkspaceView[], "cloud")
+              ? mergeMissingViewsOnce(
+                  v.visibleViews as WorkspaceView[],
+                  "cloud",
+                  (v.activeWorkspacePreset as WorkspacePresetId | undefined) || "custom"
+                )
               : prev.visibleViews,
           defaultView:
             v.defaultView && !REMOVED_VIEWS.has(v.defaultView as string)
@@ -1548,7 +1548,20 @@ export default function App() {
 
   const handleApplyPresetFromSidebar = (presetId: WorkspacePresetId) => {
     if (presetId === "custom") {
-      setProfile((p) => ({ ...p, activeWorkspacePreset: "custom" }));
+      setProfile((p) => {
+        const nextViews = [...DEFAULT_USER_PROFILE.visibleViews];
+        return {
+          ...p,
+          activeWorkspacePreset: "custom",
+          visibleViews: nextViews,
+          defaultView:
+            p.defaultView && nextViews.includes(p.defaultView)
+              ? p.defaultView
+              : DEFAULT_USER_PROFILE.defaultView,
+        };
+      });
+      setToolsDrawerOpen(true);
+      pushToast(`Full Medical Suite restored — all ${DEFAULT_USER_PROFILE.visibleViews.length} tools visible`);
       return;
     }
     const preset = WORKSPACE_PRESETS.find((p) => p.id === presetId);
@@ -1564,6 +1577,7 @@ export default function App() {
     setTrack(preset.track);
     setActiveView(preset.defaultView);
     setMobileMenuOpen(false);
+    pushToast(`${preset.label} active · Switch Study Mission to Full Suite anytime for all tools`);
   };
 
   const handleNewSession = () => {
@@ -3333,6 +3347,7 @@ export default function App() {
       "resources_vault",
       "osce_sim",
       "ward_log",
+      "pathway_canvas",
       "mastery_analytics",
       "ai_vignettes",
       "podcast_mode",
@@ -3429,13 +3444,27 @@ export default function App() {
             }
             className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--color-accent)]"
           >
-            <option value="custom">🌐 Full Medical Suite (All 15+ Tools)</option>
+            <option value="custom">
+              🌐 Full Medical Suite (All {DEFAULT_USER_PROFILE.visibleViews.length} Tools)
+            </option>
             {WORKSPACE_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
             ))}
           </select>
+          {profile.activeWorkspacePreset && profile.activeWorkspacePreset !== "custom" && (
+            <div className="flex items-center justify-between gap-2 px-1 text-[10.5px] text-[var(--text-muted)]">
+              <span>Mission filter active</span>
+              <button
+                type="button"
+                onClick={() => handleApplyPresetFromSidebar("custom")}
+                className="font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+              >
+                Show all {DEFAULT_USER_PROFILE.visibleViews.length} tools
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -4991,7 +5020,17 @@ export default function App() {
         <FeatureDiscoveryTourModal
           isOpen={showTourModal}
           onClose={() => setShowTourModal(false)}
-          onOpenView={(v) => setActiveView(v)}
+          onOpenView={(v) => {
+            if (!profile.visibleViews.includes(v)) {
+              setProfile((p) => ({
+                ...p,
+                visibleViews: p.visibleViews.includes(v)
+                  ? p.visibleViews
+                  : [...p.visibleViews, v],
+              }));
+            }
+            setActiveView(v);
+          }}
           onOpenVideoPip={() => setFloatingVideoOpen(true)}
           onOpenFocusTimer={() => {
             setStudyLabInitialTab("focus_stats");
