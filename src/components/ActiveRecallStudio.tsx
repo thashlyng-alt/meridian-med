@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -9,12 +9,14 @@ import {
   Download,
   Eye,
   Flame,
+  Headphones,
   HelpCircle,
   Loader2,
   MessageSquarePlus,
   Pencil,
   Plus,
   RotateCcw,
+  Share2,
   Shuffle,
   Sparkles,
   Target,
@@ -186,11 +188,6 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
   } | null>(null);
   const snapFileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const [showImportPanel, setShowImportPanel] = useState(false);
-  const [importDeckTitle, setImportDeckTitle] = useState("");
-  const [importRawText, setImportRawText] = useState("");
-  const importFileRef = React.useRef<HTMLInputElement>(null);
-
   const now = Date.now();
 
   const allDueItems = useMemo(() => {
@@ -236,18 +233,128 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
         card,
       }));
     }
-    if (shuffleSeed > 0 && base.length > 1) {
-      const scoreId = (id: string) => {
-        let h = shuffleSeed * 2654435761;
-        for (let i = 0; i < id.length; i++) {
-          h = ((h << 5) - h + id.charCodeAt(i)) | 0;
-        }
-        return h >>> 0;
-      };
-      base = [...base].sort((a, b) => scoreId(a.card.id) - scoreId(b.card.id));
+    return base;
+  }, [decks, selectedDeckId, studyFilter, isCombinedDueMode, allDueItems, activeDeck, now]);
+
+  const [showImportPanel, setShowImportPanel] = useState(false);
+  const [importDeckTitle, setImportDeckTitle] = useState("");
+  const [importRawText, setImportRawText] = useState("");
+  const importFileRef = React.useRef<HTMLInputElement>(null);
+
+  // Ward Round Rapid-Fire Audio Quiz (TTS hands-free review)
+  const [isAudioQuizRunning, setIsAudioQuizRunning] = useState(false);
+  const audioQuizTimerRef = useRef<number | null>(null);
+
+  const handleToggleAudioQuiz = () => {
+    if (isAudioQuizRunning) {
+      setIsAudioQuizRunning(false);
+      if (audioQuizTimerRef.current) window.clearTimeout(audioQuizTimerRef.current);
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      setRecallToast("Stopped Rapid-Fire Audio Quiz");
+      setTimeout(() => setRecallToast(null), 2500);
+      return;
     }
-    return gentleSprint ? base.slice(0, 10) : base;
-  }, [isCombinedDueMode, allDueItems, activeDeck, studyFilter, gentleSprint, shuffleSeed, now]);
+    if (activeItems.length === 0) return;
+    setIsAudioQuizRunning(true);
+    setRecallToast("Started Ward Round Rapid-Fire Audio Quiz (hands-free review)");
+    setTimeout(() => setRecallToast(null), 3500);
+  };
+
+  useEffect(() => {
+    if (!isAudioQuizRunning || activeItems.length === 0) return;
+    const currentIt = activeItems[currentIndex % activeItems.length];
+    if (!currentIt) return;
+
+    if (!("speechSynthesis" in window)) {
+      setIsAudioQuizRunning(false);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const frontUtter = new SpeechSynthesisUtterance(`Question: ${currentIt.card.front}`);
+    frontUtter.rate = 0.95;
+
+    frontUtter.onend = () => {
+      if (!isAudioQuizRunning) return;
+      audioQuizTimerRef.current = window.setTimeout(() => {
+        if (!isAudioQuizRunning) return;
+        setRevealed(true);
+        const backText = `Answer: ${currentIt.card.back}${currentIt.card.clinicalPearl ? `. Pearl: ${currentIt.card.clinicalPearl}` : ""}`;
+        const backUtter = new SpeechSynthesisUtterance(backText);
+        backUtter.rate = 0.95;
+        backUtter.onend = () => {
+          if (!isAudioQuizRunning) return;
+          audioQuizTimerRef.current = window.setTimeout(() => {
+            if (!isAudioQuizRunning) return;
+            setRevealed(false);
+            setCurrentIndex((idx) => (idx + 1) % activeItems.length);
+          }, 3000);
+        };
+        window.speechSynthesis.speak(backUtter);
+      }, 3800);
+    };
+
+    window.speechSynthesis.speak(frontUtter);
+
+    return () => {
+      if (audioQuizTimerRef.current) window.clearTimeout(audioQuizTimerRef.current);
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+  }, [isAudioQuizRunning, currentIndex, activeItems]);
+
+  const handleExportDeckJsonToken = () => {
+    if (!activeDeck) return;
+    const token = JSON.stringify(activeDeck, null, 2);
+    navigator.clipboard.writeText(token).then(() => {
+      setRecallToast(`Copied share token for "${activeDeck.title}" to clipboard!`);
+      setTimeout(() => setRecallToast(null), 3200);
+    }).catch(() => {
+      const blob = new Blob([token], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${activeDeck.title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_deck.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setRecallToast("Downloaded deck JSON share file!");
+      setTimeout(() => setRecallToast(null), 3200);
+    });
+  };
+
+  const handleImportDeckJsonToken = () => {
+    const raw = prompt("Paste deck JSON share token or string here:");
+    if (!raw || !raw.trim()) return;
+    try {
+      const parsed = JSON.parse(raw.trim());
+      if (!parsed.title || !Array.isArray(parsed.cards)) {
+        throw new Error("Invalid deck JSON format");
+      }
+      const newDeck: FlashcardDeck = {
+        id: `deck-share-${Date.now()}`,
+        title: `${parsed.title} (Shared)`,
+        specialty: parsed.specialty || "Shared Deck",
+        createdAt: Date.now(),
+        cards: parsed.cards.map((c: any, i: number) => ({
+          id: `card-shared-${Date.now()}-${i}`,
+          front: c.front || "",
+          back: c.back || "",
+          clinicalPearl: c.clinicalPearl || "",
+          highYieldTag: c.highYieldTag || "Shared",
+          intervalDays: 1,
+          easeFactor: 2.5,
+          reviews: 0,
+          nextReviewAt: Date.now(),
+        })),
+      };
+      onAddDeck(newDeck);
+      setSelectedDeckId(newDeck.id);
+      setCurrentIndex(0);
+      setRecallToast(`Imported shared deck "${newDeck.title}" successfully!`);
+      setTimeout(() => setRecallToast(null), 3500);
+    } catch {
+      alert("Could not parse deck JSON token. Check that the string is valid.");
+    }
+  };
 
   const forecastData = useMemo(() => {
     const scopeCards = activeDeck

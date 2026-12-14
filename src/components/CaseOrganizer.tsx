@@ -97,10 +97,12 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   const [selectedCaseId, setSelectedCaseId] = useState<string>(
     cases[0]?.id || ""
   );
+  const [mobileView, setMobileView] = useState<"list" | "detail">("list");
 
   useEffect(() => {
     if (focusedCaseJump?.caseId) {
       setSelectedCaseId(focusedCaseJump.caseId);
+      setMobileView("detail");
     }
   }, [focusedCaseJump]);
   const [systemFilter, setSystemFilter] = useState<BodySystemId>("all");
@@ -682,9 +684,13 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden relative">
         {/* Left List: Sorted & Rearrangeable Cases */}
-        <aside className="w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] bg-[var(--bg-surface)] overflow-y-auto p-3 space-y-2 max-h-[38vh] lg:max-h-none">
+        <aside
+          className={`w-full lg:w-[340px] xl:w-[370px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-dim)] bg-[var(--bg-surface)] overflow-y-auto p-3 space-y-2 ${
+            mobileView === "list" ? "block" : "hidden lg:block"
+          }`}
+        >
           {/* Case Knowledge Gap & Weak-Spot Heatmap Card */}
           <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5">
             <div className="flex items-center justify-between text-xs font-semibold">
@@ -713,13 +719,17 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               return (
                 <div
                   key={c.id}
-                  onClick={() => setSelectedCaseId(c.id)}
+                  onClick={() => {
+                    setSelectedCaseId(c.id);
+                    setMobileView("detail");
+                  }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       setSelectedCaseId(c.id);
+                      setMobileView("detail");
                     }
                   }}
                   className={`group p-3 rounded-xl border cursor-pointer transition-colors space-y-1.5 ${
@@ -830,7 +840,20 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         </aside>
 
         {/* Right Detail */}
-        <section className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <section
+          className={`flex-1 overflow-y-auto p-4 sm:p-6 ${
+            mobileView === "detail" ? "block" : "hidden lg:block"
+          }`}
+        >
+          {/* Mobile Back Button */}
+          <div className="lg:hidden mb-4">
+            <button
+              onClick={() => setMobileView("list")}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+            >
+              ← Back to Case List
+            </button>
+          </div>
           {activeCase ? (
             <div className="max-w-4xl mx-auto space-y-5">
               <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
@@ -850,10 +873,10 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <button
                       onClick={() => onOpenCaseInNotebook(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-[11px] sm:text-xs font-medium hover:brightness-110 whitespace-nowrap cursor-pointer"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
                       Study with Buddy
@@ -867,14 +890,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           text: `${activeCase.title}\n${activeCase.patientVignette}\nLearning Objectives:\n${activeCase.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${activeCase.slideSummaries.join("\n")}`,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-[11px] sm:text-xs font-medium text-[var(--color-accent)] whitespace-nowrap cursor-pointer"
                     >
                       <Box className="w-3.5 h-3.5" />
                       Tailor 3D Atlas
                     </button>
                     <button
                       onClick={() => handleScheduleCasePlan(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] sm:text-xs font-medium text-[var(--color-accent)] whitespace-nowrap cursor-pointer"
                     >
                       <CalendarPlus className="w-3.5 h-3.5" />
                       Planner
@@ -893,7 +916,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           setGeneratingCardsCaseId(null);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] sm:text-xs font-medium text-[var(--color-accent)] whitespace-nowrap disabled:opacity-60 cursor-pointer"
                     >
                       {generatingCardsCaseId === activeCase.id ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -916,10 +939,10 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                             setEditCaseVignette(activeCase.patientVignette);
                           }
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] sm:text-xs font-medium text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                        {editingCaseId === activeCase.id ? "Close Edit" : "Edit Case"}
+                        {editingCaseId === activeCase.id ? "Close" : "Edit"}
                       </button>
                     )}
                   </div>
