@@ -5697,18 +5697,102 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
           {!hideNormalPlate && (
             <div>
               {plateHidden ? (
-                <button
-                  type="button"
-                  onClick={() => setPlateHidden(false)}
-                  title="Expand structure plate"
-                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all cursor-pointer"
-                >
-                  <Layers className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
-                  <span className="truncate max-w-[160px] font-medium">
-                    {activeDisplayTitle}
-                  </span>
-                  <Maximize2 className="w-3 h-3 text-[var(--text-muted)]" />
-                </button>
+                <div className="flex flex-col items-start gap-1.5 max-w-[330px]">
+                  <button
+                    type="button"
+                    onClick={() => setPlateHidden(false)}
+                    title="Expand structure plate"
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-all cursor-pointer max-w-full"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                    <span className="truncate max-w-[180px] font-medium">
+                      {activeDisplayTitle}
+                    </span>
+                    <Maximize2 className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                  </button>
+                  {atlasDomain === "body" &&
+                    !activeOrganStudio &&
+                    !peelMode &&
+                    activeSelectionKey && (
+                      <div className="hidden lg:inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md max-w-full">
+                        <button
+                          type="button"
+                          onClick={handleTogglePopOut}
+                          title="Pull this selected part out of the body to inspect its 3D shape"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
+                            popOutSelected
+                              ? "bg-emerald-600 text-white"
+                              : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
+                          }`}
+                        >
+                          <Maximize2 className="w-2.5 h-2.5" />
+                          {popOutSelected ? "Put Back" : "Pop Out"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleIsolateSelected}
+                          title="Isolate only this structure or restore all"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
+                            isolatedKey === activeSelectionKey
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
+                          }`}
+                        >
+                          <Box className="w-2.5 h-2.5" />
+                          {isolatedKey === activeSelectionKey ? "Show All" : "Isolate"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleSpotlight}
+                          title="Auto-focus and ghost surrounding tissues on click"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
+                            autoSpotlight
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />
+                          Spotlight
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleHideSelected}
+                          title="Peel / hide this selected structure to expose deep layers"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/35 text-[10px] font-semibold transition-colors"
+                        >
+                          <Scissors className="w-2.5 h-2.5" />
+                          Peel
+                        </button>
+                        {hiddenKeys.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleUndoHide}
+                            title="Undo last peel"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                          >
+                            <Undo2 className="w-2.5 h-2.5" />
+                            Undo
+                          </button>
+                        )}
+                        {(popOutSelected ||
+                          isolatedKey ||
+                          ghostOthers ||
+                          autoSpotlight ||
+                          peelLayer > 0 ||
+                          hiddenKeys.length > 0) && (
+                          <button
+                            type="button"
+                            onClick={handleRestoreAllHidden}
+                            title="Reset Pop Out, Isolate, Ghost, Spotlight & Peeled parts"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    )}
+                </div>
               ) : (
                 <div className="w-full sm:w-[355px] max-w-full rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl overflow-hidden">
                   {/* Plate Header */}
@@ -6366,8 +6450,8 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
               )}
             </div>
 
-            {/* Peel Tool Active Banner or Floating Selected-Part Study Bar */}
-            {peelMode ? (
+            {/* Peel Tool Active Banner */}
+            {peelMode && (
               <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[var(--color-accent)]/95 text-white border border-white/15 shadow-lg">
                 <Scissors className="w-3.5 h-3.5 shrink-0" />
                 <span className="text-[11px] font-semibold">
@@ -6400,88 +6484,6 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     Done
                   </button>
                 </div>
-              </div>
-            ) : activeSelectionKey && (
-              <div className="inline-flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md max-w-full">
-                <span className="text-[11px] font-semibold text-[var(--text-primary)] truncate max-w-[140px] pl-1">
-                  {activeDisplayTitle}
-                </span>
-                <span className="h-3.5 w-px bg-[var(--border-dim)]" />
-                <button
-                  type="button"
-                  onClick={handleTogglePopOut}
-                  title="Pull this selected part out of the body to inspect its 3D shape"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
-                    popOutSelected
-                      ? "bg-emerald-600 text-white"
-                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-emerald-50 dark:hover:bg-emerald-950/35"
-                  }`}
-                >
-                  <Maximize2 className="w-2.5 h-2.5" />
-                  {popOutSelected ? "Put Back" : "Pop Out"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleIsolateSelected}
-                  title="Isolate only this structure or restore all"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
-                    isolatedKey === activeSelectionKey
-                      ? "bg-[var(--color-accent)] text-white"
-                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent)]"
-                  }`}
-                >
-                  <Box className="w-2.5 h-2.5" />
-                  {isolatedKey === activeSelectionKey ? "Show All" : "Isolate"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleSpotlight}
-                  title="Auto-focus and ghost surrounding tissues on click"
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors ${
-                    autoSpotlight
-                      ? "bg-[var(--color-accent)] text-white"
-                      : "bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  Spotlight
-                </button>
-                <button
-                  type="button"
-                  onClick={handleHideSelected}
-                  title="Peel / hide this selected structure to expose deep layers"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/35 text-[10px] font-semibold transition-colors"
-                >
-                  <Scissors className="w-2.5 h-2.5" />
-                  Peel
-                </button>
-                {hiddenKeys.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleUndoHide}
-                    title="Undo last peel"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
-                  >
-                    <Undo2 className="w-2.5 h-2.5" />
-                    Undo
-                  </button>
-                )}
-                {(popOutSelected ||
-                  isolatedKey ||
-                  ghostOthers ||
-                  autoSpotlight ||
-                  peelLayer > 0 ||
-                  hiddenKeys.length > 0) && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreAllHidden}
-                    title="Reset Pop Out, Isolate, Ghost, Spotlight & Peeled parts"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-[10px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-100"
-                  >
-                    <RotateCcw className="w-2.5 h-2.5" />
-                    Reset
-                  </button>
-                )}
               </div>
             )}
           </div>

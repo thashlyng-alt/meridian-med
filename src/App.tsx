@@ -802,7 +802,6 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
   const [showTourModal, setShowTourModal] = useState<boolean>(false);
-  const [showAllExtraTools, setShowAllExtraTools] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     profile.defaultView && profile.visibleViews.includes(profile.defaultView)
       ? profile.defaultView
@@ -3774,13 +3773,13 @@ export default function App() {
               )}
             </button>
 
-            <span className="inline-flex items-center gap-1.5 sm:gap-2 font-display text-[14px] sm:text-[16px] font-semibold tracking-tight whitespace-nowrap min-w-0 shrink">
+            <span className="inline-flex items-center gap-1.5 sm:gap-2 font-display text-[14px] sm:text-[16px] font-semibold tracking-tight whitespace-nowrap shrink-0">
               <img
                 src="/icon.svg"
                 alt="Meridian Med"
                 className="w-5 h-5 rounded-md shrink-0"
               />
-              <span className="truncate">Meridian Med</span>
+              <span>Meridian Med</span>
             </span>
 
             {sidebarOpen && (
@@ -3872,36 +3871,6 @@ export default function App() {
               pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
               onOpenOfflineQueue={() => setActiveView("offline_backup")}
             />
-
-            {/* Quick Study Mission Switcher */}
-            <div className="hidden xl:flex items-center gap-0.5 px-1.5 py-1 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs">
-              <span className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-wider px-1">
-                Mission:
-              </span>
-              {[
-                { id: "custom", label: "Full Suite", icon: "🌐" },
-                { id: "clinical_ward", label: "Wards", icon: "🏥" },
-                { id: "preclin_anatomy", label: "Anatomy", icon: "🦴" },
-                { id: "exam_crunch", label: "Recall", icon: "🎓" },
-              ].map((m) => {
-                const isActive = (profile.activeWorkspacePreset || "custom") === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => handleApplyPresetFromSidebar(m.id as WorkspacePresetId)}
-                    title={`Switch Study Mission to ${m.label}`}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? "bg-[var(--bg-surface)] text-[var(--color-accent)] shadow-xs border border-[var(--border-bright)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <span>{m.icon}</span> <span className="ml-0.5">{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
 
             <button
               type="button"

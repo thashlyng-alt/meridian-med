@@ -96,6 +96,10 @@ function isZAnatomyAnnotationLine(rawName: string, geo?: THREE.BufferGeometry): 
   if (!trimmed || /^\?+$/i.test(trimmed) || /^\?x(\.[lr])?$/i.test(trimmed)) return true;
   if (/\.(j|i|t)(\.\d+)?$/i.test(trimmed)) return true;
   if (/(^|[_\-\s])(label|pointer|text|caption)([_\-\s.]|\d|$)/i.test(trimmed)) return true;
+  // Backup check if a Three.js PropertyBinding-sanitized node name still lacks dots
+  if (/_(bone|fossa|sulcus|process|line|crest|angle|margin|spine|tubercle|foramen|canal|groove|notch|surface|head|neck|body|base|shaft|muscle|artery|vein|nerve|ligament|tendon|joint|cartilage|rib|clavicle|scapula|humerus|radius|ulna|femur|tibia|fibula|pelvis|sacrum|vertebra|sinus|gland|lobe|duct)[jit]$/i.test(trimmed)) {
+    return true;
+  }
 
   if (geo) {
     const pos = geo.getAttribute("position");
@@ -133,6 +137,8 @@ function detectAttachmentType(rawName: string): MuscleAttachmentType {
   const trimmed = (rawName || "").trim();
   if (/\.(o\d*[lr])(\.\d+)?$/i.test(trimmed)) return "origin";
   if (/\.(e\d*[lr])(\.\d+)?$/i.test(trimmed)) return "insertion";
+  if (/[_a-z](o\d+[lr])$/i.test(trimmed)) return "origin";
+  if (/[_a-z](e\d+[lr])$/i.test(trimmed)) return "insertion";
   return null;
 }
 
@@ -1047,12 +1053,31 @@ function createRichZAnatomyMaterial(
   });
 }
 
+function expandBoxWithCleanMeshes(roots: THREE.Object3D[], outBox: THREE.Box3): void {
+  const meshBox = new THREE.Box3();
+  roots.forEach((r) => {
+    r.updateMatrixWorld(true);
+    r.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry && !isJunkMesh(obj.name, obj.geometry)) {
+        if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+        if (obj.geometry.boundingBox) {
+          meshBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+          outBox.union(meshBox);
+        }
+      }
+    });
+  });
+  if (outBox.isEmpty()) {
+    roots.forEach((r) => outBox.expandByObject(r));
+  }
+}
+
 function normalizeModelRootToStandingRig(
   roots: THREE.Object3D[],
   existingTransform?: RigNormalizationTransform
 ): RigNormalizationTransform | undefined {
   const box = new THREE.Box3();
-  roots.forEach((r) => box.expandByObject(r));
+  expandBoxWithCleanMeshes(roots, box);
   if (box.isEmpty()) return existingTransform;
 
   const size = new THREE.Vector3();
@@ -1068,7 +1093,7 @@ function normalizeModelRootToStandingRig(
       r.updateMatrixWorld(true);
     });
     box.makeEmpty();
-    roots.forEach((r) => box.expandByObject(r));
+    expandBoxWithCleanMeshes(roots, box);
     box.getSize(size);
     box.getCenter(center);
   }
@@ -1100,7 +1125,7 @@ function normalizeModelRootToStandingRig(
   });
 
   const scaledBox = new THREE.Box3();
-  roots.forEach((r) => scaledBox.expandByObject(r));
+  expandBoxWithCleanMeshes(roots, scaledBox);
   const scaledCenter = new THREE.Vector3();
   scaledBox.getCenter(scaledCenter);
 
@@ -1178,6 +1203,32 @@ async function parseGlbArrayBuffer(
       buffer,
       "",
       (gltf) => {
+        // Restore unsanitized GLTF node/mesh names (GLTFLoader runs PropertyBinding.sanitizeNodeName,
+        // which strips Z-Anatomy dots like .j/.i/.t/.l/.r/.o1l/.e1l and turns spaces into underscores).
+        const parserAny = gltf.parser as {
+          json?: {
+            nodes?: Array<{ name?: string }>;
+            meshes?: Array<{ name?: string }>;
+          };
+          associations?: Map<THREE.Object3D, { nodes?: number; meshes?: number }>;
+        };
+        const json = parserAny?.json;
+        const associations = parserAny?.associations;
+        if (json && associations) {
+          gltf.scene.traverse((obj) => {
+            const assoc = associations.get(obj);
+            if (!assoc) return;
+            const rawNodeName =
+              assoc.nodes !== undefined ? json.nodes?.[assoc.nodes]?.name : undefined;
+            const rawMeshName =
+              assoc.meshes !== undefined ? json.meshes?.[assoc.meshes]?.name : undefined;
+            const restored = rawNodeName || rawMeshName;
+            if (restored) {
+              obj.name = restored;
+              obj.userData.rawGltfName = restored;
+            }
+          });
+        }
         draco.dispose();
         resolve(gltf);
       },
@@ -1384,11 +1435,21 @@ function ingestLoadedScenes(
       // Collect anatomical landmarks from clean shared skeletal & bladder meshes
       if (geo.boundingBox && !isPathologyMesh && !attachmentType) {
         landmarks.bodyBox.union(geo.boundingBox);
-        const lower = `${rawName} ${displayName}`.toLowerCase();
+        const lower = `${rawName} ${displayName}`
+          .toLowerCase()
+          .replace(/[_\-.]+/g, " ");
+        const isSurfaceSubfeature =
+          /\b(fossa|sulcus|foramen|acetabul|notch|groove|canal|surface)\b/.test(
+            lower
+          );
         if (system === "skeletal") {
-          if (/\b(skull|cranium|frontal bone|parietal|temporal|occipital|mandible|maxilla|zygomatic|nasal)\b/.test(lower)) {
+          if (
+            /\b(skull|cranium|frontal bone|parietal|temporal|occipital|mandible|maxilla|zygomatic|nasal)\b/.test(
+              lower
+            )
+          ) {
             landmarks.headBox = expandOptionalBox(landmarks.headBox, geo.boundingBox);
-          } else if (/\b(rib|sternum|manubrium|xiphoid|clavicle)\b/.test(lower)) {
+          } else if (/\b(rib|ribs|sternum|manubrium|xiphoid|clavicle)\b/.test(lower)) {
             landmarks.thoraxBox = expandOptionalBox(landmarks.thoraxBox, geo.boundingBox);
           } else if (/\b(hip bone|ilium|ischium|pubis|pubic|sacrum|coccyx|pelvis)\b/.test(lower)) {
             landmarks.pelvisBox = expandOptionalBox(landmarks.pelvisBox, geo.boundingBox);
@@ -1397,13 +1458,22 @@ function ingestLoadedScenes(
             } else if (/\b(sacrum|coccyx)\b/.test(lower)) {
               landmarks.sacrumBox = expandOptionalBox(landmarks.sacrumBox, geo.boundingBox);
             }
-          } else if (/\b(humerus|radius|ulna|scaphoid|lunate|metacarpal|carpal)\b/.test(lower)) {
+          } else if (
+            !isSurfaceSubfeature &&
+            /\b(humerus|radius|ulna|scaphoid|lunate|metacarpal|carpal)\b/.test(lower) &&
+            meshCenter.y < 1.72 &&
+            Math.abs(meshCenter.x) > 0.22
+          ) {
             if (meshCenter.x >= 0) {
               landmarks.leftArmBox = expandOptionalBox(landmarks.leftArmBox, geo.boundingBox);
             } else {
               landmarks.rightArmBox = expandOptionalBox(landmarks.rightArmBox, geo.boundingBox);
             }
-          } else if (/\b(femur|patella|tibia|fibula|calcaneus|talus|metatarsal|tarsal)\b/.test(lower)) {
+          } else if (
+            !isSurfaceSubfeature &&
+            /\b(femur|patella|tibia|fibula|calcaneus|talus|metatarsal|tarsal)\b/.test(lower) &&
+            meshCenter.y < 0.65
+          ) {
             if (meshCenter.x >= 0) {
               landmarks.leftLegBox = expandOptionalBox(landmarks.leftLegBox, geo.boundingBox);
             } else {

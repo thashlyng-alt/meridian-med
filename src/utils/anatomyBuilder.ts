@@ -2809,12 +2809,18 @@ export function buildSyntheticIntegumentaryGroup(
       const armBox = side === 1 ? landmarks?.leftArmBox : landmarks?.rightArmBox;
       const legBox = side === 1 ? landmarks?.leftLegBox : landmarks?.rightLegBox;
 
+      const hasArmBox = Boolean(armBox && !armBox.isEmpty());
+      const armInnerX = hasArmBox && armBox ? (side === 1 ? armBox.min.x : armBox.max.x) : 0;
+      const armOuterX = hasArmBox && armBox ? (side === 1 ? armBox.max.x : armBox.min.x) : 0;
+      const armH = hasArmBox && armBox ? Math.max(0.9, armBox.max.y - armBox.min.y) : 1.5;
+      const armD = hasArmBox && armBox ? Math.max(0.18, armBox.max.z - armBox.min.z) : 0.26;
+
       const shoulderPos =
-        armBox && !armBox.isEmpty()
+        hasArmBox && armBox
           ? new THREE.Vector3(
               centerX + side * (thorHalfW * (isFemaleLimb ? 0.94 : 1.04)) - side * shoulderInset,
-              armBox.max.y - (isFemaleLimb ? 0.04 : 0.02),
-              torCZ - 0.035
+              Math.min(armBox.max.y - (isFemaleLimb ? 0.04 : 0.02), thorMaxY + 0.01),
+              armBox.min.z + armD * 0.38
             )
           : new THREE.Vector3(
               centerX + side * (thorHalfW * (isFemaleLimb ? 0.93 : 1.05)),
@@ -2823,11 +2829,11 @@ export function buildSyntheticIntegumentaryGroup(
             );
 
       const handTipPos =
-        armBox && !armBox.isEmpty()
+        hasArmBox && armBox
           ? new THREE.Vector3(
-              side === 1 ? armBox.max.x + 0.015 : armBox.min.x - 0.015,
-              armBox.min.y - 0.12,
-              armBox.getCenter(new THREE.Vector3()).z + 0.02
+              centerX + (armOuterX - centerX) * 0.89,
+              armBox.min.y - 0.155,
+              armBox.max.z + 0.09
             )
           : new THREE.Vector3(
               centerX + side * (thorHalfW * (isFemaleLimb ? 0.98 : 1.14) + 0.09),
@@ -2835,9 +2841,22 @@ export function buildSyntheticIntegumentaryGroup(
               torCZ + 0.065
             );
 
-      const elbowPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.43);
-      elbowPos.z -= 0.02;
-      const wristPos = new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.83);
+      const elbowPos =
+        hasArmBox && armBox
+          ? new THREE.Vector3(
+              shoulderPos.x + side * 0.08,
+              armBox.min.y + armH * 0.5,
+              armBox.min.z + armD * 0.3
+            )
+          : new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.43).add(new THREE.Vector3(0, 0, -0.02));
+      const wristPos =
+        hasArmBox && armBox
+          ? new THREE.Vector3(
+              centerX + (armInnerX - centerX) * 0.28 + (armOuterX - centerX) * 0.72,
+              armBox.min.y + armH * 0.135,
+              armBox.max.z - 0.05
+            )
+          : new THREE.Vector3().lerpVectors(shoulderPos, handTipPos, 0.83);
 
       const armStart = shoulderPos.clone().add(new THREE.Vector3(0, 0.055, 0));
       const upperArm = createLoftedLimbSegment(armStart, elbowPos, [
@@ -2860,7 +2879,7 @@ export function buildSyntheticIntegumentaryGroup(
         { t: 0.0, rx: 0.093 * armBulk, rz: 0.089 * armBulk },
         { t: 0.24, rx: 0.089 * armBulk, rz: 0.084 * armBulk },
         { t: 0.65, rx: 0.068 * armBulk, rz: 0.061 * armBulk },
-        { t: 1.0, rx: 0.047 * armBulk, rz: 0.036 * armBulk },
+        { t: 1.0, rx: 0.049 * armBulk, rz: 0.038 * armBulk },
       ]);
       registerSkin(
         forearm.geometry,
@@ -2874,10 +2893,10 @@ export function buildSyntheticIntegumentaryGroup(
         wristPos,
         handTipPos,
         [
-          { t: 0.0, rx: 0.041 * armBulk, rz: 0.03 * armBulk },
-          { t: 0.38, rx: 0.055 * armBulk, rz: 0.025 * armBulk },
-          { t: 0.72, rx: 0.045 * armBulk, rz: 0.019 * armBulk },
-          { t: 1.0, rx: 0.021 * armBulk, rz: 0.012 * armBulk },
+          { t: 0.0, rx: 0.044 * armBulk, rz: 0.032 * armBulk },
+          { t: 0.38, rx: 0.058 * armBulk, rz: 0.026 * armBulk },
+          { t: 0.72, rx: 0.047 * armBulk, rz: 0.021 * armBulk },
+          { t: 1.0, rx: 0.023 * armBulk, rz: 0.013 * armBulk },
         ],
         18
       );
@@ -2911,7 +2930,7 @@ export function buildSyntheticIntegumentaryGroup(
             )
           : new THREE.Vector3(centerX + side * 0.15, groundY + 0.1, pelvCZ);
 
-      const kneePos = new THREE.Vector3().lerpVectors(hipPos, anklePos, 0.52);
+      const kneePos = new THREE.Vector3().lerpVectors(hipPos, anklePos, 0.54);
       kneePos.z += 0.015;
 
       const legStart = hipPos.clone().add(new THREE.Vector3(0, 0.085, -0.008));
@@ -2949,7 +2968,7 @@ export function buildSyntheticIntegumentaryGroup(
 
       const heelY = groundY + 0.055;
       const heelZ = legBox && !legBox.isEmpty() ? legBox.min.z + 0.035 : anklePos.z - 0.045;
-      const toeZ = legBox && !legBox.isEmpty() ? legBox.max.z + 0.02 : anklePos.z + 0.21;
+      const toeZ = legBox && !legBox.isEmpty() ? legBox.max.z + 0.085 : anklePos.z + 0.21;
       const footHeel = new THREE.Vector3(anklePos.x, heelY, heelZ);
       const footToe = new THREE.Vector3(anklePos.x + side * 0.01, heelY - 0.015, toeZ);
       const footScale = isFemaleLimb ? 0.91 : 1.02;
