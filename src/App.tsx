@@ -50,12 +50,17 @@ import {
   Film,
   GitBranch,
   Keyboard,
+  MoreHorizontal,
+  Upload,
+  PenTool,
+  Calendar,
 } from "lucide-react";
 import type {
   AttachmentPayload,
   BodySystemId,
   ChatMessage,
   ClinicalCase,
+  CourseId,
   CourseUpload,
   ExamMilestone,
   ExamTrack,
@@ -104,6 +109,7 @@ import {
   getCourseMeta,
 } from "./data/seedData";
 import { parseReasoningAndAnswer } from "./utils/streamParser";
+import { parseClaudeMcqBank } from "./utils/mcqBankParser";
 import { buildOfflineDeckFromNotes } from "./utils/offlineStudyEngine";
 import {
   deleteVaultFilePayload,
@@ -138,6 +144,11 @@ import { SyncButton } from "./components/SyncButton";
 import { ClinicalToolkitModal, type CustomGuidelineItem } from "./components/ClinicalToolkitModal";
 import { CommandPaletteModal } from "./components/CommandPaletteModal";
 import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
+import {
+  QuickUploadModal,
+  saveVaultFilePayload,
+  type ExtractedSimpleFile,
+} from "./components/SimpleResourceUploader";
 import { AiVignetteGeneratorView } from "./components/AiVignetteGeneratorView";
 import { MasteryAnalyticsView } from "./components/MasteryAnalyticsView";
 import { AudioPodcastView } from "./components/AudioPodcastView";
@@ -161,6 +172,8 @@ import { MedicalGeneticsView } from "./components/MedicalGeneticsView";
 import { ImmunologyLabView } from "./components/ImmunologyLabView";
 import { RenalPhysiologyView } from "./components/RenalPhysiologyView";
 import { PathwayCanvasView } from "./components/PathwayCanvasView";
+import { ScribeLabView, type ScribeNote } from "./components/ScribeLabView";
+import { TimetableOptimizerView, type TimetableSlot } from "./components/TimetableOptimizerView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { FloatingFocusTimer } from "./components/FloatingFocusTimer";
 import { FloatingVideoMiniPlayer } from "./components/FloatingVideoMiniPlayer";
@@ -385,8 +398,10 @@ const REMOVED_VIEWS = new Set([
 
 const CORE_VIEW_IDS: ReadonlySet<WorkspaceView> = new Set([
   "notebook",
-  "anatomy",
+  "courses",
   "cases",
+  "resources_vault",
+  "anatomy",
   "recall",
   "study_lab",
   "planner",
@@ -469,13 +484,13 @@ function createEmptySession(
 }
 
 const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
-  notebook: "Study Buddy & Studio",
-  anatomy: "3D Anatomy Atlas",
-  cases: "PBL Clinical Cases",
-  courses: "Courses Hub",
-  resources_vault: "Resources Vault",
-  recall: "Spaced Repetition Recall",
-  study_lab: "Study Lab & Timed Exam",
+  notebook: "Study Chat",
+  anatomy: "3D Anatomy",
+  cases: "Cases & LOs",
+  courses: "Courses & Blocks",
+  resources_vault: "Library & Papers",
+  recall: "Flashcards",
+  study_lab: "Exams & Quizzes",
   osce_sim: "OSCE Simulator",
   diagnostics_lab: "Diagnostics Lab",
   planner: "Study Planner",
@@ -644,7 +659,7 @@ function processMeridianAction(
         handlers.addUpload({
           title: payload.title,
           content: payload.content,
-          courseId: payload.courseId || "badr_core",
+          courseId: payload.courseId || "biomedical",
           kind: "lecture_notes",
         });
         actions.push({
@@ -780,6 +795,10 @@ export default function App() {
           : DEFAULT_USER_PROFILE.courseOrder,
       defaultView: safeDefaultView,
       notebookLayout: saved.notebookLayout || DEFAULT_USER_PROFILE.notebookLayout,
+      simpleMode:
+        typeof saved.simpleMode === "boolean"
+          ? saved.simpleMode
+          : DEFAULT_USER_PROFILE.simpleMode,
       activeWorkspacePreset:
         saved.activeWorkspacePreset || DEFAULT_USER_PROFILE.activeWorkspacePreset,
       quickPrompts:
@@ -800,17 +819,21 @@ export default function App() {
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
   const [showTourModal, setShowTourModal] = useState<boolean>(false);
+  const [showQuickUpload, setShowQuickUpload] = useState<boolean>(false);
+  const [headerMoreOpen, setHeaderMoreOpen] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     profile.defaultView && profile.visibleViews.includes(profile.defaultView)
       ? profile.defaultView
       : profile.visibleViews[0] || "notebook"
   );
 
+  const isSimpleMode = profile.simpleMode !== false;
+
   useEffect(() => {
-    if (!CORE_VIEW_IDS.has(activeView)) {
+    if (!CORE_VIEW_IDS.has(activeView) && !isSimpleMode) {
       setToolsDrawerOpen(true);
     }
-  }, [activeView]);
+  }, [activeView, isSimpleMode]);
 
   const [track, setTrack] = useState<ExamTrack>(() =>
     normalizeTrack(loadFromStorage(STORAGE_KEYS.track, "uct_clinical"))
@@ -849,6 +872,7 @@ export default function App() {
   const [studyLabInitialTab, setStudyLabInitialTab] = useState<StudyLabTab | undefined>(
     undefined
   );
+  const [jumpMcqBankTitle, setJumpMcqBankTitle] = useState<string | null>(null);
   const [wardJumpTarget, setWardJumpTarget] = useState<{
     subTab: "drugs" | "nhls" | "lexicon";
     search: string;
@@ -931,6 +955,61 @@ export default function App() {
   const [weakSpots, setWeakSpots] = useState<WeakSpotTopic[]>(() =>
     loadFromStorage(STORAGE_KEYS.weakSpots, [])
   );
+  const [scribeNotes, setScribeNotes] = useState<ScribeNote[]>(() => {
+    try {
+      const saved = localStorage.getItem("meridian_med_scribe_notes_v1");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [
+      {
+        id: "scribe-1",
+        title: "UCT Groote Schuur Ward Round & Case 14 Anemia Notes",
+        courseId: "biomedical",
+        termPeriod: "Sem 5",
+        kind: "lecture_notes",
+        content: `# Case 14 Anemia Lecture Notes\n\n- Iron Deficiency Anemia (IDA): Microcytic hypochromic, low ferritin, high TIBC.\n- Chronic Disease Anemia: Normal/high ferritin, low iron, low TIBC.\n- First-line UCT management: Ferrous sulfate 200mg TDS PO, investigate GI blood loss if adult male or post-menopausal female.`,
+        updatedAt: Date.now(),
+      }
+    ];
+  });
+  const [timetableSlots, setTimetableSlots] = useState<TimetableSlot[]>(() => {
+    try {
+      const saved = localStorage.getItem("meridian_med_timetable_v1");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [
+      {
+        id: "tt-1",
+        dayOfWeek: "Monday",
+        timeSlot: "08:00 - 10:00",
+        courseId: "biomedical",
+        title: "PBL Case Session & Pathology Plenary",
+        location: "HW Lab 2, Medical Faculty",
+        notes: "Prepare Case 14 objective questions before session.",
+      },
+      {
+        id: "tt-2",
+        dayOfWeek: "Tuesday",
+        timeSlot: "09:00 - 12:00",
+        courseId: "badr_clinical",
+        title: "Clinical Skills OSCE Practice",
+        location: "Clinical Skills Centre, GSH",
+        notes: "Cardiovascular & Respiratory examination check-off.",
+      }
+    ];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("meridian_med_scribe_notes_v1", JSON.stringify(scribeNotes));
+    } catch {}
+  }, [scribeNotes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("meridian_med_timetable_v1", JSON.stringify(timetableSlots));
+    } catch {}
+  }, [timetableSlots]);
   const [wardProcedures, setWardProcedures] = useState<ProcedureItem[]>(() =>
     loadFromStorage(STORAGE_KEYS.wardProcedures, INITIAL_WARD_PROCEDURES)
   );
@@ -2271,6 +2350,12 @@ export default function App() {
     );
   };
 
+  const handleOpenMcqBankFromCourse = (bankTitle: string) => {
+    setJumpMcqBankTitle(bankTitle);
+    setStudyLabInitialTab("exam_sim");
+    setActiveView("study_lab");
+  };
+
   const handleAddCourseUploadUnified = (u: Omit<CourseUpload, "id" | "addedAt">) => {
     const now = Date.now();
     const safeContent = u.content.slice(0, 40000);
@@ -3105,8 +3190,8 @@ export default function App() {
     > = {
       notebook: {
         id: "notebook",
-        label: "Study Notebook",
-        shortLabel: "Notebook",
+        label: "Study Chat",
+        shortLabel: "Study Chat",
         icon: BookOpen,
       },
       cases: {
@@ -3118,34 +3203,48 @@ export default function App() {
       },
       courses: {
         id: "courses",
-        label: "Main Courses",
+        label: "Courses & Blocks",
         shortLabel: "Courses",
         icon: GraduationCap,
       },
       resources_vault: {
         id: "resources_vault",
-        label: "Resources & Past Papers",
-        shortLabel: "Resources",
+        label: "Library & Papers",
+        shortLabel: "Library",
         icon: FolderArchive,
         badge: resourceVault.length > 0 ? resourceVault.length : undefined,
       },
       anatomy: {
         id: "anatomy",
-        label: "3D Anatomy Atlas",
+        label: "3D Anatomy",
         shortLabel: "3D Atlas",
         icon: Box,
       },
       planner: {
         id: "planner",
-        label: "Planner & Tasks",
+        label: "Study Planner",
         shortLabel: "Planner",
         icon: CalendarCheck,
         badge: pendingTaskCount > 0 ? pendingTaskCount : undefined,
       },
+      scribe_lab: {
+        id: "scribe_lab",
+        label: "Scribing Lab",
+        shortLabel: "Scribe Lab",
+        icon: PenTool,
+        badge: scribeNotes.length || undefined,
+      },
+      timetable: {
+        id: "timetable",
+        label: "Timetable & Schedule",
+        shortLabel: "Timetable",
+        icon: Calendar,
+        badge: timetableSlots.length || undefined,
+      },
       recall: {
         id: "recall",
-        label: "Active Recall",
-        shortLabel: "Recall",
+        label: "Flashcards",
+        shortLabel: "Flashcards",
         icon: Layers,
         badge: dueCardCount > 0 ? dueCardCount : undefined,
       },
@@ -3175,8 +3274,8 @@ export default function App() {
       },
       study_lab: {
         id: "study_lab",
-        label: "Study Lab & Timed Exam",
-        shortLabel: "Study Lab",
+        label: "Exams & Quizzes",
+        shortLabel: "Exams",
         icon: GraduationCap,
         badge: weakSpots.filter((w) => !w.resolved).length || undefined,
       },
@@ -3360,8 +3459,6 @@ export default function App() {
 
   const categorizedExtraNav = useMemo(() => {
     const studyLibraryIds = new Set<WorkspaceView>([
-      "courses",
-      "resources_vault",
       "osce_sim",
       "ward_log",
       "pathway_canvas",
@@ -3432,57 +3529,80 @@ export default function App() {
     <div className="flex flex-col h-full bg-[var(--bg-sidebar)] text-[var(--text-primary)] p-2.5 select-none overflow-y-auto transition-colors">
       {/* Top Fixed Actions */}
       <div className="shrink-0 space-y-2 pb-2.5 border-b border-[var(--border-dim)]">
-        <button
-          onClick={handleNewSession}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-dim)] hover:border-[var(--border-bright)] text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[var(--color-accent)]" />
-          New Notebook Chat
-        </button>
-
-        <div className="px-0.5 space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label className="block text-[11px] font-semibold text-[var(--text-muted)]">
-              Study Mission
-            </label>
-            <button
-              type="button"
-              onClick={() => setShowTourModal(true)}
-              className="text-[10.5px] font-semibold text-[var(--color-accent)] hover:underline inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Tour</span>
-            </button>
-          </div>
-          <select
-            value={profile.activeWorkspacePreset || "custom"}
-            onChange={(e) =>
-              handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
-            }
-            className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--color-accent)]"
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={handleNewSession}
+            className="flex-1 flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-[var(--border-dim)] hover:border-[var(--border-bright)] text-[12.5px] font-medium transition-colors whitespace-nowrap cursor-pointer"
           >
-            <option value="custom">
-              🌐 Full Medical Suite (All {DEFAULT_USER_PROFILE.visibleViews.length} Tools)
-            </option>
-            {WORKSPACE_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          {profile.activeWorkspacePreset && profile.activeWorkspacePreset !== "custom" && (
-            <div className="flex items-center justify-between gap-2 px-1 text-[10.5px] text-[var(--text-muted)]">
-              <span>Mission filter active</span>
-              <button
-                type="button"
-                onClick={() => handleApplyPresetFromSidebar("custom")}
-                className="font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
-              >
-                Show all {DEFAULT_USER_PROFILE.visibleViews.length} tools
-              </button>
-            </div>
-          )}
+            <Plus className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+            <span className="truncate">New Chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowQuickUpload(true);
+              setMobileMenuOpen(false);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-[var(--color-accent)] text-white hover:brightness-110 text-[12.5px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload</span>
+          </button>
         </div>
+
+        {/* Simple / All Tools View Mode Switch */}
+        <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={() =>
+              setProfile((p) => ({ ...p, simpleMode: true }))
+            }
+            className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
+              isSimpleMode
+                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Simple View
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setProfile((p) => ({ ...p, simpleMode: false }))
+            }
+            className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
+              !isSimpleMode
+                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            All Tools ({DEFAULT_USER_PROFILE.visibleViews.length})
+          </button>
+        </div>
+
+        {!isSimpleMode && (
+          <div className="px-0.5 space-y-1.5">
+            <label className="block text-[10.5px] font-medium text-[var(--text-muted)]">
+              Study Preset
+            </label>
+            <select
+              value={profile.activeWorkspacePreset || "custom"}
+              onChange={(e) =>
+                handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--color-accent)]"
+            >
+              <option value="custom">
+                All {DEFAULT_USER_PROFILE.visibleViews.length} Study &amp; Clinical Tools
+              </option>
+              {WORKSPACE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Main Navigation Links */}
@@ -3574,10 +3694,16 @@ export default function App() {
           <div className="space-y-1">
             <button
               type="button"
-              onClick={() => setToolsDrawerOpen((o) => !o)}
+              onClick={() => {
+                if (isSimpleMode && !toolsDrawerOpen) {
+                  setToolsDrawerOpen(true);
+                } else {
+                  setToolsDrawerOpen((o) => !o);
+                }
+              }}
               className="w-full flex items-center justify-between px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              <span>Clinical &amp; Library Tools ({extraNavItems.length})</span>
+              <span>{isSimpleMode ? "More Study & Ward Tools" : `Clinical & Library Tools (${extraNavItems.length})`}</span>
               {toolsDrawerOpen ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
@@ -3733,33 +3859,37 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bottom Footer Actions (calm, non-redundant) */}
+      {/* Bottom Footer Actions */}
       <div className="shrink-0 pt-3 mt-3 border-t border-[var(--border-dim)] space-y-1">
-        <button
-          onClick={() => {
-            setBriefingOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-        >
-          <span className="flex items-center gap-2.5">
-            <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
-            Readiness Briefing
-          </span>
-        </button>
+        {!isSimpleMode && (
+          <>
+            <button
+              onClick={() => {
+                setBriefingOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
+                Readiness Briefing
+              </span>
+            </button>
 
-        <button
-          onClick={() => {
-            setToolkitOpen(true);
-            setMobileMenuOpen(false);
-          }}
-          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-        >
-          <span className="flex items-center gap-2.5">
-            <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
-            Clinical Toolkit &amp; OSCE
-          </span>
-        </button>
+            <button
+              onClick={() => {
+                setToolkitOpen(true);
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            >
+              <span className="flex items-center gap-2.5">
+                <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
+                Clinical Toolkit &amp; OSCE
+              </span>
+            </button>
+          </>
+        )}
 
         <div className="pt-1 flex justify-start px-1">
           <PWAInstallButton />
@@ -3872,22 +4002,31 @@ export default function App() {
             </div>
           )}
 
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => setShowQuickUpload(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Upload</span>
+            </button>
+
             <TopBarFocusBadge
               onOpenFocusStats={() => {
                 setStudyLabInitialTab("focus_stats");
                 setActiveView("study_lab");
               }}
             />
+
             {!sidebarOpen && (
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                title="Command Palette (Ctrl/Cmd + K)"
+                title="Search anything (Ctrl/Cmd + K)"
                 className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                <span className="hidden xl:inline">Search</span>
                 <kbd className="hidden sm:inline-block px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[10px] font-mono">
                   ⌘K
                 </kbd>
@@ -3897,7 +4036,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setCommandPaletteOpen(true)}
-                title="Command Palette (Ctrl/Cmd + K)"
+                title="Search anything (Ctrl/Cmd + K)"
                 className="lg:hidden inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-muted)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5" />
@@ -3919,40 +4058,6 @@ export default function App() {
             />
 
             <button
-              type="button"
-              onClick={() => setShowTourModal(true)}
-              title="Interactive Feature Tour & Pro Study Tips"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--color-accent)] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Study Tour</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFloatingVideoOpen((v) => !v)}
-              title="Floating Lecture Video PiP & Frame Capture"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                floatingVideoOpen
-                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Film className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-              <span className="hidden sm:inline">Video PiP</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowThemeModal(true)}
-              title="Cozy themes & accent colors"
-              aria-label="Customize interface themes & colors"
-              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
-            >
-              <Palette className="w-4 h-4" />
-            </button>
-
-            <button
               onClick={toggleDarkLight}
               aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
               className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
@@ -3966,22 +4071,96 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setShortcutsOpen(true)}
-              title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-              className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 cursor-pointer"
+              onClick={() => setHeaderMoreOpen((v) => !v)}
+              aria-label="More options & settings"
+              title="Settings, Themes & Tools"
+              className={`p-1.5 rounded-lg border transition-colors shrink-0 cursor-pointer ${
+                headerMoreOpen
+                  ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                  : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+              }`}
             >
-              <Keyboard className="w-4 h-4" />
+              <MoreHorizontal className="w-4 h-4" />
             </button>
 
-            <button
-              onClick={() => setShowProfileModal(true)}
-              title="Workspace settings & profile"
-              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-              <span className="hidden md:inline max-w-[130px] truncate">{studentDisplay}</span>
-            </button>
+            {headerMoreOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setHeaderMoreOpen(false)}
+                />
+                <div className="absolute right-0 top-full mt-2 w-56 rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] shadow-xl p-1.5 z-50 space-y-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setShowProfileModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    <span className="truncate">Profile &amp; Settings ({studentDisplay})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setProfile((p) => ({ ...p, simpleMode: !isSimpleMode }));
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      <span>{isSimpleMode ? "Switch to All Tools" : "Switch to Simple View"}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setShowThemeModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <Palette className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    <span>Themes &amp; Accent Colors</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setFloatingVideoOpen((v) => !v);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <Film className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    <span>{floatingVideoOpen ? "Hide Video PiP" : "Floating Video PiP"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setShowTourModal(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    <span>App Guide &amp; Tour</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMoreOpen(false);
+                      setShortcutsOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
+                  >
+                    <Keyboard className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    <span>Keyboard Shortcuts</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </header>
 
@@ -4095,6 +4274,9 @@ export default function App() {
               track={track}
               uploads={courseUploads}
               cases={cases}
+              customUWorldBanks={customUWorldBanks}
+              onSaveCustomUWorldBanks={setCustomUWorldBanks}
+              onOpenMcqBank={handleOpenMcqBankFromCourse}
               onAddUpload={handleAddCourseUploadUnified}
               onRenameUpload={handleRenameCourseUploadUnified}
               onUpdateUpload={handleUpdateCourseUploadUnified}
@@ -4281,6 +4463,50 @@ export default function App() {
             />
           )}
 
+          {activeView === "scribe_lab" && (
+            <ScribeLabView
+              profile={profile}
+              notes={scribeNotes}
+              onSaveNotes={setScribeNotes}
+              onSaveToVaultOrCourse={(title, content, courseId, termPeriod, kind) => {
+                handleAddCourseUploadUnified({
+                  title,
+                  content,
+                  courseId,
+                  termPeriod,
+                  kind,
+                });
+                setActiveView("courses");
+              }}
+              onSendToNotebook={(title, content) => {
+                handleAddSource({
+                  title,
+                  content,
+                  kind: "lecture_notes",
+                  systemTag: "cardiovascular",
+                  selected: true,
+                });
+                setActiveView("notebook");
+              }}
+            />
+          )}
+
+          {activeView === "timetable" && (
+            <TimetableOptimizerView
+              profile={profile}
+              timetable={timetableSlots}
+              onSaveTimetable={setTimetableSlots}
+              onAddTasksToPlanner={(newTasks) => {
+                const now = Date.now();
+                setTasks((prev) => [
+                  ...newTasks.map((t, i) => ({ ...t, id: `task-tt-${now}-${i}` })),
+                  ...prev,
+                ]);
+                setActiveView("planner");
+              }}
+            />
+          )}
+
           {activeView === "resources_vault" && (
             <ResourcesVaultView
               profile={profile}
@@ -4366,6 +4592,8 @@ export default function App() {
               cases={cases}
               customUWorldBanks={customUWorldBanks}
               onSaveCustomUWorldBanks={setCustomUWorldBanks}
+              initialSelectedBankTitle={jumpMcqBankTitle}
+              onConsumeInitialBank={() => setJumpMcqBankTitle(null)}
               onSaveCardsToRecall={(title, specialty, cards) =>
                 handleSaveCardsToRecall(title, specialty, cards, true)
               }
@@ -5116,6 +5344,253 @@ export default function App() {
           onOpenFocusTimer={() => {
             setStudyLabInitialTab("focus_stats");
             setActiveView("study_lab");
+          }}
+        />
+        <QuickUploadModal
+          isOpen={showQuickUpload}
+          onClose={() => setShowQuickUpload(false)}
+          profile={profile}
+          cases={cases}
+          onSaveToResourcesAndNotebook={async (files: ExtractedSimpleFile[], manual) => {
+            const addedVault: ResourceVaultItem[] = [];
+            for (const sf of files) {
+              const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const stored = await saveVaultFilePayload(
+                id,
+                sf.file,
+                sf.fullText,
+                sf.pageTexts
+              );
+              addedVault.push({
+                id,
+                vaultId: id,
+                title: sf.title,
+                fileName: sf.fileName,
+                mimeType: sf.mimeType,
+                sizeBytes: sf.sizeBytes,
+                category: sf.suggestedCategory,
+                subjectTag: sf.suggestedSubject,
+                numPages: sf.numPages,
+                bookmarks: stored ? sf.bookmarks?.slice(0, 120) : sf.bookmarks,
+                previewText: stored ? sf.previewText.slice(0, 1800) : sf.previewText,
+                hasIndexedDbBlob: stored,
+                isScannedPdf: sf.isScannedPdf,
+                addedAt: Date.now(),
+              });
+              const content = sf.fullText || sf.previewText;
+              if (content.trim().length > 20) {
+                handleAddSource({
+                  title: sf.title.slice(0, 80),
+                  kind: "lecture_notes",
+                  systemTag: "all",
+                  vaultId: id,
+                  pageCount: sf.numPages,
+                  selected: true,
+                  content: content.slice(0, 24000),
+                });
+              }
+            }
+            if (manual) {
+              const id = `res-${Date.now()}`;
+              addedVault.push({
+                id,
+                title: manual.title,
+                fileName: `${manual.title.slice(0, 30)}.txt`,
+                mimeType: "text/plain",
+                sizeBytes: manual.content.length,
+                category: "lecture_notes",
+                subjectTag: "General",
+                previewText: manual.content.slice(0, 3000),
+                aiSummary: manual.content,
+                hasIndexedDbBlob: false,
+                addedAt: Date.now(),
+              });
+              handleAddSource({
+                title: manual.title.slice(0, 80),
+                kind: "lecture_notes",
+                systemTag: "all",
+                selected: true,
+                content: manual.content.slice(0, 24000),
+              });
+            }
+            if (addedVault.length > 0) {
+              handleSaveResourceVaultUnified([...addedVault, ...resourceVault]);
+              pushToast(
+                `Saved ${addedVault.length} file${addedVault.length === 1 ? "" : "s"} to Library & Study Chat!`
+              );
+            }
+          }}
+          onSaveToCourse={async (courseId, termPeriod, kind, files, manual, options) => {
+            let resolvedCaseId = options?.caseId;
+            if (!resolvedCaseId && options?.newCaseTitle?.trim()) {
+              const cleanTitle = options.newCaseTitle.trim();
+              const newCaseId = `case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const createdCase: ClinicalCase = {
+                id: newCaseId,
+                title: cleanTitle,
+                blockWeek: options.blockWeek || "Week 1",
+                systemTag: "cardiovascular",
+                courseId,
+                termPeriod,
+                priority: "high",
+                patientVignette: `Case folder and notes for ${cleanTitle}.`,
+                learningObjectives: [
+                  {
+                    id: `lo-${Date.now()}-1`,
+                    text: `Master clinical approach, pathophysiology, and management for ${cleanTitle}`,
+                    mastered: false,
+                  },
+                ],
+                slideSummaries: [`Uploaded notes compiled for ${cleanTitle}`],
+                teachingPlan: `Review uploaded notes and test learning objectives for ${cleanTitle}.`,
+                examPrepStrategy: `High-yield exam focus for ${getCourseMeta(courseId, profile).shortTitle}.`,
+                ambossPearls: [],
+                uctContext: `${getCourseMeta(courseId, profile).title}`,
+                createdAt: Date.now(),
+              };
+              setCases((prev) => [createdCase, ...prev]);
+              resolvedCaseId = newCaseId;
+            }
+
+            for (const sf of files) {
+              const id = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const saved = await saveVaultFilePayload(id, sf.file, sf.fullText, sf.pageTexts);
+              handleAddCourseUploadUnified({
+                courseId,
+                termPeriod,
+                kind,
+                caseId: resolvedCaseId,
+                title: sf.title,
+                content: (sf.fullText || sf.previewText || "").slice(0, 40000),
+                vaultId: saved ? id : undefined,
+                fileName: sf.fileName,
+                mimeType: sf.mimeType,
+                sizeBytes: sf.sizeBytes,
+                numPages: sf.numPages,
+                bookmarks: sf.bookmarks?.slice(0, 120),
+              });
+            }
+            if (manual) {
+              handleAddCourseUploadUnified({
+                courseId,
+                termPeriod,
+                kind,
+                caseId: resolvedCaseId,
+                title: manual.title,
+                content: manual.content.slice(0, 40000),
+              });
+            }
+          }}
+          onBuildCasesFromText={async (combinedText, courseId, termPeriod) => {
+            const resp = await fetch("/api/ai/sort-cases", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                slidesText: combinedText,
+                objectivesText: "",
+                track,
+                courseId,
+                termPeriod,
+                profile,
+              }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+              pushToast(data.error || "Could not build cases from upload.");
+              return;
+            }
+            const now = Date.now();
+            const formatted: ClinicalCase[] = (data.cases || []).map((raw: any, idx: number) => ({
+              id: `case-${now}-${idx}`,
+              title: raw.title || `Case ${idx + 1}`,
+              blockWeek: raw.blockWeek || "Week 1",
+              systemTag: (raw.systemTag as Exclude<BodySystemId, "all">) || "cardiovascular",
+              courseId,
+              termPeriod,
+              priority: raw.priority === "medium" || raw.priority === "standard" ? raw.priority : "high",
+              patientVignette: raw.patientVignette || "",
+              learningObjectives: (raw.learningObjectives || []).map((t: string, oi: number) => ({
+                id: `obj-${now}-${idx}-${oi}`,
+                text: t,
+                mastered: false,
+              })),
+              slideSummaries: raw.slideSummaries || [],
+              teachingPlan: raw.teachingPlan || "",
+              examPrepStrategy: raw.examPrepStrategy || "",
+              ambossPearls: raw.ambossPearls || [],
+              uctContext: raw.uctContext || "",
+              createdAt: now + idx,
+            }));
+            if (formatted.length > 0) {
+              setCases((prev) => [...formatted, ...prev]);
+              setActiveView("cases");
+              pushToast(`Built ${formatted.length} clinical case${formatted.length === 1 ? "" : "s"}!`);
+            }
+          }}
+          onSaveMcqBank={async (courseId: CourseId, termPeriod, files, manual) => {
+            const updated = [...customUWorldBanks];
+            let totalQuestions = 0;
+            const courseLabel = getCourseMeta(courseId, profile).shortTitle;
+
+            for (const sf of files) {
+              const rawText = (await sf.file.text().catch(() => "")) || sf.fullText || sf.previewText;
+              const parsed = parseClaudeMcqBank(rawText, sf.fileName || sf.title);
+              if (parsed.questions.length > 0) {
+                const nextBank: CustomUWorldBank = {
+                  title: parsed.title || sf.title,
+                  system: courseLabel,
+                  courseId,
+                  termPeriod,
+                  createdAt: Date.now(),
+                  questions: parsed.questions.map((q) => ({
+                    id: q.id,
+                    system: courseLabel,
+                    vignette: q.vignette,
+                    question: q.question,
+                    options: q.options,
+                    explanation: q.explanation,
+                    educationalObjective: q.educationalObjective,
+                  })),
+                };
+                const idx = updated.findIndex((b) => b.title === nextBank.title);
+                if (idx >= 0) updated[idx] = nextBank;
+                else updated.unshift(nextBank);
+                totalQuestions += parsed.questions.length;
+              }
+            }
+
+            if (manual && manual.content.trim()) {
+              const parsed = parseClaudeMcqBank(manual.content, manual.title);
+              if (parsed.questions.length > 0) {
+                const nextBank: CustomUWorldBank = {
+                  title: manual.title || parsed.title,
+                  system: courseLabel,
+                  courseId,
+                  termPeriod,
+                  createdAt: Date.now(),
+                  questions: parsed.questions.map((q) => ({
+                    id: q.id,
+                    system: courseLabel,
+                    vignette: q.vignette,
+                    question: q.question,
+                    options: q.options,
+                    explanation: q.explanation,
+                    educationalObjective: q.educationalObjective,
+                  })),
+                };
+                const idx = updated.findIndex((b) => b.title === nextBank.title);
+                if (idx >= 0) updated[idx] = nextBank;
+                else updated.unshift(nextBank);
+                totalQuestions += parsed.questions.length;
+              }
+            }
+
+            if (totalQuestions > 0) {
+              setCustomUWorldBanks(updated);
+              pushToast(`Imported ${totalQuestions} MCQs into ${courseLabel} Q-Bank!`);
+            } else {
+              pushToast("No structured MCQ questions found in that file or text.");
+            }
           }}
         />
       </div>

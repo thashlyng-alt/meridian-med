@@ -66,13 +66,14 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
     "medical_genetics",
     "immunology_lab",
     "renal_physiology",
+    "scribe_lab",
+    "timetable",
   ],
 
   defaultView: "notebook",
   courseOrder: [
     "biomedical",
     "ihs",
-    "badr_core",
     "badr_clinical",
     "badr_family",
     "badr_isixhosa",
@@ -80,6 +81,7 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   ],
   activeWorkspacePreset: "custom",
   notebookLayout: "sources_chat",
+  simpleMode: true,
   quickPrompts: [
     {
       id: "qp-amboss",
@@ -140,7 +142,7 @@ export const WORKSPACE_PRESETS: Array<{
       "planner",
       "arcade",
     ],
-    courseOrder: ["ihs", "badr_core", "badr_clinical", "badr_family", "badr_isixhosa", "badr_afrikaans"],
+    courseOrder: ["ihs", "badr_clinical", "badr_family", "badr_isixhosa", "badr_afrikaans"],
     tutorPersona: "mnemonic_coach",
     track: "uct_preclin",
   },
@@ -150,7 +152,7 @@ export const WORKSPACE_PRESETS: Array<{
     description: "Puts Cases, WardLog, Diagnostics & Study Notebook first for clerkships",
     defaultView: "cases",
     visibleViews: ["cases", "notebook", "ward_log", "resources_vault", "diagnostics_lab", "planner", "recall", "courses", "anatomy", "arcade"],
-    courseOrder: ["badr_clinical", "badr_family", "ihs", "badr_isixhosa", "badr_afrikaans", "badr_core"],
+    courseOrder: ["badr_clinical", "badr_family", "ihs", "badr_isixhosa", "badr_afrikaans"],
     tutorPersona: "amboss_attending",
     track: "uct_clinical",
   },
@@ -160,7 +162,7 @@ export const WORKSPACE_PRESETS: Array<{
     description: "Opens to Clinical Skills, OSCE Sim, Diagnostics & Languages first",
     defaultView: "courses",
     visibleViews: ["courses", "osce_sim", "diagnostics_lab", "ward_log", "resources_vault", "notebook", "cases", "recall", "planner", "anatomy", "arcade"],
-    courseOrder: ["badr_clinical", "badr_isixhosa", "badr_afrikaans", "badr_family", "badr_core", "ihs"],
+    courseOrder: ["badr_clinical", "badr_isixhosa", "badr_afrikaans", "badr_family", "ihs"],
     tutorPersona: "socratic_registrar",
     track: "uct_final",
   },
@@ -170,7 +172,7 @@ export const WORKSPACE_PRESETS: Array<{
     description: "Leads with Active Recall, Past Papers, Cases & Notebook resets",
     defaultView: "recall",
     visibleViews: ["recall", "resources_vault", "notebook", "cases", "planner", "arcade", "courses", "anatomy"],
-    courseOrder: ["ihs", "badr_clinical", "badr_core", "badr_family", "badr_isixhosa", "badr_afrikaans"],
+    courseOrder: ["ihs", "badr_clinical", "badr_family", "badr_isixhosa", "badr_afrikaans"],
     tutorPersona: "study_buddy",
     track: "uct_clinical",
   },
@@ -398,12 +400,7 @@ export const COURSE_META: Record<
     subtitle: "SA District Health System · Epidemiology & Biostats · Social Determinants",
     code: "HUB / PPH · IHS",
   },
-  badr_core: {
-    title: "BaDR: Becoming a Doctor Core",
-    shortTitle: "BaDR Core",
-    subtitle: "Bioethics & Health Law · Professionalism · Reflective Portfolio & Mentorship",
-    code: "BaDR · Core",
-  },
+
   badr_clinical: {
     title: "Clinical Skills",
     shortTitle: "Clinical Skills",
@@ -719,7 +716,7 @@ Epidemiology & Biostats High-Yield:
   },
   {
     id: "cu-badr-core-1",
-    courseId: "badr_core",
+    courseId: "biomedical",
     kind: "learning_objectives",
     termPeriod: "term1",
     title: "BaDR Bioethics — HPCSA Informed Consent & Confidentiality LOs",

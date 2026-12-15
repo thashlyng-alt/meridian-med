@@ -8,6 +8,8 @@ import {
   BookmarkPlus,
   Box,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Cloud,
   Download,
@@ -41,7 +43,10 @@ import type {
   CourseId,
   CourseResourceKind,
   CourseUpload,
+  CustomUWorldBank,
+  CustomUWorldQuestion,
   ExamTrack,
+  FlashcardDraftInput,
   SpecificTermPeriod,
   TermPeriod,
   UserProfile,
@@ -63,15 +68,18 @@ import {
   type PageTextChunk,
   type VaultBookmark,
 } from "../utils/fileVault";
+import { parseClaudeMcqBank } from "../utils/mcqBankParser";
 import { FileDropzone } from "./FileDropzone";
 import { VisualDocumentViewerModal } from "./VisualDocumentViewerModal";
-import type { FlashcardDraftInput } from "../types";
 
 interface CoursesHubProps {
   profile: UserProfile;
   track: ExamTrack;
   uploads: CourseUpload[];
   cases: ClinicalCase[];
+  customUWorldBanks?: CustomUWorldBank[];
+  onSaveCustomUWorldBanks?: (banks: CustomUWorldBank[]) => void;
+  onOpenMcqBank?: (bankTitle: string, courseId: CourseId) => void;
   onAddUpload: (u: Omit<CourseUpload, "id" | "addedAt">) => void;
   onRenameUpload?: (id: string, newTitle: string) => void;
   onUpdateUpload?: (
@@ -182,6 +190,9 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   track,
   uploads,
   cases,
+  customUWorldBanks = [],
+  onSaveCustomUWorldBanks,
+  onOpenMcqBank,
   onAddUpload,
   onRenameUpload,
   onUpdateUpload,
@@ -198,13 +209,14 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [kindFilter, setKindFilter] = useState<CourseResourceKind | "all">(
     "all"
   );
+  const [caseFilter, setCaseFilter] = useState<string>("all");
   const [deselectedIds, setDeselectedIds] = useState<Record<string, boolean>>(
     {}
   );
   const [editingUploadId, setEditingUploadId] = useState<string | null>(null);
   const [editingUploadTitle, setEditingUploadTitle] = useState("");
   const [editingUploadCourse, setEditingUploadCourse] = useState<CourseId>("biomedical");
-  const [editingUploadTerm, setEditingUploadTerm] = useState<SpecificTermPeriod>("term1");
+  const [editingUploadTerm, setEditingUploadTerm] = useState<SpecificTermPeriod>("Sem 5");
   const [editingUploadKind, setEditingUploadKind] = useState<CourseResourceKind>("lecture_notes");
   const [editingUploadCaseId, setEditingUploadCaseId] = useState<string>("");
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
@@ -213,6 +225,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
   // Upload form & Cloud Picker
   const uploadFormRef = React.useRef<HTMLFormElement | null>(null);
+  const mcqFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
   const [upCourse, setUpCourse] = useState<CourseId>("biomedical");
@@ -225,10 +238,9 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [fileReading, setFileReading] = useState(false);
   const [smartOrganizingQueue, setSmartOrganizingQueue] = useState(false);
 
-  // Inline Case Folder Creation on Upload
+  // Inline Case Folder Creation on Upload (Zero body systems!)
   const [isCreatingNewCase, setIsCreatingNewCase] = useState(false);
   const [newCaseTitle, setNewCaseTitle] = useState("");
-  const [newCaseSystemTag, setNewCaseSystemTag] = useState<Exclude<BodySystemId, "all">>("cardiovascular");
   const [newCaseBlockWeek, setNewCaseBlockWeek] = useState("Week 1");
 
   // Inline Case Folder Creation when Editing Upload
@@ -314,6 +326,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       const uKind = u.kind || "lecture_notes";
       if (termFilter !== "all" && uTerm !== termFilter.toLowerCase()) return false;
       if (kindFilter !== "all" && uKind !== kindFilter) return false;
+      if (caseFilter === "__general__" && u.caseId) return false;
+      if (caseFilter !== "all" && caseFilter !== "__general__" && u.caseId !== caseFilter) {
+        return false;
+      }
       if (
         q &&
         !u.title.toLowerCase().includes(q) &&
@@ -323,7 +339,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       }
       return true;
     });
-  }, [allUploadsForCourse, termFilter, kindFilter, courseSearch]);
+  }, [allUploadsForCourse, termFilter, kindFilter, caseFilter, courseSearch]);
 
   const activeCourseUploads = useMemo(
     () => courseUploads.filter((u) => !deselectedIds[u.id]),
@@ -339,6 +355,16 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       return true;
     });
   }, [cases, activeCourse, termFilter]);
+
+  const courseMcqBanks = useMemo(
+    () => customUWorldBanks.filter((b) => b.courseId === activeCourse),
+    [customUWorldBanks, activeCourse]
+  );
+
+  const unassignedMcqBanks = useMemo(
+    () => customUWorldBanks.filter((b) => !b.courseId),
+    [customUWorldBanks]
+  );
 
   // Epi & Journal Club Evidence metrics
   const epiStats = useMemo(() => {
@@ -426,6 +452,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     setUpCourse(cid);
     setUpCaseId("");
     setKindFilter("all");
+    setCaseFilter("all");
     setStudioResult(null);
     setStudioError(null);
     setOsceHistory([]);
@@ -628,6 +655,80 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
+  const findExplicitCaseMatch = (
+    uploadTitle: string,
+    courseId: CourseId,
+    pool: ClinicalCase[]
+  ): string | undefined => {
+    const lowerTitle = (uploadTitle || "").trim().toLowerCase();
+    if (!lowerTitle) return undefined;
+    const caseNumMatch = lowerTitle.match(/\bcase\s*#?\s*0*(\d+)\b/i);
+    if (caseNumMatch) {
+      const num = caseNumMatch[1];
+      const numRegex = new RegExp(`\\bcase\\s*#?\\s*0*${num}\\b`, "i");
+      const numMatched =
+        pool.find((c) => (!c.courseId || c.courseId === courseId) && numRegex.test(c.title)) ||
+        pool.find((c) => numRegex.test(c.title));
+      if (numMatched) return numMatched.id;
+    }
+    const exactMatch = pool.find((c) => {
+      const cTitle = c.title.trim().toLowerCase();
+      return (
+        cTitle.length >= 6 &&
+        (!c.courseId || c.courseId === courseId) &&
+        (lowerTitle.includes(cTitle) || (cTitle.includes(lowerTitle) && lowerTitle.length >= 6))
+      );
+    });
+    return exactMatch?.id;
+  };
+
+  const handleCourseMcqImport = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !onSaveCustomUWorldBanks) return;
+    setStudioError(null);
+    let totalImported = 0;
+    const updated = [...customUWorldBanks];
+    const targetTerm = termFilter !== "all" ? termFilter : upTerm;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const text = await file.text();
+      const parsed = parseClaudeMcqBank(text, file.name);
+      if (parsed.questions.length > 0) {
+        const bankQuestions: CustomUWorldQuestion[] = parsed.questions.map((q) => ({
+          id: q.id,
+          system: q.system,
+          vignette: q.vignette,
+          question: q.question,
+          options: q.options,
+          explanation: q.explanation,
+          educationalObjective: q.educationalObjective,
+        }));
+        const nextBank: CustomUWorldBank = {
+          title: parsed.title,
+          system: parsed.system,
+          courseId: activeCourse,
+          termPeriod: targetTerm,
+          createdAt: Date.now(),
+          questions: bankQuestions,
+        };
+        const idx = updated.findIndex((b) => b.title === parsed.title);
+        if (idx >= 0) updated[idx] = nextBank;
+        else updated.unshift(nextBank);
+        totalImported += bankQuestions.length;
+      }
+    }
+
+    if (totalImported > 0) {
+      onSaveCustomUWorldBanks(updated);
+      setSortToast(
+        `Imported ${totalImported} MCQs into ${courseMeta.shortTitle} Q-Bank!`
+      );
+    } else {
+      setStudioError("No multiple-choice questions found in that file (.html, .txt, .json, or .md).");
+    }
+    if (mcqFileInputRef.current) mcqFileInputRef.current.value = "";
+  };
+
   const handleSaveUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     const readyQueued = queuedFiles.filter(
@@ -635,46 +736,25 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     );
 
     const newCasesToCreate: ClinicalCase[] = [];
-    const customCaseMap = new Map<string, string>(); // custom title -> case ID
+    const customCaseMap = new Map<string, string>();
 
     const createCaseFolderHelper = (
       caseTitle: string,
       courseId: CourseId,
-      systemOverride?: Exclude<BodySystemId, "all">,
       weekOverride?: string,
       termOverride?: string
     ): ClinicalCase => {
       const cleanTitle = caseTitle.trim();
-      const lower = cleanTitle.toLowerCase();
-      let systemTag: Exclude<BodySystemId, "all"> = systemOverride || "cardiovascular";
-      if (!systemOverride) {
-        if (lower.includes("resp") || lower.includes("lung") || lower.includes("tb") || lower.includes("asthma") || lower.includes("pneumon")) {
-          systemTag = "respiratory";
-        } else if (lower.includes("renal") || lower.includes("kidney") || lower.includes("nephr")) {
-          systemTag = "renal";
-        } else if (lower.includes("haemat") || lower.includes("blood") || lower.includes("anaemia") || lower.includes("leuk") || lower.includes("lymph")) {
-          systemTag = "lymphatic";
-        } else if (lower.includes("neuro") || lower.includes("brain") || lower.includes("stroke") || lower.includes("seiz")) {
-          systemTag = "nervous";
-        } else if (lower.includes("gi") || lower.includes("digest") || lower.includes("liver") || lower.includes("gastro") || lower.includes("hepat")) {
-          systemTag = "digestive";
-        } else if (lower.includes("skin") || lower.includes("derma")) {
-          systemTag = "integumentary";
-        } else if (lower.includes("ortho") || lower.includes("bone") || lower.includes("fracture") || lower.includes("skelet")) {
-          systemTag = "skeletal";
-        }
-      }
-
       const newId = `case-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       return {
         id: newId,
         title: cleanTitle,
         blockWeek: weekOverride || "Week 1",
-        systemTag,
+        systemTag: "cardiovascular",
         courseId,
         termPeriod: termOverride || upTerm || "Sem 5",
         priority: "high",
-        patientVignette: `Patient case vignette and clinical notes for ${cleanTitle}. Dedicated case folder created from course uploads.`,
+        patientVignette: `Case notes and clinical summary for ${cleanTitle}. Dedicated case folder created from course uploads.`,
         learningObjectives: [
           {
             id: `lo-${Date.now()}-1`,
@@ -688,24 +768,22 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           },
         ],
         slideSummaries: [`Uploaded notes & lecture materials compiled for ${cleanTitle}`],
-        teachingPlan: `1. Review uploaded lecture notes.\n2. Synthesize key learning objectives.\n3. Complete clinical case vignettes and recall drills.`,
+        teachingPlan: `1. Review uploaded lecture notes.\n2. Synthesize key learning objectives.\n3. Complete case vignettes and recall drills.`,
         examPrepStrategy: `High-yield topic for ${getCourseMeta(courseId, profile).shortTitle} semester exams and OSCE evaluations.`,
         ambossPearls: [
           `Structure clinical differential diagnosis logically for ${cleanTitle}.`,
           `Pay attention to South African epidemiology and primary care referral triggers.`,
         ],
-        uctContext: `${getCourseMeta(courseId, profile).title} - Dedicated Case Folder`,
+        uctContext: `${getCourseMeta(courseId, profile).title} · Dedicated Case Folder`,
         createdAt: Date.now(),
       };
     };
 
-    // If batch-level new case folder was specified
     let batchNewCaseId: string | undefined;
     if (isCreatingNewCase && newCaseTitle.trim()) {
       const batchCase = createCaseFolderHelper(
         newCaseTitle,
         upCourse,
-        newCaseSystemTag,
         newCaseBlockWeek,
         upTerm
       );
@@ -734,7 +812,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           if (customCaseMap.has(cName)) {
             targetCaseId = customCaseMap.get(cName);
           } else {
-            const indCase = createCaseFolderHelper(cName, targetCourse, undefined, undefined, item.customTermPeriod || upTerm);
+            const indCase = createCaseFolderHelper(
+              cName,
+              targetCourse,
+              undefined,
+              item.customTermPeriod || upTerm
+            );
             newCasesToCreate.push(indCase);
             customCaseMap.set(cName, indCase.id);
             targetCaseId = indCase.id;
@@ -745,22 +828,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           targetCaseId = item.assignedCaseId || undefined;
         } else if (batchNewCaseId) {
           targetCaseId = batchNewCaseId;
+        } else if (upCaseId) {
+          targetCaseId = upCaseId;
         } else {
-          targetCaseId = item.suggestedCaseId || upCaseId || undefined;
-        }
-
-        // Auto-match Case 14 or case number if still unassigned
-        if (!targetCaseId) {
-          const lowerTitle = (item.title || "").toLowerCase();
-          const matchedCase = [...cases, ...newCasesToCreate].find((c) => {
-            const cTitle = c.title.toLowerCase();
-            return (
-              (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
-              (lowerTitle.includes("case 14") && cTitle.includes("anaemia")) ||
-              (lowerTitle.includes("case") && cTitle.includes(lowerTitle.replace(/[^0-9]/g, "")))
-            );
-          });
-          if (matchedCase) targetCaseId = matchedCase.id;
+          targetCaseId =
+            item.suggestedCaseId ||
+            findExplicitCaseMatch(item.title, targetCourse, [...cases, ...newCasesToCreate]);
         }
 
         onAddUpload({
@@ -794,10 +867,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       if (newCasesToCreate.length > 0) {
         onAddCases(newCasesToCreate);
         setSortToast(
-          `Created Case Folder "${newCasesToCreate[0].title}" & saved ${readyQueued.length} file(s) into it!`
+          `Created Case Folder "${newCasesToCreate[0].title}" & saved ${readyQueued.length} file(s)!`
         );
       } else {
-        setSortToast(`Saved ${readyQueued.length} file(s) to vault!`);
+        setSortToast(`Saved ${readyQueued.length} file(s) to ${getCourseMeta(upCourse, profile).shortTitle}!`);
       }
 
       setQueuedFiles((prev) => prev.filter((q) => q.status !== "ready"));
@@ -813,18 +886,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
     if (!upTitle.trim() || !upContent.trim()) return;
 
-    let singleCaseId = batchNewCaseId || upCaseId || undefined;
-    if (!singleCaseId) {
-      const lowerTitle = upTitle.toLowerCase();
-      const matchedCase = cases.find((c) => {
-        const cTitle = c.title.toLowerCase();
-        return (
-          (lowerTitle.includes("case 14") && cTitle.includes("14")) ||
-          (lowerTitle.includes("case 14") && cTitle.includes("anaemia"))
-        );
-      });
-      if (matchedCase) singleCaseId = matchedCase.id;
-    }
+    const singleCaseId =
+      batchNewCaseId ||
+      upCaseId ||
+      findExplicitCaseMatch(upTitle, upCourse, [...cases, ...newCasesToCreate]);
 
     if (newCasesToCreate.length > 0) {
       onAddCases(newCasesToCreate);
@@ -1162,7 +1227,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               </p>
             </div>
             <span className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
-              UCT MBChB Unified Course Hub
+              Courses &amp; Blocks
             </span>
           </div>
 
@@ -1173,6 +1238,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               const active = activeCourse === cid;
               const upCount = uploads.filter((u) => u.courseId === cid).length;
               const caseCount = cases.filter((c) => c.courseId === cid).length;
+              const bankCount = customUWorldBanks.filter((b) => b.courseId === cid).length;
               return (
                 <button
                   key={cid}
@@ -1190,7 +1256,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     {meta.shortTitle}
                   </span>
                   <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
-                    {upCount}/{caseCount}
+                    {upCount}n·{caseCount}c{bankCount > 0 ? `·${bankCount}q` : ""}
                   </span>
                 </button>
               );
@@ -1243,7 +1309,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold">
-                    {courseMeta.shortTitle} Resource Vault
+                    {courseMeta.shortTitle} Materials &amp; Notes
                   </h2>
                   <p className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                     {activeCourseUploads.length} of {courseUploads.length} selected
@@ -1264,10 +1330,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         }
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer transition-colors"
-                      title="Send these notes directly into the Notebook as active sources for the AI"
+                      title="Send selected notes directly into Study Chat as active sources"
                     >
                       <BookOpen className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                      Send to Notebook
+                      Study Chat
                     </button>
                   )}
                   <button
@@ -1297,31 +1363,52 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 </div>
               </div>
 
-              {/* Resource Kind Sub-Filter */}
-              <div className="flex flex-wrap gap-1">
-                <button
-                  onClick={() => setKindFilter("all")}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
-                    kindFilter === "all"
-                      ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  All
-                </button>
-                {COURSE_RESOURCE_KINDS.map((rk) => (
+              {/* Resource Kind & Case Folder Filter */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1">
                   <button
-                    key={rk.id}
-                    onClick={() => setKindFilter(rk.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-medium ${
-                      kindFilter === rk.id
+                    type="button"
+                    onClick={() => setKindFilter("all")}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                      kindFilter === "all"
                         ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {rk.short}
+                    All
                   </button>
-                ))}
+                  {COURSE_RESOURCE_KINDS.map((rk) => (
+                    <button
+                      type="button"
+                      key={rk.id}
+                      onClick={() => setKindFilter(rk.id)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                        kindFilter === rk.id
+                          ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {rk.short}
+                    </button>
+                  ))}
+                </div>
+
+                {courseCases.length > 0 && (
+                  <select
+                    aria-label="Filter materials by case folder"
+                    value={caseFilter}
+                    onChange={(e) => setCaseFilter(e.target.value)}
+                    className="px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-primary)] max-w-[180px]"
+                  >
+                    <option value="all">All Case Folders</option>
+                    <option value="__general__">General Course Notes</option>
+                    {courseCases.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {allUploadsForCourse.length > 0 && (
@@ -1351,17 +1438,28 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 <form
                   ref={uploadFormRef}
                   onSubmit={handleSaveUpload}
-                  className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
+                  className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold block">
-                      Organize &amp; Upload Files (DOCX, PPTX, PDF, Notes)
-                    </span>
-                    {queuedFiles.length > 0 && (
-                      <span className="text-[10.5px] font-mono text-[var(--color-accent)]">
-                        {queuedFiles.filter((q) => q.status === "ready").length}/{queuedFiles.length} ready
+                    <div className="min-w-0">
+                      <span className="text-xs font-semibold block text-[var(--text-primary)]">
+                        Add Material to {getCourseMeta(upCourse, profile).shortTitle}
                       </span>
-                    )}
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {upTerm || "Sem 5"} · {COURSE_RESOURCE_KINDS.find((k) => k.id === upKind)?.short || "Notes"}
+                        {upCaseId && cases.find((c) => c.id === upCaseId)
+                          ? ` · ${cases.find((c) => c.id === upCaseId)?.title}`
+                          : ""}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCloudPicker(true)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer shrink-0"
+                    >
+                      <Cloud className="w-3 h-3" />
+                      <span>Drive</span>
+                    </button>
                   </div>
 
                   {/* Datalist for fast term / semester autocomplete */}
@@ -1375,11 +1473,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     <option value="Year-End" />
                   </datalist>
 
-                  {/* Destination Selectors: Course, Term, Material Type, Clinical Case */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="space-y-0.5">
-                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                        Course
+                  {/* Clear 2x2 destination grid — zero hidden accordions or body systems */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)]">
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-[var(--text-muted)] block">
+                        1. Course
                       </label>
                       <select
                         aria-label="Destination course"
@@ -1389,7 +1487,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           setUpCourse(nextC);
                           setUpCaseId("");
                         }}
-                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
                       >
                         {allCourses.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -1399,41 +1497,23 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       </select>
                     </div>
 
-                    <div className="space-y-0.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                          Semester / Period (Editable)
-                        </label>
-                      </div>
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-[var(--text-muted)] block">
+                        2. Block / Semester
+                      </label>
                       <input
                         type="text"
                         list="common-term-suggestions"
                         value={upTerm}
                         onChange={(e) => setUpTerm(e.target.value)}
-                        placeholder="e.g. Sem 5, Semester 1, Block 3..."
-                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                        placeholder="e.g. Sem 5, Block 3..."
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
                       />
-                      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
-                        {["Sem 5", "Sem 6", "Semester 1", "Semester 2"].map((suggestion) => (
-                          <button
-                            type="button"
-                            key={suggestion}
-                            onClick={() => setUpTerm(suggestion)}
-                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-medium border cursor-pointer ${
-                              upTerm.toLowerCase() === suggestion.toLowerCase()
-                                ? "bg-[var(--color-accent-soft)] border-[var(--color-accent)] text-[var(--color-accent)]"
-                                : "bg-[var(--bg-surface)] border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                            }`}
-                          >
-                            {suggestion}
-                          </button>
-                        ))}
-                      </div>
                     </div>
 
-                    <div className="space-y-0.5">
-                      <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                        Material Type
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-[var(--text-muted)] block">
+                        3. Material Type
                       </label>
                       <select
                         aria-label="Material type"
@@ -1441,7 +1521,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         onChange={(e) =>
                           setUpKind(e.target.value as CourseResourceKind)
                         }
-                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                        className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
                       >
                         {COURSE_RESOURCE_KINDS.map((k) => (
                           <option key={k.id} value={k.id}>
@@ -1451,10 +1531,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       </select>
                     </div>
 
-                    <div className="space-y-0.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-medium text-[var(--text-muted)] block">
-                          Case Folder (Optional)
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[10.5px] font-medium text-[var(--text-muted)] block">
+                          4. Case Folder
                         </label>
                         <button
                           type="button"
@@ -1466,52 +1546,29 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               setUpCaseId("");
                             }
                           }}
-                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
+                          className="text-[10.5px] font-semibold text-[var(--color-accent)] hover:underline cursor-pointer"
                         >
-                          <FolderKanban className="w-3 h-3" />
-                          {isCreatingNewCase ? "Choose existing" : "+ New Case Folder"}
+                          {isCreatingNewCase ? "Choose existing" : "+ New Case"}
                         </button>
                       </div>
 
                       {isCreatingNewCase ? (
-                        <div className="p-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--color-accent)]/50 space-y-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              autoFocus
-                              value={newCaseTitle}
-                              onChange={(e) => setNewCaseTitle(e.target.value)}
-                              placeholder="New Case Folder Name (e.g. Case 14: Anaemia)"
-                              className="w-full px-2 py-1 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium outline-none focus:border-[var(--color-accent)]"
-                            />
-                          </div>
-                          <div className="grid grid-cols-2 gap-1 text-[10px]">
-                            <select
-                              aria-label="New case organ system"
-                              value={newCaseSystemTag}
-                              onChange={(e) => setNewCaseSystemTag(e.target.value as Exclude<BodySystemId, "all">)}
-                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)]"
-                            >
-                              <option value="cardiovascular">Cardiovascular</option>
-                              <option value="lymphatic">Lymphatic &amp; Haematology</option>
-                              <option value="respiratory">Respiratory</option>
-                              <option value="renal">Renal</option>
-                              <option value="nervous">Nervous</option>
-                              <option value="digestive">Digestive</option>
-                              <option value="skeletal">Musculoskeletal</option>
-                              <option value="integumentary">Integumentary</option>
-                            </select>
-                            <input
-                              type="text"
-                              value={newCaseBlockWeek}
-                              onChange={(e) => setNewCaseBlockWeek(e.target.value)}
-                              placeholder="Block / Week (e.g. Week 1)"
-                              className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)]"
-                            />
-                          </div>
-                          <p className="text-[9.5px] text-[var(--text-muted)] leading-tight">
-                            Creates a dedicated folder in Cases &amp; LOs and links uploaded notes to it.
-                          </p>
+                        <div className="space-y-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={newCaseTitle}
+                            onChange={(e) => setNewCaseTitle(e.target.value)}
+                            placeholder="Case Folder Name (e.g. Case 14: Anaemia)"
+                            className="w-full px-2 py-1.5 rounded-lg border border-[var(--color-accent)] bg-[var(--bg-elevated)] text-xs font-medium outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={newCaseBlockWeek}
+                            onChange={(e) => setNewCaseBlockWeek(e.target.value)}
+                            placeholder="Block / Week (e.g. Week 1)"
+                            className="w-full px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px]"
+                          />
                         </div>
                       ) : (
                         <select
@@ -1524,17 +1581,17 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               setUpCaseId(e.target.value);
                             }
                           }}
-                          className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px]"
+                          className="w-full px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
                         >
-                          <option value="">No specific case (Course notes)</option>
-                          <option value="__new__">✨ + Create New Case Folder...</option>
+                          <option value="">General course notes (no case)</option>
+                          <option value="__new__">+ Create New Case Folder...</option>
                           {cases.some((c) => !c.courseId || c.courseId === upCourse) && (
                             <optgroup label={`${getCourseMeta(upCourse, profile).shortTitle} Cases`}>
                               {cases
                                 .filter((c) => !c.courseId || c.courseId === upCourse)
                                 .map((c) => (
                                   <option key={c.id} value={c.id}>
-                                    📁 {c.title}
+                                    {c.title}
                                   </option>
                                 ))}
                             </optgroup>
@@ -1545,7 +1602,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 .filter((c) => c.courseId && c.courseId !== upCourse)
                                 .map((c) => (
                                   <option key={c.id} value={c.id}>
-                                    📁 {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
+                                    {c.title} ({getCourseMeta(c.courseId!, profile).shortTitle})
                                   </option>
                                 ))}
                             </optgroup>
@@ -1646,71 +1703,76 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               </button>
                             </div>
 
-                            {/* Case Folder Assignment per Queued File */}
-                            <div className="flex items-center gap-1.5 flex-wrap pt-0.5 border-t border-[var(--border-dim)]/50">
-                              <span className="text-[10px] text-[var(--text-muted)] flex items-center gap-1 shrink-0 font-medium">
-                                <FolderKanban className="w-3 h-3 text-[var(--color-accent)]" />
-                                Case Folder:
-                              </span>
-                              <select
-                                aria-label={`Case folder for ${qf.fileName}`}
-                                value={
-                                  qf.assignedCaseId ??
-                                  (isCreatingNewCase && newCaseTitle.trim()
-                                    ? "__batch_new__"
-                                    : upCaseId || "")
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setQueuedFiles((prev) =>
-                                    prev.map((item) =>
-                                      item.localId === qf.localId
-                                        ? { ...item, assignedCaseId: val }
-                                        : item
-                                    )
-                                  );
-                                }}
-                                className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px] max-w-[200px] truncate"
-                              >
-                                {isCreatingNewCase && newCaseTitle.trim() && (
-                                  <option value="__batch_new__">
-                                    📁 {newCaseTitle.trim()} (New Folder)
-                                  </option>
-                                )}
-                                {upCaseId && (
-                                  <option value={upCaseId}>
-                                    📁 {cases.find((c) => c.id === upCaseId)?.title || "Selected Case"}
-                                  </option>
-                                )}
-                                <option value="">No specific case</option>
-                                <option value="__custom_new__">✨ + New Folder for this note...</option>
-                                <optgroup label="Existing Cases">
-                                  {cases.map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                      📁 {c.title}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              </select>
-
-                              {qf.assignedCaseId === "__custom_new__" && (
-                                <input
-                                  type="text"
-                                  value={qf.customCaseName || ""}
-                                  onChange={(e) =>
+                            {/* Optional Case Folder & Type override */}
+                            <details className="text-[10.5px] text-[var(--text-muted)]">
+                              <summary className="cursor-pointer select-none hover:text-[var(--text-primary)]">
+                                {COURSE_RESOURCE_KINDS.find((k) => k.id === qf.kind)?.short || "Notes"}
+                                {qf.assignedCaseId && cases.find((c) => c.id === qf.assignedCaseId)
+                                  ? ` · ${cases.find((c) => c.id === qf.assignedCaseId)?.title}`
+                                  : ""}
+                                {" · Change folder/type"}
+                              </summary>
+                              <div className="flex items-center gap-1.5 flex-wrap pt-1.5">
+                                <select
+                                  aria-label={`Case folder for ${qf.fileName}`}
+                                  value={
+                                    qf.assignedCaseId ??
+                                    (isCreatingNewCase && newCaseTitle.trim()
+                                      ? "__batch_new__"
+                                      : upCaseId || "")
+                                  }
+                                  onChange={(e) => {
+                                    const val = e.target.value;
                                     setQueuedFiles((prev) =>
                                       prev.map((item) =>
                                         item.localId === qf.localId
-                                          ? { ...item, customCaseName: e.target.value }
+                                          ? { ...item, assignedCaseId: val }
                                           : item
                                       )
-                                    )
-                                  }
-                                  placeholder="Type folder name (e.g. Case 14)..."
-                                  className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] bg-[var(--bg-canvas)] text-[10px] flex-1 min-w-[140px]"
-                                />
-                              )}
-                            </div>
+                                    );
+                                  }}
+                                  className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10px] max-w-[200px] truncate"
+                                >
+                                  {isCreatingNewCase && newCaseTitle.trim() && (
+                                    <option value="__batch_new__">
+                                      {newCaseTitle.trim()} (New Folder)
+                                    </option>
+                                  )}
+                                  {upCaseId && (
+                                    <option value={upCaseId}>
+                                      {cases.find((c) => c.id === upCaseId)?.title || "Selected Case"}
+                                    </option>
+                                  )}
+                                  <option value="">No specific case</option>
+                                  <option value="__custom_new__">+ New Folder for this note...</option>
+                                  <optgroup label="Existing Cases">
+                                    {cases.map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.title}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                </select>
+
+                                {qf.assignedCaseId === "__custom_new__" && (
+                                  <input
+                                    type="text"
+                                    value={qf.customCaseName || ""}
+                                    onChange={(e) =>
+                                      setQueuedFiles((prev) =>
+                                        prev.map((item) =>
+                                          item.localId === qf.localId
+                                            ? { ...item, customCaseName: e.target.value }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    placeholder="Folder name (e.g. Case 14)..."
+                                    className="px-1.5 py-0.5 rounded border border-[var(--color-accent)] bg-[var(--bg-canvas)] text-[10px] flex-1 min-w-[140px]"
+                                  />
+                                )}
+                              </div>
+                            </details>
                             <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)] tabular-nums">
                               <span className="truncate">
                                 {qf.fileName} · {formatBytes(qf.sizeBytes)}
@@ -2033,23 +2095,6 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                   <p className="text-xs font-semibold truncate flex-1">
                                     {u.title}
                                   </p>
-                                  {!u.caseId && (u.title.toLowerCase().includes("case 14") || u.title.toLowerCase().includes("anaemia")) && (
-                                    <button
-                                      type="button"
-                                      title="Auto-link to Case 14"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        const targetCase = cases.find((c) => c.title.toLowerCase().includes("14") || c.title.toLowerCase().includes("anaemia"));
-                                        if (targetCase && onUpdateUpload) {
-                                          onUpdateUpload(u.id, { caseId: targetCase.id });
-                                          setSortToast(`Linked ${u.title} to ${targetCase.title}!`);
-                                        }
-                                      }}
-                                      className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/40 text-[var(--color-accent)] font-semibold hover:brightness-105 cursor-pointer shrink-0"
-                                    >
-                                      ⚡ Link Case 14
-                                    </button>
-                                  )}
                                   {(onUpdateUpload || onRenameUpload) && (
                                     <button
                                       type="button"
@@ -2059,7 +2104,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                         setEditingUploadId(u.id);
                                         setEditingUploadTitle(u.title);
                                         setEditingUploadCourse(u.courseId);
-                                        setEditingUploadTerm(u.termPeriod || "term1");
+                                        setEditingUploadTerm(u.termPeriod || "Sem 5");
                                         setEditingUploadKind(u.kind || "lecture_notes");
                                         setEditingUploadCaseId(u.caseId || "");
                                       }}
@@ -2287,27 +2332,70 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               {answeredQ}/{totalQ} answered · {correctQ} correct
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onSaveCardsToRecall(
-                                `${courseMeta.shortTitle} Quiz Pearls`,
-                                courseMeta.title,
-                                studioResult.questions.map((q) => ({
-                                  front: `${courseMeta.shortTitle} Quiz: ${q.stem}`,
-                                  back: `Answer: ${q.options[q.correctIndex] || ""}\n\n${q.explanation}`,
-                                  clinicalPearl: q.explanation,
-                                  highYieldTag: `${courseMeta.shortTitle} Practice`,
-                                }))
-                              );
-                              setStudioActionMsg(`Saved ${totalQ} quiz cards to Recall!`);
-                              window.setTimeout(() => setStudioActionMsg(null), 2600);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap"
-                          >
-                            <BookmarkPlus className="w-3.5 h-3.5" />
-                            Save Quiz to Recall
-                          </button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {onSaveCustomUWorldBanks && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const bankQuestions: CustomUWorldQuestion[] =
+                                    studioResult.questions.map((q, idx) => ({
+                                      id: `cqb-${Date.now()}-${idx}`,
+                                      system: courseMeta.shortTitle,
+                                      vignette: "",
+                                      question: q.stem,
+                                      options: q.options.map((opt, oi) => ({
+                                        id: String.fromCharCode(65 + oi),
+                                        text: opt,
+                                        isCorrect: oi === q.correctIndex,
+                                      })),
+                                      explanation: q.explanation,
+                                      educationalObjective: `${courseMeta.shortTitle} · ${studioResult.title}`,
+                                    }));
+                                  const nextBank: CustomUWorldBank = {
+                                    title: studioResult.title,
+                                    system: courseMeta.shortTitle,
+                                    courseId: activeCourse,
+                                    termPeriod: termFilter === "all" ? upTerm : termFilter,
+                                    createdAt: Date.now(),
+                                    questions: bankQuestions,
+                                  };
+                                  onSaveCustomUWorldBanks([
+                                    nextBank,
+                                    ...customUWorldBanks.filter((b) => b.title !== nextBank.title),
+                                  ]);
+                                  setStudioActionMsg(
+                                    `Saved ${totalQ} MCQs to ${courseMeta.shortTitle} Q-Bank!`
+                                  );
+                                  window.setTimeout(() => setStudioActionMsg(null), 2600);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                                Save to Q-Bank
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveCardsToRecall(
+                                  `${courseMeta.shortTitle} Quiz Pearls`,
+                                  courseMeta.title,
+                                  studioResult.questions.map((q) => ({
+                                    front: `${courseMeta.shortTitle} Quiz: ${q.stem}`,
+                                    back: `Answer: ${q.options[q.correctIndex] || ""}\n\n${q.explanation}`,
+                                    clinicalPearl: q.explanation,
+                                    highYieldTag: `${courseMeta.shortTitle} Practice`,
+                                  }))
+                                );
+                                setStudioActionMsg(`Saved ${totalQ} quiz cards to Recall!`);
+                                window.setTimeout(() => setStudioActionMsg(null), 2600);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                            >
+                              <BookmarkPlus className="w-3.5 h-3.5" />
+                              Save to Recall
+                            </button>
+                          </div>
                         </div>
                       );
                     })()}
@@ -2468,6 +2556,142 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                 ) : null}
               </div>
             )}
+
+            {/* Course MCQ Banks & Quizzes */}
+            <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-semibold">
+                    {courseMeta.shortTitle} MCQ Banks &amp; Quizzes
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Practice questions saved or imported for this course
+                  </p>
+                </div>
+                {onSaveCustomUWorldBanks && (
+                  <>
+                    <input
+                      ref={mcqFileInputRef}
+                      type="file"
+                      multiple
+                      accept=".html,.htm,.txt,.json,.md"
+                      onChange={(e) => void handleCourseMcqImport(e.target.files)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => mcqFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                      Import MCQ Bank
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {courseMcqBanks.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No MCQ banks assigned to {courseMeta.shortTitle} yet. Import an HTML/TXT/JSON MCQ file or generate a quiz above and click &ldquo;Save to Q-Bank&rdquo;.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {courseMcqBanks.map((bank) => (
+                    <div
+                      key={bank.title}
+                      className="p-3 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold truncate text-[var(--text-primary)]">
+                          {bank.title}
+                        </p>
+                        <p className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
+                          {bank.questions.length} MCQs
+                          {bank.termPeriod ? ` · ${getTermMeta(bank.termPeriod, profile).short}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onSaveCustomUWorldBanks && (
+                          <select
+                            aria-label={`Assign course for ${bank.title}`}
+                            value={bank.courseId || activeCourse}
+                            onChange={(e) => {
+                              const nextCid = e.target.value as CourseId;
+                              onSaveCustomUWorldBanks(
+                                customUWorldBanks.map((b) =>
+                                  b.title === bank.title ? { ...b, courseId: nextCid } : b
+                                )
+                              );
+                              setSortToast(`Moved "${bank.title}" to ${getCourseMeta(nextCid, profile).shortTitle}`);
+                            }}
+                            className="px-1.5 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px]"
+                          >
+                            {allCourses.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.shortTitle}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {onOpenMcqBank && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenMcqBank(bank.title, activeCourse)}
+                            className="px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110 whitespace-nowrap cursor-pointer"
+                          >
+                            Practice
+                          </button>
+                        )}
+                        {onSaveCustomUWorldBanks && (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${bank.title}`}
+                            onClick={() =>
+                              onSaveCustomUWorldBanks(
+                                customUWorldBanks.filter((b) => b.title !== bank.title)
+                              )
+                            }
+                            className="p-1 text-[var(--text-muted)] hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {unassignedMcqBanks.length > 0 && onSaveCustomUWorldBanks && (
+                <div className="pt-2 border-t border-[var(--border-dim)] space-y-1.5">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Unassigned MCQ Banks ({unassignedMcqBanks.length}) — link to {courseMeta.shortTitle}:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {unassignedMcqBanks.slice(0, 6).map((b) => (
+                      <button
+                        key={b.title}
+                        type="button"
+                        onClick={() => {
+                          onSaveCustomUWorldBanks(
+                            customUWorldBanks.map((item) =>
+                              item.title === b.title
+                                ? { ...item, courseId: activeCourse }
+                                : item
+                            )
+                          );
+                          setSortToast(`Linked "${b.title}" to ${courseMeta.shortTitle}`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 text-[var(--color-accent)]" />
+                        <span className="truncate max-w-[160px]">{b.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* RIGHT 7 cols: Course Cases for Term + Interactive Practical Lab + Roleplay */}
@@ -2538,16 +2762,21 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                         </p>
 
                         {attachedUploads.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {attachedUploads.map((au) => (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-[var(--text-muted)]">
+                            {attachedUploads.slice(0, 6).map((au) => (
                               <span
                                 key={au.id}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px] text-[var(--text-primary)]"
+                                className="inline-flex items-center gap-1 truncate max-w-[200px]"
                               >
-                                <Paperclip className="w-2.5 h-2.5 text-[var(--color-accent)]" />
-                                <span className="truncate max-w-[160px]">{au.title}</span>
+                                <Paperclip className="w-3 h-3 text-[var(--color-accent)] shrink-0" />
+                                <span className="truncate">{au.title}</span>
                               </span>
                             ))}
+                            {attachedUploads.length > 6 && (
+                              <span className="font-mono text-[10.5px] text-[var(--color-accent)]">
+                                +{attachedUploads.length - 6} more
+                              </span>
+                            )}
                           </div>
                         )}
 
@@ -2555,10 +2784,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenCaseInNotebook(c)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110 whitespace-nowrap cursor-pointer"
                           >
                             <BookOpen className="w-3 h-3" />
-                            Study in Notebook
+                            Study Chat
                           </button>
                           <button
                             type="button"
@@ -2570,16 +2799,16 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 text: `${c.title}\n${c.patientVignette}\nLOs:\n${c.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${c.slideSummaries.join("\n")}`,
                               })
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)]"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--color-accent)] whitespace-nowrap cursor-pointer"
                           >
                             <Box className="w-3 h-3" />
-                            Tailor 3D Atlas
+                            3D Atlas
                           </button>
                           <button
                             type="button"
                             onClick={() => {
                               setUpCourse(c.courseId || activeCourse);
-                              setUpTerm(c.termPeriod || "term1");
+                              setUpTerm(c.termPeriod || "Sem 5");
                               setUpCaseId(c.id);
                               setShowUploadBox(true);
                               requestAnimationFrame(() => {
@@ -2589,7 +2818,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                                 });
                               });
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer"
                           >
                             <Paperclip className="w-3 h-3 text-[var(--color-accent)]" />
                             Attach File

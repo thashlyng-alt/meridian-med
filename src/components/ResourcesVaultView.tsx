@@ -52,6 +52,10 @@ import type {
   WeakSpotTopic,
 } from "../types";
 import { FileDropzone } from "./FileDropzone";
+import {
+  SimpleResourceUploader,
+  type ExtractedSimpleFile,
+} from "./SimpleResourceUploader";
 import { VisualDocumentViewerModal } from "./VisualDocumentViewerModal";
 import {
   CloudDrivePicker,
@@ -113,6 +117,11 @@ const CATEGORY_LABELS: Record<ResourceCategory, string> = {
 };
 
 const SUBJECT_OPTIONS = [
+  "Biomedical / PBL",
+  "IHS (Integrated Health Systems)",
+  "BaDR Core",
+  "Clinical Skills",
+  "Family Medicine",
   "Basic Sciences (Integrated)",
   "Anatomy & Embryology",
   "Physiology",
@@ -123,7 +132,6 @@ const SUBJECT_OPTIONS = [
   "Surgery",
   "Paediatrics",
   "Obstetrics & Gynaecology",
-  "Family Medicine / BaDR",
   "General",
 ];
 
@@ -472,6 +480,149 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       setIsUploading(false);
       setUploadProgressText("");
     }
+  };
+
+  const handleSimpleUploadFiles = async (
+    stagedFiles: ExtractedSimpleFile[],
+    opts: {
+      category: ResourceCategory;
+      subject: string;
+      syncToNotebook: boolean;
+      autoSmartTag: boolean;
+    }
+  ) => {
+    if (stagedFiles.length === 0) return;
+    setIsUploading(true);
+    const newItems: ResourceVaultItem[] = [];
+    try {
+      for (let i = 0; i < stagedFiles.length; i++) {
+        const sf = stagedFiles[i];
+        const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const storedOk = await saveVaultFilePayload(
+          id,
+          sf.file,
+          sf.fullText,
+          sf.pageTexts
+        );
+        let finalTitle = sf.title;
+        let finalCat =
+          subTab === "past_papers"
+            ? "past_paper"
+            : opts.category || sf.suggestedCategory;
+        let finalSubject = opts.subject || sf.suggestedSubject;
+        let finalYear =
+          finalCat === "past_paper" || finalCat === "past_paper_summary"
+            ? uploadYear
+            : undefined;
+        let aiSynopsis: string | undefined;
+
+        if (opts.autoSmartTag && navigator.onLine && sf.fullText.length > 40) {
+          const aiMeta = await classifyUploadWithAi(
+            sf.fileName,
+            sf.previewText || sf.fullText,
+            (sf.bookmarks || []).slice(0, 20).map((b) => b.title)
+          );
+          if (aiMeta) {
+            if (aiMeta.cleanTitle?.trim()) finalTitle = aiMeta.cleanTitle.trim();
+            if (
+              subTab !== "past_papers" &&
+              aiMeta.suggestedCategory &&
+              aiMeta.suggestedCategory in CATEGORY_LABELS
+            ) {
+              finalCat = aiMeta.suggestedCategory;
+            }
+            if (aiMeta.suggestedSubject && SUBJECT_OPTIONS.includes(aiMeta.suggestedSubject)) {
+              finalSubject = aiMeta.suggestedSubject;
+            }
+            if (aiMeta.examYear?.trim()) finalYear = aiMeta.examYear.trim();
+            if (aiMeta.synopsis?.trim()) aiSynopsis = aiMeta.synopsis.trim();
+          }
+        }
+
+        newItems.push({
+          id,
+          vaultId: id,
+          title: finalTitle,
+          fileName: sf.fileName,
+          mimeType: sf.mimeType,
+          sizeBytes: sf.sizeBytes,
+          category: finalCat,
+          subjectTag: finalSubject,
+          examYear: finalYear,
+          paperType:
+            finalCat === "past_paper" || finalCat === "past_paper_summary"
+              ? uploadPaperType
+              : undefined,
+          numPages: sf.numPages,
+          bookmarks: storedOk ? sf.bookmarks?.slice(0, 120) : sf.bookmarks,
+          previewText: storedOk ? sf.previewText.slice(0, 1800) : sf.previewText,
+          aiSummary: aiSynopsis,
+          hasIndexedDbBlob: storedOk,
+          isScannedPdf: sf.isScannedPdf,
+          addedAt: Date.now(),
+        });
+      }
+
+      onSaveItems([...newItems, ...items]);
+
+      let syncedCount = 0;
+      if (opts.syncToNotebook) {
+        for (const item of newItems) {
+          const payload = await getVaultFilePayload(getEffectiveVaultId(item));
+          const textBody = payload?.fullText || item.previewText;
+          if (textBody && textBody.trim().length > 20) {
+            onAddSourceToNotebook({
+              title: item.title.slice(0, 80),
+              kind: "lecture_notes",
+              systemTag: "all",
+              vaultId: getEffectiveVaultId(item),
+              pageCount: item.numPages,
+              selected: true,
+              content: textBody.slice(0, 24000),
+            });
+            syncedCount += 1;
+          }
+        }
+      }
+
+      showToast(
+        newItems.length === 1
+          ? `Saved "${newItems[0].title}"${syncedCount > 0 ? " & synced to Notebook" : ""}`
+          : `Saved ${newItems.length} files${syncedCount > 0 ? " & synced to Notebook" : ""}`
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleSimpleManualSave = (entry: {
+    title: string;
+    content: string;
+    category: ResourceCategory;
+    subject: string;
+  }) => {
+    const newItem: ResourceVaultItem = {
+      id: `res-${Date.now()}`,
+      title: entry.title,
+      fileName: `${entry.title.slice(0, 30)}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: entry.content.length,
+      category: subTab === "past_papers" ? "past_paper_summary" : entry.category,
+      subjectTag: entry.subject,
+      previewText: entry.content.slice(0, 3000),
+      aiSummary: entry.content,
+      hasIndexedDbBlob: false,
+      addedAt: Date.now(),
+    };
+    onSaveItems([newItem, ...items]);
+    onAddSourceToNotebook({
+      title: newItem.title,
+      kind: "lecture_notes",
+      systemTag: "all",
+      selected: true,
+      content: entry.content,
+    });
+    showToast(`Saved "${newItem.title}" to Resources & Notebook`);
   };
 
   const handleSaveManualEntry = (e: React.FormEvent) => {
@@ -1283,12 +1434,12 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         <div>
           <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
             <FolderArchive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-            <span>Resources &amp; Exam Prep Vault</span>
+            <span>Library &amp; Past Papers</span>
             <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{items.length} uploaded files</span>
+            <span className="tabular-nums">{items.length} saved files</span>
           </div>
           <h1 className="font-display text-xl font-bold tracking-tight">
-            Resources, Ashraaf&apos;s Notes &amp; Past Papers
+            Library, Lecture Notes &amp; Past Papers
           </h1>
         </div>
 
@@ -1341,113 +1492,78 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       <div className={`flex-1 overflow-y-auto p-4 sm:p-6 ${showExamPrintModal ? "print:hidden" : ""}`}>
         {(subTab === "resources" || subTab === "past_papers") && (
           <div className="max-w-6xl mx-auto space-y-6">
-            {/* Storage & IP Security Dashboard */}
-            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-4 sm:p-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--color-accent)] text-white flex items-center justify-center shrink-0">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold text-sm text-[var(--text-primary)]">
-                        Private On-Device Sandbox &amp; IP Protection
-                      </h3>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        <Lock className="w-3 h-3" /> 100% Private Offline
-                      </span>
-                    </div>
-                    <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                      Your lecture slides, Ashraaf notes, and past papers are stored securely inside your browser&apos;s local IndexedDB sandbox. They do <span className="font-semibold text-[var(--color-accent)]">NOT consume your Google Drive or OneDrive cloud limits</span>, and never leak outside your private session.
-                    </p>
-                  </div>
+            {/* Compact Private Storage Strip */}
+            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-[var(--text-muted)]">
+                  <Lock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                  <span>
+                    Saved privately on your device ·{" "}
+                    {storageInfo ? `${formatBytes(storageInfo.usageBytes)} used` : "Offline ready"}
+                  </span>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                  {storageInfo && (
-                    <div className="px-3 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-right">
-                      <div className="text-[11px] font-semibold text-[var(--text-muted)]">
-                        Device Storage
-                      </div>
-                      <div className="text-xs font-bold tabular-nums text-[var(--text-primary)]">
-                        {formatBytes(storageInfo.usageBytes)} used · {storageInfo.quotaBytes > 0 ? `${formatBytes(storageInfo.quotaBytes - storageInfo.usageBytes)} free` : "Ample Space"}
-                      </div>
-                    </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStorageGuide((v) => !v)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                >
+                  <span>{showStorageGuide ? "Hide storage info" : "Storage & IP info"}</span>
+                  {showStorageGuide ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setShowStorageGuide((v) => !v)}
-                    className="px-3 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <HardDrive className="w-3.5 h-3.5" />
-                    <span>{showStorageGuide ? "Hide Guide" : "Storage & IP Guide"}</span>
-                    {showStorageGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                  </button>
-                </div>
+                </button>
               </div>
 
-              {/* Collapsible Storage & Cloud Advice Guide */}
               {showStorageGuide && (
-                <div className="mt-4 pt-4 border-t border-[var(--border-dim)] space-y-3 text-xs text-[var(--text-primary)] animate-in fade-in duration-200">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
-                      <div className="font-bold text-[var(--color-accent)] flex items-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5" /> 1. Intellectual Property Safety
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        Lecture materials and copyrighted exams stay strictly in your device&apos;s encrypted browser sandbox. They are never indexed publicly or shared.
-                      </p>
+                <div className="mt-3 pt-3 border-t border-[var(--border-dim)] grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                    <div className="font-semibold text-[var(--color-accent)] flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5" /> Private &amp; Offline
                     </div>
-
-                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
-                      <div className="font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5" /> 2. Knowledge Capsule Mode
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        Click <strong>Compact (Capsule)</strong> on any large lecture slide deck or PDF to prune heavy binary images while keeping 100% of searchable text, page notes, and AI quiz features. Saves 95–99% disk space!
-                      </p>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      Materials stay in your browser&apos;s local storage and are never shared publicly.
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                    <div className="font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5" /> Knowledge Capsule
                     </div>
-
-                    <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
-                      <div className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                        <Cloud className="w-3.5 h-3.5" /> 3. Avoid Cloud Drive Limits
-                      </div>
-                      <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                        Because Meridian Med runs locally on your laptop and phone, you don&apos;t need to fill up personal Google Drive or OneDrive 15GB tiers. You have the full size of your laptop/phone storage for free.
-                      </p>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      Use Compact (Capsule) on huge PDFs to keep all searchable text while freeing 95% space.
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1">
+                    <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                      <Cloud className="w-3.5 h-3.5" /> Full Device Space
                     </div>
+                    <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                      Uses your phone or laptop storage directly without consuming Drive quotas.
+                    </p>
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h2 className="text-base font-bold">
-                  {subTab === "past_papers"
-                    ? "Upload Past Year Exam Papers & Summaries"
-                    : "Universal Resource Uploader (Lecture Notes, Ashraaf & Slides)"}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowDrivePicker(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
-                  >
-                    <Cloud className="w-3.5 h-3.5" />
-                    Import from Cloud Drive
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManualCat(subTab === "past_papers" ? "past_paper_summary" : "lecture_notes");
-                      setShowManualModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                    Paste Note / Summary
-                  </button>
+            <SimpleResourceUploader
+              title={
+                subTab === "past_papers"
+                  ? "Add Past Papers"
+                  : "Add Study Resources"
+              }
+              subtitle={
+                subTab === "past_papers"
+                  ? "Drop exam PDFs or paste questions — auto-tagged for Exam Studio."
+                  : "Drop lecture PDFs, slides, Word docs, or notes — saved locally and ready for Study Chat."
+              }
+              defaultCategory={subTab === "past_papers" ? "past_paper" : "lecture_notes"}
+              primaryButtonLabel={subTab === "past_papers" ? "Save Past Paper" : "Save to Library"}
+              onSaveFiles={handleSimpleUploadFiles}
+              onSaveManualText={handleSimpleManualSave}
+              onOpenCloudDrive={() => setShowDrivePicker(true)}
+              secondaryHeaderActions={
+                <>
                   {onSyncFromCourses && (
                     <button
                       type="button"
@@ -1455,110 +1571,31 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                         const added = onSyncFromCourses();
                         showToast(
                           added > 0
-                            ? `Synced ${added} lecture note(s) from Main Courses into Vault`
-                            : "All Main Course lecture notes are already in your Vault"
+                            ? `Synced ${added} course note(s) into Library`
+                            : "All course notes are already in Library"
                         );
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
                     >
                       <GraduationCap className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                      Sync from Main Courses
+                      <span>Sync Courses</span>
                     </button>
                   )}
                   {onOpenNotebookWithItems && items.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => onOpenNotebookWithItems(filteredItems.length > 0 ? filteredItems : items)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] border border-[var(--color-accent)]/30 text-xs font-semibold text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
+                      onClick={() =>
+                        onOpenNotebookWithItems(filteredItems.length > 0 ? filteredItems : items)
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-xs font-medium text-[var(--color-accent)] hover:brightness-95 cursor-pointer"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
-                      Send All to Notebook AI
+                      <span>Study Chat</span>
                     </button>
                   )}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                    Resource Category
-                  </label>
-                  <select
-                    value={uploadCategory}
-                    onChange={(e) => setUploadCategory(e.target.value as ResourceCategory)}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                  >
-                    {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-                      <option key={k} value={k}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                    Subject / Module
-                  </label>
-                  <select
-                    value={uploadSubject}
-                    onChange={(e) => setUploadSubject(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                  >
-                    {SUBJECT_OPTIONS.map((subj) => (
-                      <option key={subj} value={subj}>
-                        {subj}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {(uploadCategory === "past_paper" || uploadCategory === "past_paper_summary") ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                        Exam Year
-                      </label>
-                      <input
-                        type="text"
-                        value={uploadYear}
-                        onChange={(e) => setUploadYear(e.target.value)}
-                        placeholder="2025"
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-[var(--text-muted)] mb-1">
-                        Format
-                      </label>
-                      <input
-                        type="text"
-                        value={uploadPaperType}
-                        onChange={(e) => setUploadPaperType(e.target.value)}
-                        placeholder="MCQ & SAQ"
-                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-end">
-                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[11px] font-medium cursor-pointer w-full">
-                      <input
-                        type="checkbox"
-                        checked={smartIngestEnabled}
-                        onChange={(e) => setSmartIngestEnabled(e.target.checked)}
-                        className="accent-[var(--color-accent)]"
-                      />
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
-                      <span>AI Smart Ingest (auto-tag &amp; synopsis)</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-              <FileDropzone
-                isBusy={isUploading}
-                busyLabel={uploadProgressText || "Extracting & saving files offline..."}
-                title="Drop files here (supports large 100MB+ PDFs, DOCX, PPTX with speaker notes, Images — auto-synced to AI)"
-                onFilesSelected={(files) => handleFilesUpload(files)}
-              />
-            </div>
+                </>
+              }
+            />
 
             {subTab === "past_papers" && (
               <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 space-y-4">

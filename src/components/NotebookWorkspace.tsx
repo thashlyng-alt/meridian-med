@@ -2810,13 +2810,13 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 }}
                 className="w-full py-2 px-2.5 rounded-lg border border-[var(--border-bright)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-[11px] font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <GraduationCap className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)]" />
-                <span>Import from Main Courses</span>
-                {courseUploads.length > 0 && (
-                  <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
-                    · {courseUploads.length}
-                  </span>
-                )}
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0 text-[var(--color-accent)]" />
+                  <span>Import from Courses &amp; Blocks</span>
+                  {courseUploads.length > 0 && (
+                    <span className="text-[10.5px] font-mono tabular-nums text-[var(--text-muted)]">
+                      · {courseUploads.length}
+                    </span>
+                  )}
               </button>
             </div>
 
@@ -4850,12 +4850,17 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
           <form
             onSubmit={handleSaveNewSource}
-            className="w-full max-w-lg rounded-3xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl border border-[var(--border-bright)] bg-[var(--bg-surface)] p-5 space-y-3.5 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-semibold text-[var(--text-primary)]">
-                Add Lecture PDF, Notes, or Timetable
-              </h3>
+              <div>
+                <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                  Add Material to Study Chat
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Drop a file or paste notes — ready to study right away.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAddSource(false)}
@@ -4869,34 +4874,38 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               compact
               multiple
               isBusy={pdfReading}
-              busyLabel="Extracting file contents..."
-              title="Drop any file here or click to upload (PDF, DOCX, PPTX, TXT, Images...)"
+              busyLabel="Reading file..."
+              title="Drop PDF, DOCX, PPTX, TXT, or Image here"
               onFilesSelected={handleSourceModalFiles}
             />
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">Title</label>
-                <input
-                  type="text"
-                  required
-                  value={srcTitle}
-                  onChange={(e) => setSrcTitle(e.target.value)}
-                  placeholder="e.g., Neuroanatomy Week 3"
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
-                />
-              </div>
+            <input
+              type="text"
+              required
+              value={srcTitle}
+              onChange={(e) => setSrcTitle(e.target.value)}
+              placeholder="Title (auto-filled when you drop a file)"
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+            />
 
-              <div>
-                <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
-                  Source Type
-                </label>
+            <textarea
+              rows={4}
+              required
+              value={srcContent}
+              onChange={(e) => setSrcContent(e.target.value)}
+              placeholder="Or paste your lecture slides, learning objectives, or notes here..."
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                <span>Type:</span>
                 <select
                   value={srcKind}
                   onChange={(e) =>
                     setSrcKind(e.target.value as NotebookSource["kind"])
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
+                  className="px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]"
                 >
                   <option value="lecture_notes">Lecture</option>
                   <option value="timetable">Timetable</option>
@@ -4904,36 +4913,23 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                   <option value="case_excerpt">Case</option>
                 </select>
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-medium mb-1 text-[var(--text-primary)]">
-                Paste Notes or Syllabus Content
-              </label>
-              <textarea
-                rows={6}
-                required
-                value={srcContent}
-                onChange={(e) => setSrcContent(e.target.value)}
-                placeholder="Paste your lecture slides text, learning objectives, or upload a PDF above..."
-                className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-sm text-[var(--text-primary)]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowAddSource(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer"
-              >
-                Add to Notebook
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddSource(false)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={pdfReading}
+                  className="px-4 py-2 rounded-xl bg-[var(--color-accent)] hover:brightness-110 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Add to Notebook
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -5021,10 +5017,10 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 </div>
                 <div>
                   <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-                    Source from Main Courses
+                    Import from Courses &amp; Blocks
                   </h3>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Select your uploaded course notes &amp; learning objectives to ground the AI
+                    Select your uploaded course notes &amp; learning objectives
                   </p>
                 </div>
               </div>
@@ -5040,16 +5036,16 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
               {courseUploads.length === 0 ? (
                 <div className="py-8 text-center text-xs text-[var(--text-muted)] space-y-2">
-                  <p>No course uploads found yet in Main Courses.</p>
+                  <p>No course uploads found yet.</p>
                   <p className="text-[11px]">
-                    Go to <strong>Main Courses</strong> (e.g. IHS or BaDR) and upload your lecture notes or LOs first!
+                    Go to <strong>Courses &amp; Blocks</strong> (e.g. Biomedical/PBL or IHS) and upload your lecture notes or LOs first.
                   </p>
                 </div>
               ) : (
                 <>
                   <div className="flex items-center justify-between text-xs pb-1">
                     <span className="text-[var(--text-muted)]">
-                      {courseUploads.length} materials available in Courses Hub
+                      {courseUploads.length} materials available
                     </span>
                     <button
                       type="button"

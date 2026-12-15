@@ -12,13 +12,17 @@ import {
   XCircle,
 } from "lucide-react";
 import { parseClaudeMcqBank } from "../utils/mcqBankParser";
-import type { CustomUWorldBank, CustomUWorldQuestion } from "../types";
+import { DEFAULT_USER_PROFILE, getAllCourses, getCourseMeta } from "../data/seedData";
+import type { CourseId, CustomUWorldBank, CustomUWorldQuestion, UserProfile } from "../types";
 
 type ExamQuestion = CustomUWorldQuestion;
 
 interface UWorldExamBuilderViewProps {
+  profile?: UserProfile;
   customBanks?: CustomUWorldBank[];
   onSaveCustomBanks?: (banks: CustomUWorldBank[]) => void;
+  initialSelectedBankTitle?: string | null;
+  onConsumeInitialBank?: () => void;
   onSaveCardsToRecall?: (
     deckTitle: string,
     specialty: string,
@@ -88,13 +92,18 @@ const EXAM_BANK: ExamQuestion[] = [
 ];
 
 export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
+  profile = DEFAULT_USER_PROFILE,
   customBanks: syncedCustomBanks,
   onSaveCustomBanks,
+  initialSelectedBankTitle,
+  onConsumeInitialBank,
   onSaveCardsToRecall,
 }) => {
   const [examStarted, setExamStarted] = useState(false);
   const [examMode, setExamMode] = useState<"tutor" | "timed">("tutor");
   const [selectedSystem, setSelectedSystem] = useState("All");
+  const [courseFilter, setCourseFilter] = useState<CourseId | "all" | "unassigned">("all");
+  const [importCourseId, setImportCourseId] = useState<CourseId>("biomedical");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
@@ -115,6 +124,18 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
   });
 
   const customBanks = syncedCustomBanks ?? localCustomBanks;
+  const allCourses = getAllCourses(profile);
+
+  useEffect(() => {
+    if (!initialSelectedBankTitle) return;
+    setCourseFilter("all");
+    setSelectedSystem(`Bank: ${initialSelectedBankTitle}`);
+    setExamStarted(false);
+    setExamSubmitted(false);
+    setUserAnswers({});
+    setCurrentIndex(0);
+    onConsumeInitialBank?.();
+  }, [initialSelectedBankTitle, onConsumeInitialBank]);
 
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -159,18 +180,17 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
           }));
 
           const existingIdx = updated.findIndex((b) => b.title === parsed.title);
+          const nextBank: CustomUWorldBank = {
+            title: parsed.title,
+            system: getCourseMeta(importCourseId, profile).shortTitle,
+            courseId: importCourseId,
+            createdAt: Date.now(),
+            questions: bankQuestions,
+          };
           if (existingIdx >= 0) {
-            updated[existingIdx] = {
-              title: parsed.title,
-              system: parsed.system,
-              questions: bankQuestions,
-            };
+            updated[existingIdx] = nextBank;
           } else {
-            updated.unshift({
-              title: parsed.title,
-              system: parsed.system,
-              questions: bankQuestions,
-            });
+            updated.unshift(nextBank);
           }
           totalImported += bankQuestions.length;
         }
@@ -178,9 +198,10 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
 
       if (totalImported > 0) {
         saveCustomBanks(updated);
+        setCourseFilter(importCourseId);
         setSelectedSystem(`Bank: ${updated[0].title}`);
         setImportStatus(
-          `Successfully imported ${totalImported} questions! Synced & ready to test.`
+          `Imported ${totalImported} questions into ${getCourseMeta(importCourseId, profile).shortTitle}!`
         );
       } else {
         setImportStatus(
@@ -200,9 +221,22 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
     }
   };
 
+  const handleAssignBankCourse = (title: string, courseId: CourseId) => {
+    const next = customBanks.map((b) =>
+      b.title === title ? { ...b, courseId } : b
+    );
+    saveCustomBanks(next);
+  };
+
+  const visibleCustomBanks = customBanks.filter((b) => {
+    if (courseFilter === "all") return true;
+    if (courseFilter === "unassigned") return !b.courseId;
+    return b.courseId === courseFilter;
+  });
+
   const allPoolQuestions = [
     ...EXAM_BANK,
-    ...customBanks.flatMap((b) => b.questions),
+    ...visibleCustomBanks.flatMap((b) => b.questions),
   ];
 
   const baseFilteredQuestions = allPoolQuestions.filter((q) => {
@@ -395,77 +429,141 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5 sm:space-y-2">
             <div className="flex items-center gap-2 text-[var(--color-accent)] text-xs font-semibold">
-              <Stethoscope className="w-4 h-4 shrink-0" /> Custom Clinical Q-Bank &amp; Timed Exam Builder
+              <Stethoscope className="w-4 h-4 shrink-0" /> Course Q-Bank &amp; Timed Exams
             </div>
             <h1 className="font-display text-xl sm:text-3xl font-bold tracking-tight">
-              Clinical Board Simulator &amp; Practice Exams
+              Practice Q-Bank &amp; Timed Exams
             </h1>
             <p className="text-[var(--text-muted)] max-w-2xl text-xs sm:text-sm leading-relaxed">
-              Build customized practice blocks by system, import external HTML or JSON MCQ banks, test in Tutor or Timed Exam mode, use strikeout tools, and save high-yield pearls.
+              Filter MCQ banks by course, import your own HTML/TXT/JSON question files, practice in Tutor or Timed mode, and save missed concepts to Flashcards.
             </p>
           </div>
         </div>
       </div>
 
       {!examStarted ? (
-        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 sm:p-8 space-y-5 max-w-xl mx-auto">
-          <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
-            Create Custom Qbank Test Session
-          </h2>
+        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[var(--border-dim)] p-5 sm:p-8 space-y-5 max-w-2xl mx-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--text-primary)]">
+              Build a Practice Block
+            </h2>
+            <select
+              aria-label="Filter Q-banks by course"
+              value={courseFilter}
+              onChange={(e) => {
+                setCourseFilter(e.target.value as CourseId | "all" | "unassigned");
+                setSelectedSystem("All");
+              }}
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)]"
+            >
+              <option value="all">All Courses ({customBanks.length} banks)</option>
+              {allCourses.map((c) => {
+                const count = customBanks.filter((b) => b.courseId === c.id).length;
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.shortTitle} ({count})
+                  </option>
+                );
+              })}
+              {customBanks.some((b) => !b.courseId) && (
+                <option value="unassigned">
+                  Unassigned ({customBanks.filter((b) => !b.courseId).length})
+                </option>
+              )}
+            </select>
+          </div>
+
           <div className="space-y-4">
             {/* External MCQ Bank Dropzone / File Picker */}
-            <div className="p-3.5 sm:p-4 rounded-xl border border-dashed border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] space-y-2">
+            <div className="p-3.5 sm:p-4 rounded-xl border border-dashed border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-[var(--text-primary)]">
-                  Import External Q-Bank (.html, .txt, .json)
+                  Import MCQ Bank (.html, .txt, .json)
                 </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept=".html,.htm,.txt,.json,.md"
-                  onChange={(e) => handleFileUpload(e.target.files)}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  <Upload className="w-3.5 h-3.5" /> Upload File
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Course for imported MCQ bank"
+                    value={importCourseId}
+                    onChange={(e) => setImportCourseId(e.target.value as CourseId)}
+                    className="px-2 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium"
+                  >
+                    {allCourses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        Save to: {c.shortTitle}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept=".html,.htm,.txt,.json,.md"
+                    onChange={(e) => handleFileUpload(e.target.files)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--color-accent)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" /> Upload File
+                  </button>
+                </div>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Drop your exported HTML or JSON MCQ banks (e.g. <code>Case_14_17_MCQ_Bank</code>). Parses client-side and cloud-syncs across your devices!
+                Imported banks appear both here and inside the matching course under <strong>Courses &amp; Blocks</strong>.
               </p>
               {importStatus && (
                 <p className="text-xs font-medium text-[var(--color-accent)]">
                   {importStatus}
                 </p>
               )}
-              {customBanks.length > 0 && (
-                <div className="pt-1 flex flex-wrap gap-1.5">
-                  {customBanks.map((b) => (
-                    <span
+              {visibleCustomBanks.length > 0 && (
+                <div className="pt-1 space-y-1.5">
+                  {visibleCustomBanks.map((b) => (
+                    <div
                       key={b.title}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium text-[var(--text-primary)]"
+                      className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                        selectedSystem === `Bank: ${b.title}`
+                          ? "bg-[var(--bg-surface)] border-[var(--color-accent)]"
+                          : "bg-[var(--bg-surface)] border-[var(--border-dim)]"
+                      }`}
                     >
                       <button
                         type="button"
                         onClick={() => setSelectedSystem(`Bank: ${b.title}`)}
-                        className="hover:text-[var(--color-accent)] truncate max-w-[180px] tabular-nums"
+                        className="font-medium text-[var(--text-primary)] hover:text-[var(--color-accent)] truncate max-w-[240px] tabular-nums text-left cursor-pointer"
                       >
-                        {b.title} ({b.questions.length})
+                        {b.title} ({b.questions.length} Qs)
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteBank(b.title)}
-                        title="Remove imported bank"
-                        className="text-[var(--text-muted)] hover:text-rose-500"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          aria-label={`Assign course for ${b.title}`}
+                          value={b.courseId || ""}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              handleAssignBankCourse(b.title, e.target.value as CourseId);
+                            }
+                          }}
+                          className="px-1.5 py-0.5 rounded border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[10.5px]"
+                        >
+                          <option value="">Assign Course...</option>
+                          {allCourses.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.shortTitle}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBank(b.title)}
+                          title="Remove imported bank"
+                          className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   ))}
                 </div>
               )}
@@ -473,7 +571,7 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
 
             <div>
               <label className="text-xs font-semibold text-[var(--text-muted)]">
-                Select Specialty or Custom Bank
+                Select Question Bank or Topic
               </label>
               <select
                 value={selectedSystem}
@@ -481,20 +579,21 @@ export const UWorldExamBuilderView: React.FC<UWorldExamBuilderViewProps> = ({
                 className="w-full mt-1.5 p-3 bg-[var(--bg-elevated)] border border-[var(--border-dim)] rounded-xl text-sm font-medium text-[var(--text-primary)] tabular-nums"
               >
                 <option value="All">All Questions ({allPoolQuestions.length} Total)</option>
-                <optgroup label="Standard Systems">
-                  <option value="Cardiovascular">Cardiovascular</option>
-                  <option value="Pulmonology">Pulmonology</option>
-                  <option value="Infectious Disease">Infectious Disease</option>
-                </optgroup>
-                {customBanks.length > 0 && (
-                  <optgroup label="Your Imported Q-Banks">
-                    {customBanks.map((b) => (
+                {visibleCustomBanks.length > 0 && (
+                  <optgroup label="Your Course &amp; Imported MCQ Banks">
+                    {visibleCustomBanks.map((b) => (
                       <option key={b.title} value={`Bank: ${b.title}`}>
-                        {b.title} ({b.questions.length} Qs · {b.system})
+                        {b.title} ({b.questions.length} Qs ·{" "}
+                        {b.courseId ? getCourseMeta(b.courseId, profile).shortTitle : "Unassigned"})
                       </option>
                     ))}
                   </optgroup>
                 )}
+                <optgroup label="Starter Clinical Topics">
+                  <option value="Cardiovascular">Cardiovascular</option>
+                  <option value="Pulmonology">Pulmonology</option>
+                  <option value="Infectious Disease">Infectious Disease</option>
+                </optgroup>
               </select>
             </div>
 

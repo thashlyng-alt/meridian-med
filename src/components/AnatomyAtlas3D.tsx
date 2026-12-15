@@ -9,6 +9,7 @@ import {
   BookmarkPlus,
   BookOpen,
   Box,
+  Brain,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -37,6 +38,7 @@ import {
   RotateCcw,
   Scissors,
   Search,
+  Send,
   ShieldAlert,
   Sliders,
   Sparkles,
@@ -124,6 +126,26 @@ import {
   type OrganStudioId,
   type OrganStudioTab,
 } from "./OrganStudioPanel";
+
+interface AnatomyTutorSpotter {
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  targetStructureId: string;
+}
+
+interface AnatomyTutorMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  structureName?: string;
+  highlightStructureIds?: string[];
+  recommendedCamera?: CameraPreset;
+  keyLandmarks?: string[];
+  clinicalLesionPearl?: string;
+  spotterQuestion?: AnatomyTutorSpotter;
+}
 
 interface AnatomyAtlas3DProps {
   initialSystem?: BodySystemId;
@@ -1032,7 +1054,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
   const [dockHidden, setDockHidden] = useState<boolean>(
     () => typeof window !== "undefined" && window.innerWidth < 768
   );
-  const [hudExpanded, setHudExpanded] = useState<boolean>(true);
+  const [hudExpanded, setHudExpanded] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [treeOpen, setTreeOpen] = useState<boolean>(false);
@@ -1116,6 +1138,12 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
     {}
   );
   const [loHighlightedIds, setLoHighlightedIds] = useState<string[]>([]);
+  const [aiTutorOpen, setAiTutorOpen] = useState<boolean>(false);
+  const [aiTutorInput, setAiTutorInput] = useState<string>("");
+  const [aiTutorLoading, setAiTutorLoading] = useState<boolean>(false);
+  const [aiTutorError, setAiTutorError] = useState<string | null>(null);
+  const [aiTutorMessages, setAiTutorMessages] = useState<AnatomyTutorMessage[]>([]);
+  const [aiTutorSpotterPicked, setAiTutorSpotterPicked] = useState<Record<string, number>>({});
 
   const [pdfSession, setPdfSession] = useState<LoadedPdfSession | null>(null);
   const [pdfFromPage, setPdfFromPage] = useState<number>(1);
@@ -2833,6 +2861,116 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
       );
     } finally {
       setLabLoading(false);
+    }
+  };
+
+  const handleFocusTutorIds = (ids: string[], cameraHint?: CameraPreset) => {
+    const validIds = ids.filter((id) => Boolean(STRUCTURE_CATALOG[id]));
+    if (validIds.length === 0) return;
+    setLoHighlightedIds(validIds);
+    setVisibleSystems((prev) => {
+      const next = { ...prev };
+      for (const id of validIds) {
+        const s = STRUCTURE_CATALOG[id];
+        if (s) next[s.system] = true;
+      }
+      return next;
+    });
+    const primary = STRUCTURE_CATALOG[validIds[0]];
+    if (primary) {
+      handleSelectStructure(primary);
+    }
+    if (
+      cameraHint &&
+      [
+        "anterior",
+        "lateral",
+        "posterior",
+        "head_neck",
+        "thorax",
+        "abdomen",
+        "pelvis",
+        "perineum",
+        "upper_limb",
+        "lower_limb",
+      ].includes(cameraHint)
+    ) {
+      requestAnimationFrame(() => applyCameraPreset(cameraHint));
+    }
+  };
+
+  const handleAskAnatomyTutor = async (questionOverride?: string) => {
+    const query = (questionOverride ?? aiTutorInput).trim();
+    if (!query || aiTutorLoading) return;
+    if (!questionOverride) setAiTutorInput("");
+    setAiTutorOpen(true);
+    setOsceMenuOpen(false);
+    setLabOpen(false);
+    setAiTutorError(null);
+
+    const userMsg: AnatomyTutorMessage = {
+      id: `u_${Date.now()}`,
+      role: "user",
+      text: query,
+      structureName: activeDisplayTitle,
+    };
+    const nextHistory = [...aiTutorMessages, userMsg];
+    setAiTutorMessages(nextHistory);
+    setAiTutorLoading(true);
+
+    try {
+      const slidesSnippet =
+        customLoText.trim() ||
+        selectedSourcesList
+          .slice(0, 2)
+          .map((s) => `${s.title}: ${s.content}`)
+          .join("\n\n");
+
+      const resp = await fetch("/api/ai/anatomy-tutor", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: query,
+          selectedStructureId: selectedStructure?.id || "heart",
+          selectedStructureName: activeDisplayTitle || "Heart",
+          region: activeRegion,
+          slidesContext: slidesSnippet,
+          history: nextHistory.slice(-4).map((m) => ({ role: m.role, text: m.text })),
+          profile,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data?.error || "Unable to reach the 3D AI Tutor.");
+      }
+
+      const validIds: string[] = Array.isArray(data?.highlightStructureIds)
+        ? data.highlightStructureIds.filter((id: string) => Boolean(STRUCTURE_CATALOG[id]))
+        : [];
+      const recCam = data?.recommendedCamera as CameraPreset | undefined;
+
+      if (validIds.length > 0) {
+        handleFocusTutorIds(validIds, recCam);
+      } else if (recCam) {
+        applyCameraPreset(recCam);
+      }
+
+      const assistantMsg: AnatomyTutorMessage = {
+        id: `a_${Date.now()}`,
+        role: "assistant",
+        text: String(data?.answer || ""),
+        structureName: validIds[0] ? STRUCTURE_CATALOG[validIds[0]]?.name : activeDisplayTitle,
+        highlightStructureIds: validIds,
+        recommendedCamera: recCam,
+        keyLandmarks: Array.isArray(data?.keyLandmarks) ? data.keyLandmarks : [],
+        clinicalLesionPearl: data?.clinicalLesionPearl || "",
+        spotterQuestion: data?.spotterQuestion || undefined,
+      };
+      setAiTutorMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      setAiTutorError(err instanceof Error ? err.message : "Failed to ask AI Tutor.");
+    } finally {
+      setAiTutorLoading(false);
     }
   };
 
@@ -6881,12 +7019,34 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
 
           {atlasDomain === "body" && (
             <div className="relative flex items-start gap-1">
-              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-md">
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-bright)] shadow-md">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiTutorOpen((v) => !v);
+                    setOsceMenuOpen(false);
+                    setLabOpen(false);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    aiTutorOpen
+                      ? "bg-[var(--color-accent)] text-white"
+                      : "text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
+                  }`}
+                >
+                  <Brain
+                    className={`w-3.5 h-3.5 ${
+                      aiTutorOpen ? "text-white" : "text-[var(--color-accent)]"
+                    }`}
+                  />
+                  <span>AI Tutor</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     setOsceMenuOpen((v) => !v);
                     setLabOpen(false);
+                    setAiTutorOpen(false);
                   }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     osceMode || osceMenuOpen
@@ -6903,6 +7063,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   onClick={() => {
                     setLabOpen((v) => !v);
                     setOsceMenuOpen(false);
+                    setAiTutorOpen(false);
                   }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     labOpen
@@ -6918,6 +7079,288 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   <span className="hidden sm:inline">PDF &amp; Lab</span>
                 </button>
               </div>
+
+              {aiTutorOpen && (
+                <div className="absolute right-0 top-full mt-2 w-[360px] sm:w-[410px] max-w-[92vw] max-h-[76vh] rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-bright)] shadow-2xl flex flex-col overflow-hidden z-30">
+                  <div className="px-3.5 py-2.5 border-b border-[var(--border-dim)] flex items-center justify-between gap-2 bg-[var(--bg-elevated)]">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                        <Brain className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                        <span>AI Spatial Anatomy Tutor</span>
+                      </div>
+                      <p className="text-[10.5px] text-[var(--text-muted)] truncate mt-0.5">
+                        Focusing: {activeDisplayTitle}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAiTutorOpen(false);
+                          startOsceMode("locate");
+                        }}
+                        title="Click structures on the 3D body to test recall"
+                        className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[10.5px] font-medium text-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                      >
+                        Pinpoint Quiz
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiTutorOpen(false)}
+                        className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Prompts */}
+                  <div className="px-3 py-2 border-b border-[var(--border-dim)] flex flex-wrap gap-1.5 bg-[var(--bg-surface)]">
+                    {[
+                      {
+                        label: "Explain this",
+                        q: `Explain ${activeDisplayTitle} clearly with its key 3D anatomical relations.`,
+                      },
+                      {
+                        label: "Blood & nerves",
+                        q: `Trace the arterial supply, venous drainage, and innervation of ${activeDisplayTitle}.`,
+                      },
+                      {
+                        label: "Clinical lesion",
+                        q: `What happens clinically when ${activeDisplayTitle} or its neurovascular supply is injured?`,
+                      },
+                      {
+                        label: "Quiz me",
+                        q: `Give me a high-yield clinical spotter question centered on ${activeDisplayTitle}.`,
+                      },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        disabled={aiTutorLoading}
+                        onClick={() => void handleAskAnatomyTutor(chip.q)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[11px] font-medium text-[var(--text-primary)] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Conversation Thread */}
+                  <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+                    {aiTutorMessages.length === 0 && (
+                      <div className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-1.5 text-[var(--text-muted)]">
+                        <p className="font-semibold text-[var(--text-primary)]">
+                          Ask anything about the 3D model
+                        </p>
+                        <p className="text-[11px] leading-relaxed">
+                          Ask about any organ, nerve, artery, or lesion. I&apos;ll highlight the matching structures live on the 3D body, point the camera there, and test you with a spotter question.
+                        </p>
+                      </div>
+                    )}
+
+                    {aiTutorMessages.map((msg) => {
+                      if (msg.role === "user") {
+                        return (
+                          <div key={msg.id} className="flex justify-end">
+                            <div className="max-w-[85%] px-3 py-2 rounded-xl bg-[var(--color-accent)] text-white text-[11.5px] leading-relaxed">
+                              {msg.text}
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const spotter = msg.spotterQuestion;
+                      const pickedIdx = aiTutorSpotterPicked[msg.id];
+                      return (
+                        <div
+                          key={msg.id}
+                          className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] space-y-2.5"
+                        >
+                          <p className="text-[11.5px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
+                            {msg.text}
+                          </p>
+
+                          {msg.highlightStructureIds && msg.highlightStructureIds.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {msg.highlightStructureIds.map((hid) => {
+                                const meta = STRUCTURE_CATALOG[hid];
+                                if (!meta) return null;
+                                return (
+                                  <button
+                                    key={hid}
+                                    type="button"
+                                    onClick={() => handleFocusTutorIds([hid], msg.recommendedCamera)}
+                                    className="px-2 py-0.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[10.5px] font-semibold hover:brightness-95 cursor-pointer"
+                                  >
+                                    Focus: {meta.name}
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleFocusTutorIds(msg.highlightStructureIds || [], msg.recommendedCamera)
+                                }
+                                className="px-2 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px] font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] cursor-pointer"
+                              >
+                                Highlight All
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGhostOthers((g) => !g)}
+                                className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-medium cursor-pointer ${
+                                  ghostOthers
+                                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent)]"
+                                    : "border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                                }`}
+                              >
+                                {ghostOthers ? "Solid View" : "Ghost Others"}
+                              </button>
+                              {onSaveCardsToRecall && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onSaveCardsToRecall(
+                                      "3D Anatomy Tutor Pearls",
+                                      selectedStructure?.systemLabel || "Anatomy",
+                                      [
+                                        {
+                                          front: `${msg.structureName || activeDisplayTitle}: Key spatial relations & clinical significance?`,
+                                          back: `${msg.text}\n${(msg.keyLandmarks || []).join(" · ")}`,
+                                          clinicalPearl: msg.clinicalLesionPearl || "",
+                                          highYieldTag: "3D AI Tutor",
+                                        },
+                                      ]
+                                    );
+                                  }}
+                                  className="px-2 py-0.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[10.5px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer"
+                                >
+                                  + Flashcard
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {msg.keyLandmarks && msg.keyLandmarks.length > 0 && (
+                            <div className="space-y-1 pt-0.5">
+                              <div className="text-[10.5px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                                Key Landmarks
+                              </div>
+                              <ul className="space-y-0.5 text-[11px] text-[var(--text-primary)] list-disc list-inside">
+                                {msg.keyLandmarks.map((lm, i) => (
+                                  <li key={i}>{lm}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {msg.clinicalLesionPearl && (
+                            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-900 dark:text-amber-200">
+                              <span className="font-semibold">Clinical Trap: </span>
+                              {msg.clinicalLesionPearl}
+                            </div>
+                          )}
+
+                          {spotter && Array.isArray(spotter.options) && spotter.options.length > 0 && (
+                            <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10.5px] font-semibold text-[var(--color-accent)] uppercase tracking-wider">
+                                  3D Spotter Check
+                                </span>
+                                {spotter.targetStructureId && STRUCTURE_CATALOG[spotter.targetStructureId] && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleFocusTutorIds([spotter.targetStructureId])}
+                                    className="text-[10.5px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                                  >
+                                    Focus Answer in 3D
+                                  </button>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-medium text-[var(--text-primary)]">
+                                {spotter.prompt}
+                              </p>
+                              <div className="space-y-1">
+                                {spotter.options.map((opt, oi) => {
+                                  const isPicked = pickedIdx === oi;
+                                  const isRight = spotter.correctIndex === oi;
+                                  return (
+                                    <button
+                                      key={oi}
+                                      type="button"
+                                      disabled={pickedIdx !== undefined}
+                                      onClick={() =>
+                                        setAiTutorSpotterPicked((prev) => ({
+                                          ...prev,
+                                          [msg.id]: oi,
+                                        }))
+                                      }
+                                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                                        pickedIdx !== undefined
+                                          ? isRight
+                                            ? "bg-emerald-50 dark:bg-emerald-950/35 border-emerald-400 text-emerald-800 dark:text-emerald-200 font-medium"
+                                            : isPicked
+                                            ? "bg-rose-50 dark:bg-rose-950/35 border-rose-400 text-rose-800 dark:text-rose-200"
+                                            : "border-transparent text-[var(--text-muted)]"
+                                          : "border-[var(--border-dim)] hover:border-[var(--color-accent)] text-[var(--text-primary)]"
+                                      }`}
+                                    >
+                                      {opt}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              {pickedIdx !== undefined && (
+                                <p className="text-[10.5px] text-[var(--text-muted)] pt-0.5">
+                                  {spotter.explanation}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {aiTutorLoading && (
+                      <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] p-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-accent)]" />
+                        <span>Locating structures &amp; preparing explanation...</span>
+                      </div>
+                    )}
+
+                    {aiTutorError && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-700 dark:text-rose-200">
+                        {aiTutorError}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Composer */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleAskAnatomyTutor();
+                    }}
+                    className="p-2.5 border-t border-[var(--border-dim)] bg-[var(--bg-elevated)] flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={aiTutorInput}
+                      onChange={(e) => setAiTutorInput(e.target.value)}
+                      placeholder={`Ask about ${activeDisplayTitle}...`}
+                      className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] focus:border-[var(--color-accent)] outline-none text-xs text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={aiTutorLoading || !aiTutorInput.trim()}
+                      className="p-2 rounded-xl bg-[var(--color-accent)] text-white disabled:opacity-45 hover:brightness-110 transition-colors cursor-pointer shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                </div>
+              )}
 
               {osceMenuOpen && (
                 <div className="absolute right-0 top-full mt-2 w-72 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--border-bright)] shadow-xl p-2.5 space-y-1.5 z-30">
@@ -7028,245 +7471,25 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                   </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
-                <GraysUploadCard grays={grays} />
-
-                {/* 3D Model Source & Compression Optimizer */}
-                <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
-                        3D Mesh Source:{" "}
-                        <span className="text-[var(--color-accent)]">
-                          {modelMode === "glb"
-                            ? `Z-Anatomy (${glbMeshEntries.length} parts)`
-                            : "Built-in 9-System Model"}
-                        </span>
-                      </span>
-                      <span className="block text-[10px] text-[var(--text-muted)] truncate">
-                        {glbAttribution ||
-                          "Uploads auto-compress to lightweight .glb & save into codebase + cache"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Upload Category & Compression Preset Controls */}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
-                      <button
-                        type="button"
-                        onClick={() => setUploadCategory("anatomy")}
-                        className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
-                          uploadCategory === "anatomy"
-                            ? "bg-[var(--color-accent)] text-white"
-                            : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        Anatomy Layer
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUploadCategory("pathology")}
-                        className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
-                          uploadCategory === "pathology"
-                            ? "bg-rose-600 text-white"
-                            : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        Pathology
-                      </button>
-                    </div>
-                    <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
-                      <button
-                        type="button"
-                        onClick={() => setCompressionPreset("compact")}
-                        className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
-                          compressionPreset === "compact"
-                            ? "bg-emerald-600 text-white"
-                            : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        Compact GLB
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCompressionPreset("balanced")}
-                        className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
-                          compressionPreset === "balanced"
-                            ? "bg-[var(--color-accent)] text-white"
-                            : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        Balanced
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Upload Actions */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={packProgressPct !== null}
-                      onClick={() => {
-                        uploadReplaceModeRef.current = false;
-                        glbInputRef.current?.click();
-                      }}
-                      title="Compress & merge .fbx / .glb / .gltf layer into atlas & codebase"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110 disabled:opacity-60"
-                    >
-                      <Upload className="w-3 h-3" />
-                      {uploadCategory === "pathology"
-                        ? "Compress & Merge Pathology"
-                        : "Compress & Merge .fbx/.glb"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={packProgressPct !== null}
-                      onClick={() => {
-                        uploadReplaceModeRef.current = true;
-                        glbInputRef.current?.click();
-                      }}
-                      title="Replace active scene with compressed .fbx / .glb upload"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium hover:brightness-95 disabled:opacity-60"
-                    >
-                      Replace
-                    </button>
-                  </div>
-
-                  {/* Compression Progress Bar */}
-                  {packProgressPct !== null && (
-                    <div className="space-y-1">
-                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
-                        <div
-                          className="h-full bg-[var(--color-accent)] transition-all duration-150"
-                          style={{ width: `${packProgressPct}%` }}
-                        />
-                      </div>
-                      {glbStatus && (
-                        <p className="text-[10px] text-[var(--color-accent)] truncate">
-                          {glbStatus}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Saved Compressed Packs List */}
-                  {savedPacksList.length > 0 && (
-                    <div className="pt-1.5 border-t border-[var(--border-dim)] space-y-1.5">
-                      <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)]">
-                        <span className="inline-flex items-center gap-1">
-                          <Package className="w-3 h-3" />
-                          Saved Compressed Packs ({savedPacksList.length})
-                        </span>
-                      </div>
-                      <div className="space-y-1 max-h-28 overflow-y-auto">
-                        {savedPacksList.map((pack) => (
-                          <div
-                            key={pack.id}
-                            className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px]"
-                          >
-                            <div className="min-w-0 flex items-center gap-1.5">
-                              <span
-                                className={`px-1.5 py-0.5 rounded font-semibold ${
-                                  pack.category === "pathology"
-                                    ? "bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300"
-                                    : "bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300"
-                                }`}
-                              >
-                                {pack.category === "pathology" ? "Path" : "Anat"}
-                              </span>
-                              <span className="truncate font-medium text-[var(--text-primary)]">
-                                {pack.label}
-                              </span>
-                              <span className="shrink-0 font-mono text-[var(--text-muted)]">
-                                {(pack.sizeBytes / (1024 * 1024)).toFixed(2)} MB
-                              </span>
-                            </div>
-                            <div className="shrink-0 flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => void handleDownloadSavedPack(pack)}
-                                title="Download compressed .glb"
-                                className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
-                              >
-                                <Download className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleRemoveSavedPack(pack.id)}
-                                title="Remove saved pack"
-                                className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[var(--text-muted)] hover:text-rose-600"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {modelMode === "glb" && (
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => restoreProceduralFnRef.current?.()}
-                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      >
-                        Switch to Built-in Model
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void clearGlbModelCache()}
-                        className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      >
-                        Clear GLB Cache
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Practical Presets */}
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                    High-Yield Practical Presets
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {GRAYS_PRACTICAL_PRESETS.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setCustomLoText(p.prompt);
-                          handleSelectRegion(p.region);
-                          void handleRunDissectionPrep(p.prompt, p.label);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] border border-[var(--border-dim)]"
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* File Dropbox */}
+                {/* File Dropbox (Primary) */}
                 <div className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-3 space-y-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
                     <FileText className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                     <span className="truncate">
                       {pdfSession
                         ? `${pdfSession.fileName} (${pdfSession.numPages} pp.)`
-                        : "Drop or Upload Any Lecture File"}
+                        : "Upload Lecture Slides or Anatomy PDF"}
                     </span>
                   </div>
                   <FileDropzone
                     compact
                     multiple
                     isBusy={pdfLoading}
-                    busyLabel="Extracting lecture file..."
+                    busyLabel="Reading lecture file..."
                     title={
                       pdfSession
                         ? "Drop a new file to swap (PDF, DOCX, PPTX, TXT...)"
-                        : "Drop or click to upload any file (PDF, DOCX, PPTX, TXT, Images...)"
+                        : "Drop PDF, slides, or notes to highlight matching 3D structures"
                     }
                     onFilesSelected={handleUploadLoFiles}
                   />
@@ -7332,13 +7555,219 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                             true
                           )
                         }
-                        className="col-span-3 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium"
+                        className="col-span-3 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium cursor-pointer"
                       >
-                        Extract Pages & Map to 3D Model
+                        Extract Pages &amp; Map to 3D Model
                       </button>
                     </div>
                   )}
                 </div>
+
+                {/* Practical Presets */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                    High-Yield Practical Presets
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {GRAYS_PRACTICAL_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setCustomLoText(p.prompt);
+                          handleSelectRegion(p.region);
+                          void handleRunDissectionPrep(p.prompt, p.label);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--color-accent-soft)] text-[11px] font-medium text-[var(--text-primary)] border border-[var(--border-dim)] cursor-pointer"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <GraysUploadCard grays={grays} />
+
+                {/* Optional Advanced Custom 3D Mesh (.glb / .fbx) */}
+                <details className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+                  <summary className="cursor-pointer select-none font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                    Advanced: Import custom 3D mesh (.glb / .fbx)
+                  </summary>
+                  <div className="pt-2.5 space-y-2.5">
+                    <div className="min-w-0">
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                        Active:{" "}
+                        <span className="text-[var(--color-accent)]">
+                          {modelMode === "glb"
+                            ? `Z-Anatomy (${glbMeshEntries.length} parts)`
+                            : "Built-in 9-System Model"}
+                        </span>
+                      </span>
+                      <span className="block text-[10px] text-[var(--text-muted)] truncate">
+                        {glbAttribution ||
+                          "Auto-compresses to lightweight .glb & saves locally"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <button
+                          type="button"
+                          onClick={() => setUploadCategory("anatomy")}
+                          className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
+                            uploadCategory === "anatomy"
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          Anatomy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setUploadCategory("pathology")}
+                          className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
+                            uploadCategory === "pathology"
+                              ? "bg-rose-600 text-white"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          Pathology
+                        </button>
+                      </div>
+                      <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)]">
+                        <button
+                          type="button"
+                          onClick={() => setCompressionPreset("compact")}
+                          className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
+                            compressionPreset === "compact"
+                              ? "bg-emerald-600 text-white"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          Compact
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCompressionPreset("balanced")}
+                          className={`flex-1 py-1 px-1.5 rounded-md text-[10px] font-semibold transition-colors ${
+                            compressionPreset === "balanced"
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          Balanced
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={packProgressPct !== null}
+                        onClick={() => {
+                          uploadReplaceModeRef.current = false;
+                          glbInputRef.current?.click();
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-medium hover:brightness-110 disabled:opacity-60"
+                      >
+                        <Upload className="w-3 h-3" />
+                        Merge .fbx/.glb
+                      </button>
+                      <button
+                        type="button"
+                        disabled={packProgressPct !== null}
+                        onClick={() => {
+                          uploadReplaceModeRef.current = true;
+                          glbInputRef.current?.click();
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-medium hover:brightness-95 disabled:opacity-60"
+                      >
+                        Replace
+                      </button>
+                    </div>
+
+                    {packProgressPct !== null && (
+                      <div className="space-y-1">
+                        <div className="w-full h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                          <div
+                            className="h-full bg-[var(--color-accent)] transition-all duration-150"
+                            style={{ width: `${packProgressPct}%` }}
+                          />
+                        </div>
+                        {glbStatus && (
+                          <p className="text-[10px] text-[var(--color-accent)] truncate">
+                            {glbStatus}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {savedPacksList.length > 0 && (
+                      <div className="pt-1.5 border-t border-[var(--border-dim)] space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-[var(--text-muted)]">
+                          <span className="inline-flex items-center gap-1">
+                            <Package className="w-3 h-3" />
+                            Saved Packs ({savedPacksList.length})
+                          </span>
+                        </div>
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {savedPacksList.map((pack) => (
+                            <div
+                              key={pack.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[10px]"
+                            >
+                              <div className="min-w-0 flex items-center gap-1.5">
+                                <span className="truncate font-medium text-[var(--text-primary)]">
+                                  {pack.label}
+                                </span>
+                                <span className="shrink-0 font-mono text-[var(--text-muted)]">
+                                  {(pack.sizeBytes / (1024 * 1024)).toFixed(2)} MB
+                                </span>
+                              </div>
+                              <div className="shrink-0 flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadSavedPack(pack)}
+                                  title="Download compressed .glb"
+                                  className="p-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--color-accent)]"
+                                >
+                                  <Download className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveSavedPack(pack.id)}
+                                  title="Remove saved pack"
+                                  className="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[var(--text-muted)] hover:text-rose-600"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {modelMode === "glb" && (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => restoreProceduralFnRef.current?.()}
+                          className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Switch to Built-in Model
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void clearGlbModelCache()}
+                          className="px-2 py-1 rounded-lg border border-[var(--border-dim)] text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          Clear GLB Cache
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </details>
 
                 {/* Workspace Sources Selector */}
                 {(sources.length > 0 ||
@@ -7948,7 +8377,7 @@ export const AnatomyAtlas3D: React.FC<AnatomyAtlas3DProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] border-t border-[var(--border-dim)]/50">
                       <div className="flex items-center gap-2 text-[var(--text-muted)]">
                         <span className="inline-flex items-center gap-1 text-[10.5px]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                           <span className="text-emerald-600 dark:text-emerald-400 font-medium">⚡ = Saved Offline</span>
                         </span>
                         {precacheStatus && (

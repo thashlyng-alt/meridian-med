@@ -104,6 +104,8 @@ interface StudyLabViewProps {
   cases?: ClinicalCase[];
   customUWorldBanks?: CustomUWorldBank[];
   onSaveCustomUWorldBanks?: (banks: CustomUWorldBank[]) => void;
+  initialSelectedBankTitle?: string | null;
+  onConsumeInitialBank?: () => void;
   onSaveCardsToRecall?: (
     deckTitle: string,
     specialty: string,
@@ -257,6 +259,8 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   cases = [],
   customUWorldBanks = [],
   onSaveCustomUWorldBanks,
+  initialSelectedBankTitle,
+  onConsumeInitialBank,
   onSaveCardsToRecall,
   onAddTaskToPlanner,
   osceAttempts: syncedOsceAttempts,
@@ -269,6 +273,12 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (initialSelectedBankTitle) {
+      setActiveTab("exam_sim");
+    }
+  }, [initialSelectedBankTitle]);
 
   // ============================================================================
   // QUIZ LAB STATE
@@ -937,10 +947,10 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
           </div>
           <div>
             <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-              Study Lab &amp; Cognitive Accelerator
+              Exams &amp; Active Practice
             </h1>
             <p className="text-xs text-[var(--text-muted)]">
-              Focused active practice at your own pace
+              Quizzes, Q-Banks, and active study drills
             </p>
           </div>
         </div>
@@ -948,8 +958,8 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
         {/* Tab Switcher */}
         <div className="flex items-center gap-1 bg-[var(--bg-elevated)] border border-[var(--border-dim)] p-1 rounded-xl overflow-x-auto no-scrollbar">
           {[
-            { id: "quiz", label: "Quiz Lab", icon: HelpCircle },
-            { id: "exam_sim", label: "Timed Exam", icon: Clock },
+            { id: "quiz", label: "Quick Quiz", icon: HelpCircle },
+            { id: "exam_sim", label: "Practice Q-Bank", icon: Clock },
             { id: "turbo_pack", label: "Turbo Pack", icon: Zap },
             { id: "smart_study", label: "Smart Study", icon: Flame },
             { id: "teach_back", label: "Teach-Back", icon: Brain },
@@ -2419,8 +2429,11 @@ export const StudyLabView: React.FC<StudyLabViewProps> = ({
 
         {activeTab === "exam_sim" && (
           <UWorldExamBuilderView
+            profile={profile}
             customBanks={customUWorldBanks}
             onSaveCustomBanks={onSaveCustomUWorldBanks}
+            initialSelectedBankTitle={initialSelectedBankTitle}
+            onConsumeInitialBank={onConsumeInitialBank}
             onSaveCardsToRecall={onSaveCardsToRecall}
           />
         )}

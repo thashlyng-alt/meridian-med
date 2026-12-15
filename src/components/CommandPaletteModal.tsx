@@ -449,7 +449,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           id: `course-${u.id}`,
           group: "My Notes & Vault",
           title: u.title,
-          subtitle: `Main Course Upload · ${u.courseId}`,
+          subtitle: `Courses & Blocks · ${u.courseId}`,
           keywords: `${u.title} ${u.kind || ""} ${u.content} course upload lecture`,
           icon: FileText,
           run: () => {
@@ -471,7 +471,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           id: `vault-${v.id}`,
           group: "My Notes & Vault",
           title: v.title,
-          subtitle: `Resources Vault · ${v.subjectTag}`,
+          subtitle: `Library & Papers · ${v.subjectTag}`,
           keywords: `${v.title} ${v.subjectTag} ${v.fileName} ${v.aiSummary || v.previewText} vault past paper`,
           icon: FileText,
           run: () => {

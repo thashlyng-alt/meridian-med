@@ -34,7 +34,9 @@ export type WorkspaceView =
   | "medical_genetics"
   | "immunology_lab"
   | "renal_physiology"
-  | "pathway_canvas";
+  | "pathway_canvas"
+  | "scribe_lab"
+  | "timetable";
 
 
 
@@ -127,6 +129,7 @@ export interface UserProfile {
   courseOrder?: CourseId[];
   activeWorkspacePreset?: WorkspacePresetId;
   notebookLayout?: NotebookLayoutMode;
+  simpleMode?: boolean;
   quickPrompts: CustomQuickPrompt[];
   customCourses?: CustomCourseDefinition[];
   customTerms?: CustomTermDefinition[];
@@ -700,6 +703,10 @@ export interface CustomUWorldQuestion {
 export interface CustomUWorldBank {
   title: string;
   system: string;
+  courseId?: CourseId;
+  termPeriod?: SpecificTermPeriod;
+  caseId?: string;
+  createdAt?: number;
   questions: CustomUWorldQuestion[];
 }
 

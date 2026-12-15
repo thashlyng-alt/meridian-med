@@ -1885,7 +1885,8 @@ STRICT REQUIREMENTS for htmlCode:
       const ai = getAiClient();
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
-        contents: `Sort the lecture slides and learning objectives into distinct clinical cases with teaching plans for ${studentName} (${track}):${scopeLine}\nSlides: ${slidesText.slice(0, 10000)}\nLOs: ${objectivesText.slice(0, 5000)}`,
+        contents: `Sort the lecture slides and learning objectives into distinct clinical/course cases with teaching plans for ${studentName} (${track}):${scopeLine}
+Preserve exact case numbers or block/week names found in the material (e.g., "Case 14: Anaemia", "Block 2 Week 3"). For systemTag, pick the closest general tag or "cardiovascular" only as a silent internal fallback — prioritize accurate Course, Block/Week, and Case Title above all.\nSlides: ${slidesText.slice(0, 10000)}\nLOs: ${objectivesText.slice(0, 5000)}`,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -2126,6 +2127,96 @@ Notes: ${String(slidesOrLos).slice(0, 8000)}`;
               },
             },
             required: ["title", "surfaceLandmarks", "dissectionLayers", "neurovascularDangers", "matchedAtlasIds", "spotterQuestions"],
+          },
+        },
+      });
+      res.json(safeParseJson(response.text));
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 9b. Interactive LearnData-style 3D Anatomy Spatial AI Tutor
+  app.post("/api/ai/anatomy-tutor", async (req, res) => {
+    const {
+      question = "",
+      selectedStructureId = "heart",
+      selectedStructureName = "Heart",
+      region = "all",
+      slidesContext = "",
+      history = [],
+      profile,
+    } = req.body ?? {};
+
+    const cleanQuestion = String(question || "").trim();
+    if (!cleanQuestion) {
+      res.status(400).json({ error: "Please ask an anatomy question." });
+      return;
+    }
+
+    const studentName = formatAddressName(profile);
+    const validIds =
+      "cerebrum, circle_of_willis, cerebellum, brainstem_cord, brachial_plexus, sciatic_nerve, heart, cardiac_valves, aorta, vena_cava, intercostal_van, femoral_triangle, trachea, lungs, diaphragm, liver_gallbladder, portal_triad, stomach, intestines, kidneys, ureters_bladder, pelvic_floor, female_reproductive, female_external_genitalia, male_reproductive, skeleton, upper_limb_bones, lower_limb_bones, pectoralis_deltoid, biceps_forearm, quadriceps_hamstrings, thoracic_duct_lymphatics, spleen_lymphoid, integument_layers, mammary_glands";
+    const validCameras =
+      "anterior, lateral, posterior, head_neck, thorax, abdomen, pelvis, perineum, upper_limb, lower_limb";
+
+    try {
+      const ai = getAiClient();
+      const recentHistory = Array.isArray(history)
+        ? history
+            .slice(-4)
+            .map((m: any) => `${m?.role === "user" ? "Student" : "Tutor"}: ${String(m?.text || "").slice(0, 320)}`)
+            .join("\n")
+        : "";
+      const notesSnippet = String(slidesContext || "").trim().slice(0, 3500);
+
+      const promptText = `You are a spatial 3D Anatomy AI Tutor (like LearnData AI + Gray's Anatomy educator) helping ${studentName}.
+Currently Focused 3D Structure: ${selectedStructureName} (id: ${selectedStructureId}, region: ${region})
+${notesSnippet ? `Uploaded Lecture / Notes Context:\n${notesSnippet}\n` : ""}${recentHistory ? `Recent Conversation:\n${recentHistory}\n` : ""}Student Question: "${cleanQuestion}"
+
+Respond concisely with:
+1. "answer": A clear, high-yield 2-4 sentence spatial & clinical explanation directly answering the question (if notes are attached, weave them in).
+2. "highlightStructureIds": Pick 1 to 4 exact IDs from this allowed list that should glow/highlight in the 3D scene: [${validIds}]. Put the most relevant primary structure first.
+3. "recommendedCamera": Pick the single best camera preset from: [${validCameras}].
+4. "keyLandmarks": 2-4 short spatial relations or surface landmarks (under 14 words each).
+5. "clinicalLesionPearl": 1 crisp clinical lesion, deficit, or OSCE exam trap.
+6. "spotterQuestion": 1 short multiple-choice spotter question testing the answer (4 options, correctIndex 0-3, brief explanation, and targetStructureId from the allowed list).`;
+
+      const response = await ai.models.generateContent({
+        model: MODEL_NAME,
+        contents: promptText,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              answer: { type: Type.STRING },
+              highlightStructureIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              recommendedCamera: { type: Type.STRING },
+              keyLandmarks: { type: Type.ARRAY, items: { type: Type.STRING } },
+              clinicalLesionPearl: { type: Type.STRING },
+              spotterQuestion: {
+                type: Type.OBJECT,
+                properties: {
+                  prompt: { type: Type.STRING },
+                  options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  correctIndex: { type: Type.INTEGER },
+                  explanation: { type: Type.STRING },
+                  targetStructureId: { type: Type.STRING },
+                },
+                required: ["prompt", "options", "correctIndex", "explanation", "targetStructureId"],
+              },
+            },
+            required: [
+              "answer",
+              "highlightStructureIds",
+              "recommendedCamera",
+              "keyLandmarks",
+              "clinicalLesionPearl",
+              "spotterQuestion",
+            ],
           },
         },
       });
@@ -3168,21 +3259,22 @@ Use clean Unicode (SpO₂, K⁺, HCO₃⁻, ≥, ≤).`;
       const subjectList = (Array.isArray(subjects) ? subjects : []).slice(0, 20).join(", ");
       const outlines = (Array.isArray(outlineTitles) ? outlineTitles : []).slice(0, 30).join(" | ");
 
-      const prompt = `Classify this uploaded medical study document accurately so the student does not have to tag it manually.
+      const prompt = `Classify this uploaded study document accurately by Course, Material Type, and Case Folder so the student does not have to tag it manually.
 File Name: ${String(fileName).slice(0, 180)}
 Outline / Bookmarks: ${outlines || "None"}
 Sample Text:
 ${String(sampleText).slice(0, 5000)}
 
-Allowed Course IDs: ${courseList || "biomedical, ihs, badr_clinical, badr_family, badr_isixhosa, badr_afrikaans, research_project"}
+Allowed Course IDs: ${courseList || "biomedical, ihs, badr_core, badr_clinical, badr_family, badr_isixhosa, badr_afrikaans, research_project"}
 Allowed Course Resource Kinds: "lecture_notes" | "learning_objectives" | "resource" | "case_notes"
 Allowed Vault Categories: "ashraaf_basic_science" | "past_paper" | "past_paper_summary" | "lecture_notes" | "clinical_guideline" | "other"
-Allowed Subject Tags: ${subjectList || "Basic Sciences (Integrated), Anatomy & Embryology, Physiology, Pathology, Pharmacology, Microbiology & Immunology, Internal Medicine, Surgery, Paediatrics, Obstetrics & Gynaecology, Family Medicine / BaDR, General"}
-Available Clinical Cases (match ONLY if clearly relevant, else return ""):
+Allowed Subject / Topic Tags: ${subjectList || "Basic Sciences (Integrated), IHS & Public Health, Clinical Skills, Family Medicine / BaDR, Pharmacology, Pathology, Physiology, General"}
+Available Case Folders (return the matching Case ID ONLY when the document clearly belongs to that exact case number or topic, otherwise return ""):
 ${caseList || "None"}
 
 Rules:
-- "cleanTitle": Clean human-readable title (remove underscores/extensions, keep key topic/year).
+- "cleanTitle": Clean human-readable title (remove underscores/extensions, keep key topic/case number/year).
+- "suggestedCaseId": Return "" unless the document explicitly matches one of the listed cases.
 - "examYear": 4-digit year if this is a past paper or dated exam (else "").
 - "synopsis": Concise 2-sentence high-yield summary of what this file covers.`;
 

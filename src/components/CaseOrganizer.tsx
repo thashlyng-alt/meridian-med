@@ -36,7 +36,7 @@ import type {
   TermPeriod,
   UserProfile,
 } from "../types";
-import { BODY_SYSTEMS, getAllCourses, getAllTerms } from "../data/seedData";
+import { getAllCourses, getAllTerms, getCourseMeta, getTermMeta } from "../data/seedData";
 import { extractAnyFile, saveVaultFilePayload } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
 import { CloudDrivePicker } from "./CloudDrivePicker";
@@ -69,7 +69,7 @@ interface CaseOrganizerProps {
   focusedCaseJump?: { caseId: string; timestamp: number } | null;
 }
 
-type SortOption = "manual" | "priority" | "mastery_asc" | "system" | "newest";
+type SortOption = "manual" | "priority" | "mastery_asc" | "newest";
 type MasteryFilter = "all" | "needs_review" | "in_progress" | "mastered";
 
 export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
@@ -105,7 +105,6 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       setMobileView("detail");
     }
   }, [focusedCaseJump]);
-  const [systemFilter, setSystemFilter] = useState<BodySystemId>("all");
   const [courseFilter, setCourseFilter] = useState<CourseId | "biomedical" | "all">("all");
   const [termFilter, setTermFilter] = useState<TermPeriod>("all");
   const [masteryFilter, setMasteryFilter] = useState<MasteryFilter>("all");
@@ -131,11 +130,9 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   // Quick manual new case modal
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualTitle, setManualTitle] = useState("");
-  const [manualBlock, setManualBlock] = useState("UCT Block · Case");
-  const [manualSystem, setManualSystem] =
-    useState<Exclude<BodySystemId, "all">>("cardiovascular");
+  const [manualBlock, setManualBlock] = useState("Week 1");
   const [manualCourse, setManualCourse] = useState<CourseId | "biomedical">("biomedical");
-  const [manualTerm, setManualTerm] = useState<SpecificTermPeriod>("term1");
+  const [manualTerm, setManualTerm] = useState<SpecificTermPeriod>("Sem 5");
   const [manualVignette, setManualVignette] = useState("");
   const [manualObjectivesRaw, setManualObjectivesRaw] = useState("");
 
@@ -158,7 +155,6 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   const filteredCases = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = cases.filter((c) => {
-      if (systemFilter !== "all" && c.systemTag !== systemFilter) return false;
       if (
         courseFilter !== "all" &&
         (c.courseId || "biomedical") !== courseFilter
@@ -204,14 +200,10 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       if (sortBy === "mastery_asc") {
         return getMasteryPct(a) - getMasteryPct(b);
       }
-      if (sortBy === "system") {
-        return a.systemTag.localeCompare(b.systemTag);
-      }
       return b.createdAt - a.createdAt;
     });
   }, [
     cases,
-    systemFilter,
     courseFilter,
     termFilter,
     masteryFilter,
@@ -425,7 +417,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       id: `case-manual-${now}`,
       title: manualTitle.trim(),
       blockWeek: manualBlock.trim() || "Custom Case",
-      systemTag: manualSystem,
+      systemTag: "cardiovascular",
       courseId: manualCourse,
       termPeriod: manualTerm,
       priority: "high",
@@ -490,14 +482,6 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
     setTimeout(() => setPlannerToast(null), 3500);
   };
 
-  const sysMeta = activeCase
-    ? BODY_SYSTEMS.find((b) => b.id === activeCase.systemTag)
-    : null;
-
-  const displayName = profile.salutation
-    ? `${profile.salutation} ${profile.preferredName}`
-    : profile.preferredName;
-
   const { totalObjectives, masteredObjectives, overallMasteryPct } = useMemo(() => {
     let total = 0;
     let mastered = 0;
@@ -520,7 +504,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-2">
             <h1 className="font-display text-base sm:text-lg lg:text-xl font-semibold text-[var(--text-primary)] flex items-center gap-2 leading-snug">
               <FolderKanban className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
-              <span className="break-words">Cases &amp; Teaching Plans for {displayName}</span>
+              <span className="break-words">Cases &amp; Learning Objectives</span>
             </h1>
             {totalObjectives > 0 && (
               <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
@@ -620,20 +604,6 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
             </select>
 
             <select
-              aria-label="Filter by body system"
-              value={systemFilter}
-              onChange={(e) => setSystemFilter(e.target.value as BodySystemId)}
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-[var(--text-primary)] text-xs shrink-0"
-            >
-              <option value="all">All Systems</option>
-              {BODY_SYSTEMS.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.shortName}
-                </option>
-              ))}
-            </select>
-
-            <select
               aria-label="Filter by mastery"
               value={masteryFilter}
               onChange={(e) =>
@@ -656,13 +626,11 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               <option value="manual">Sort: Custom</option>
               <option value="priority">Sort: High-Yield</option>
               <option value="mastery_asc">Sort: Least Mastered</option>
-              <option value="system">Sort: System</option>
               <option value="newest">Sort: Newest</option>
             </select>
 
             {(courseFilter !== "all" ||
               termFilter !== "all" ||
-              systemFilter !== "all" ||
               masteryFilter !== "all" ||
               searchQuery.trim() !== "") && (
               <button
@@ -670,7 +638,6 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 onClick={() => {
                   setCourseFilter("all");
                   setTermFilter("all");
-                  setSystemFilter("all");
                   setMasteryFilter("all");
                   setSearchQuery("");
                 }}
@@ -715,7 +682,12 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
             filteredCases.map((c) => {
               const isSelected = activeCase?.id === c.id;
               const pct = getMasteryPct(c);
-              const meta = BODY_SYSTEMS.find((b) => b.id === c.systemTag);
+              const courseLabel = c.courseId
+                ? getCourseMeta(c.courseId, profile).shortTitle
+                : "Course";
+              const termShort = c.termPeriod
+                ? getTermMeta(c.termPeriod, profile).short
+                : "";
               return (
                 <div
                   key={c.id}
@@ -740,15 +712,12 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="text-[11px] font-semibold shrink-0"
-                        style={{ color: meta?.swatchHex || "var(--color-accent)" }}
-                      >
-                        {meta?.shortName || c.systemTag}
+                      <span className="text-[11px] font-semibold text-[var(--color-accent)] shrink-0">
+                        {courseLabel}
                       </span>
                       <span className="text-[11px] text-[var(--text-muted)]">·</span>
                       <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-                        {c.blockWeek} ·{" "}
+                        {termShort ? `${termShort} · ` : ""}{c.blockWeek} ·{" "}
                         <span
                           className={
                             c.priority === "high"
@@ -859,16 +828,16 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-medium">
-                    <span
-                      className="font-semibold"
-                      style={{
-                        color: sysMeta?.swatchHex || "var(--color-accent)",
-                      }}
-                    >
-                      {sysMeta?.name || activeCase.systemTag}
+                    <span className="font-semibold text-[var(--color-accent)]">
+                      {activeCase.courseId
+                        ? getCourseMeta(activeCase.courseId, profile).shortTitle
+                        : "Course Case"}
                     </span>
                     <span className="text-[var(--text-muted)]">·</span>
                     <span className="text-[var(--text-muted)]">
+                      {activeCase.termPeriod
+                        ? `${getTermMeta(activeCase.termPeriod, profile).short} · `
+                        : ""}
                       {activeCase.blockWeek}
                     </span>
                   </div>
@@ -876,10 +845,10 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <button
                       onClick={() => onOpenCaseInNotebook(activeCase)}
-                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-[11px] sm:text-xs font-medium hover:brightness-110 whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-[11px] sm:text-xs font-medium hover:brightness-110 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
-                      Study with Buddy
+                      Study Chat
                     </button>
                     <button
                       onClick={() =>
@@ -890,10 +859,10 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                           text: `${activeCase.title}\n${activeCase.patientVignette}\nLearning Objectives:\n${activeCase.learningObjectives.map((o) => o.text).join("\n")}\nSlides:\n${activeCase.slideSummaries.join("\n")}`,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-[11px] sm:text-xs font-medium text-[var(--color-accent)] whitespace-nowrap cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[var(--color-accent-soft)] hover:brightness-95 text-[11px] sm:text-xs font-medium text-[var(--color-accent)] whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Box className="w-3.5 h-3.5" />
-                      Tailor 3D Atlas
+                      3D Atlas
                     </button>
                     <button
                       onClick={() => handleScheduleCasePlan(activeCase)}
@@ -1315,140 +1284,120 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
           <form
             onSubmit={handleAutoSortIntoCases}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3.5 shadow-xl"
           >
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="font-display text-lg font-semibold">
-                  Upload Lecture PDFs, Slides & Learning Objectives
+                <h3 className="font-display text-base font-semibold">
+                  Build Cases from Slides &amp; LOs
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  We&apos;ll sort them into coherent UCT PBL cases, map every objective, and tag them by Course &amp; Term.
+                  Drop your slides, handouts, or learning objectives — we&apos;ll extract structured PBL cases automatically.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSorterModal(false)}
-                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)]"
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium mb-1">
-                  Assign to Course
-                </label>
-                <select
-                  value={sorterCourse}
-                  onChange={(e) =>
-                    setSorterCourse(e.target.value as CourseId | "biomedical")
-                  }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
-                >
-                  <option value="biomedical">Biomedical Organ Blocks</option>
-                  {getAllCourses(profile).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.shortTitle}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium mb-1">
-                  Term / Exam Period
-                </label>
-                <select
-                  value={sorterTerm}
-                  onChange={(e) =>
-                    setSorterTerm(e.target.value as SpecificTermPeriod)
-                  }
-                  className="w-full px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
-                >
-                  {getAllTerms(profile).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold">
-                    1. Lecture Slides / Notes (All Files)
-                  </label>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setCloudTargetField("slides")}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent)] hover:underline"
-                    >
-                      <Cloud className="w-3 h-3" /> Cloud Drive
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleImportNotebookSources}
-                      className="text-[11px] font-medium text-[var(--color-accent)] hover:underline"
-                    >
-                      Use Notebook
-                    </button>
-                  </div>
-                </div>
-                <FileDropzone
-                  compact
-                  multiple
-                  isBusy={readingFiles}
-                  busyLabel="Extracting lecture files..."
-                  title="Drop or browse any file (PDF, DOCX, PPTX, TXT...)"
-                  onFilesSelected={(files) =>
-                    void handleDropCaseFiles(files, setSlidesText)
-                  }
-                />
-                <textarea
-                  rows={5}
-                  value={slidesText}
-                  onChange={(e) => setSlidesText(e.target.value)}
-                  placeholder="Paste slide deck text, lecture handouts, or drop files above..."
-                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold">
-                    2. Learning Objectives (LOs · All Files)
-                  </label>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[var(--text-primary)]">
+                  Upload Slides, PDFs, or Learning Objectives
+                </span>
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setCloudTargetField("objectives")}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent)] hover:underline"
+                    onClick={() => setCloudTargetField("slides")}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
                   >
                     <Cloud className="w-3 h-3" /> Cloud Drive
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleImportNotebookSources}
+                    className="text-[11px] font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                  >
+                    Use Notebook Sources
+                  </button>
                 </div>
-                <FileDropzone
-                  compact
-                  multiple
-                  isBusy={readingFiles}
-                  busyLabel="Extracting objective files..."
-                  title="Drop or browse LO files (PDF, DOCX, TXT, Images...)"
-                  onFilesSelected={(files) =>
-                    void handleDropCaseFiles(files, setObjectivesText)
-                  }
-                />
+              </div>
+              <FileDropzone
+                compact
+                multiple
+                isBusy={readingFiles}
+                busyLabel="Reading files..."
+                title="Drop PDFs, slides, DOCX, or LOs here — or click to browse"
+                onFilesSelected={(files) =>
+                  void handleDropCaseFiles(files, setSlidesText)
+                }
+              />
+              <textarea
+                rows={4}
+                value={slidesText}
+                onChange={(e) => setSlidesText(e.target.value)}
+                placeholder="Or paste slide text and learning objectives directly..."
+                className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs outline-none focus:border-[var(--color-accent)]"
+              />
+            </div>
+
+            <details className="rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] px-3 py-2 text-xs">
+              <summary className="cursor-pointer select-none font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                Optional: Course ({sorterCourse === "biomedical" ? "Organ Blocks" : getAllCourses(profile).find((c) => c.id === sorterCourse)?.shortTitle || sorterCourse}) · Separate LOs
+              </summary>
+              <div className="pt-2.5 space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">
+                      Course
+                    </label>
+                    <select
+                      value={sorterCourse}
+                      onChange={(e) =>
+                        setSorterCourse(e.target.value as CourseId | "biomedical")
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
+                    >
+                      <option value="biomedical">Biomedical Organ Blocks</option>
+                      {getAllCourses(profile).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.shortTitle}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium mb-1">
+                      Term / Exam Period
+                    </label>
+                    <select
+                      value={sorterTerm}
+                      onChange={(e) =>
+                        setSorterTerm(e.target.value as SpecificTermPeriod)
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
+                    >
+                      {getAllTerms(profile).map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 <textarea
-                  rows={5}
+                  rows={3}
                   value={objectivesText}
                   onChange={(e) => setObjectivesText(e.target.value)}
-                  placeholder="Paste your UCT block learning objectives or drop LO files above..."
-                  className="w-full rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] p-3 text-xs"
+                  placeholder="Optional: paste dedicated Learning Objectives list here..."
+                  className="w-full rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] p-2.5 text-xs"
                 />
               </div>
-            </div>
+            </details>
 
             {sortError && (
               <p className="text-xs text-red-600 dark:text-red-400">
@@ -1456,11 +1405,11 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </p>
             )}
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setShowSorterModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium"
+                className="px-4 py-2 rounded-xl text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
@@ -1471,16 +1420,14 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                   readingFiles ||
                   (!slidesText.trim() && !objectivesText.trim())
                 }
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium disabled:opacity-60 hover:brightness-110"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium disabled:opacity-60 hover:brightness-110 cursor-pointer"
               >
                 {sorting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <Sparkles className="w-3.5 h-3.5" />
                 )}
-                {sorting
-                  ? "Sorting Slides & Formulating Plans..."
-                  : "Sort Into Cases & Build Plans"}
+                {sorting ? "Building Cases..." : "Extract Cases"}
               </button>
             </div>
           </form>
@@ -1523,31 +1470,15 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1">
-                  Block & System
+                  Block / Week
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={manualBlock}
-                    onChange={(e) => setManualBlock(e.target.value)}
-                    className="flex-1 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
-                  />
-                  <select
-                    value={manualSystem}
-                    onChange={(e) =>
-                      setManualSystem(
-                        e.target.value as Exclude<BodySystemId, "all">
-                      )
-                    }
-                    className="px-2 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
-                  >
-                    {BODY_SYSTEMS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.shortName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <input
+                  type="text"
+                  value={manualBlock}
+                  onChange={(e) => setManualBlock(e.target.value)}
+                  placeholder="e.g., Week 1, Block 3"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs"
+                />
               </div>
             </div>
 
