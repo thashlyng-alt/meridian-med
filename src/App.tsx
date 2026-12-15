@@ -398,6 +398,7 @@ const REMOVED_VIEWS = new Set([
 
 const CORE_VIEW_IDS: ReadonlySet<WorkspaceView> = new Set([
   "notebook",
+  "scribe_lab",
   "courses",
   "cases",
   "resources_vault",

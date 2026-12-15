@@ -102,6 +102,15 @@ export async function openPdfSession(file: File): Promise<LoadedPdfSession> {
     const chunks: string[] = [];
     let totalChars = 0;
 
+    const cleanExtractedPdfText = (raw: string): string => {
+      if (!raw) return "";
+      return raw
+        .replace(/([a-z])- \s*([a-z])/gi, "$1$2")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n\s*\n\s*\n+/g, "\n\n")
+        .trim();
+    };
+
     for (let p = start; p <= end; p++) {
       const page = await pdf.getPage(p);
       const textContent = await page.getTextContent();
@@ -123,7 +132,7 @@ export async function openPdfSession(file: File): Promise<LoadedPdfSession> {
       }
       if (currentLine.trim()) lines.push(currentLine.trim());
 
-      const pageText = lines.join("\n").trim();
+      const pageText = cleanExtractedPdfText(lines.join("\n"));
       if (!pageText) continue;
 
       if (filterTerm) {

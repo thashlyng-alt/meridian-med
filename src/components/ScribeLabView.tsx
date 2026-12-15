@@ -15,6 +15,10 @@ import {
   PenTool,
   Clock,
   Layers,
+  Eraser,
+  RotateCcw,
+  Palette,
+  Type,
 } from "lucide-react";
 import type { CourseId, CourseResourceKind, SpecificTermPeriod, UserProfile } from "../types";
 import { getAllCourses, getAllTerms, getCourseMeta, getTermMeta } from "../data/seedData";
@@ -26,6 +30,7 @@ export interface ScribeNote {
   termPeriod: SpecificTermPeriod;
   kind: CourseResourceKind;
   content: string;
+  canvasDataUrl?: string;
   updatedAt: number;
 }
 
@@ -59,6 +64,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
+  const [editorMode, setEditorMode] = useState<"text" | "canvas">("text");
 
   const activeNote =
     notes.find((n) => n.id === activeNoteId) || notes[0] || null;
@@ -68,6 +74,15 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
   const [termInput, setTermInput] = useState<SpecificTermPeriod>(activeNote?.termPeriod || "Sem 5");
   const [kindInput, setKindInput] = useState<CourseResourceKind>(activeNote?.kind || "lecture_notes");
   const [contentInput, setContentInput] = useState(activeNote?.content || "");
+  const [canvasDataUrl, setCanvasDataUrl] = useState<string>(activeNote?.canvasDataUrl || "");
+
+  // Pen / Stylus Canvas state
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [penColor, setPenColor] = useState("#1e293b"); // dark slate / ink
+  const [penWidth, setPenWidth] = useState(3);
+  const [isEraser, setIsEraser] = useState(false);
+  const [paperStyle, setPaperStyle] = useState<"lined" | "grid" | "blank">("lined");
 
   useEffect(() => {
     if (activeNote) {
@@ -76,8 +91,72 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
       setTermInput(activeNote.termPeriod);
       setKindInput(activeNote.kind || "lecture_notes");
       setContentInput(activeNote.content);
+      setCanvasDataUrl(activeNote.canvasDataUrl || "");
     }
   }, [activeNoteId]);
+
+  // Load existing canvas drawing when switching to canvas mode or note
+  useEffect(() => {
+    if (editorMode === "canvas" && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      
+      // Match canvas display size to backing store
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== rect.width || canvas.height !== rect.height) {
+        canvas.width = rect.width || 800;
+        canvas.height = rect.height || 600;
+      }
+
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      if (activeNote?.canvasDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0);
+        };
+        img.src = activeNote.canvasDataUrl;
+      } else {
+        redrawCanvasBackground(ctx, canvas.width, canvas.height, paperStyle);
+      }
+    }
+  }, [editorMode, activeNoteId, paperStyle]);
+
+  const redrawCanvasBackground = (ctx: CanvasRenderingContext2D, width: number, height: number, style: "lined" | "grid" | "blank") => {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+
+    if (style === "lined") {
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      const step = 32;
+      for (let y = step; y < height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+    } else if (style === "grid") {
+      ctx.strokeStyle = "#f1f5f9";
+      ctx.lineWidth = 1;
+      const step = 28;
+      for (let x = step; x < width; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+      }
+      for (let y = step; y < height; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -88,7 +167,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
     const id = `scribe-${Date.now()}`;
     const newNote: ScribeNote = {
       id,
-      title: "New Lecture Scribe Note",
+      title: "New Lecture Scribe & Pen Note",
       courseId: courses[0]?.id || "biomedical",
       termPeriod: "Sem 5",
       kind: "lecture_notes",
@@ -102,6 +181,12 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
 
   const handleSaveActive = () => {
     if (!activeNote) return;
+    let updatedCanvas = canvasDataUrl;
+    if (canvasRef.current) {
+      updatedCanvas = canvasRef.current.toDataURL("image/png");
+      setCanvasDataUrl(updatedCanvas);
+    }
+
     const updated = notes.map((n) =>
       n.id === activeNote.id
         ? {
@@ -111,6 +196,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
             termPeriod: termInput,
             kind: kindInput,
             content: contentInput,
+            canvasDataUrl: updatedCanvas,
             updatedAt: Date.now(),
           }
         : n
@@ -128,9 +214,72 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
     showToast("Deleted scribe note");
   };
 
+  // Stylus / Mouse Drawing Handlers (Lenovo Tab 11 Pen friendly)
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Support pressure sensitivity from stylus if available
+    const pressure = e.pressure > 0 ? e.pressure : 1;
+    setIsDrawing(true);
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.strokeStyle = isEraser ? "#ffffff" : penColor;
+    ctx.lineWidth = isEraser ? penWidth * 6 : penWidth * pressure;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawing) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const pressure = e.pressure > 0 ? e.pressure : 1;
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    ctx.lineTo(x, y);
+    ctx.strokeStyle = isEraser ? "#ffffff" : penColor;
+    ctx.lineWidth = isEraser ? penWidth * 6 : penWidth * pressure;
+    ctx.stroke();
+  };
+
+  const handlePointerUp = () => {
+    if (!isDrawing) return;
+    setIsDrawing(false);
+    if (canvasRef.current) {
+      setCanvasDataUrl(canvasRef.current.toDataURL("image/png"));
+      handleSaveActive();
+    }
+  };
+
+  const handleClearCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    redrawCanvasBackground(ctx, canvas.width, canvas.height, paperStyle);
+    setCanvasDataUrl(canvas.toDataURL("image/png"));
+    handleSaveActive();
+    showToast("Cleared canvas sketch");
+  };
+
   const handleAutoSummarize = async () => {
-    if (!contentInput.trim() || !navigator.onLine) {
-      showToast("Add note text and check connection for AI summarization.");
+    if (!contentInput.trim() && !canvasDataUrl) {
+      showToast("Add note text or drawings for AI summarization.");
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("Check connection for AI summarization.");
       return;
     }
     setSummarizing(true);
@@ -142,7 +291,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
           title: titleInput,
           category: "lecture_notes",
           subjectTag: getCourseMeta(courseInput, profile).shortTitle,
-          content: contentInput.slice(0, 20000),
+          content: (contentInput + "\n[Includes Handwritten Stylus Annotations]").slice(0, 20000),
           profile,
         }),
       });
@@ -213,7 +362,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search scribe notes..."
+              placeholder="Search scribe notes & sketches..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-canvas)] text-xs outline-none focus:border-[var(--color-accent)]"
             />
           </div>
@@ -222,7 +371,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
         <div className="flex-1 overflow-y-auto p-3 space-y-2">
           {filteredNotes.length === 0 ? (
             <div className="p-6 text-center text-xs text-[var(--text-muted)]">
-              No scribe notes yet. Click &ldquo;New Note&rdquo; above to start typing lecture notes in real time!
+              No scribe notes yet. Click &ldquo;New Note&rdquo; above to start scribing or sketching with your tablet pen!
             </div>
           ) : (
             filteredNotes.map((n) => {
@@ -260,7 +409,7 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
                     {n.title || "Untitled Note"}
                   </h3>
                   <p className="text-[10px] text-[var(--text-muted)] line-clamp-1">
-                    {n.content.replace(/#+/g, "").trim() || "Empty note..."}
+                    {n.content.replace(/#+/g, "").trim() || (n.canvasDataUrl ? "Handwritten sketch note" : "Empty note...")}
                   </p>
                 </div>
               );
@@ -310,6 +459,34 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
                   ))}
                 </select>
 
+                {/* Mode Switcher: Text vs Canvas */}
+                <div className="inline-flex rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode("text")}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      editorMode === "text"
+                        ? "bg-[var(--color-accent)] text-white shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Type className="w-3.5 h-3.5" />
+                    <span>Text</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode("canvas")}
+                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      editorMode === "canvas"
+                        ? "bg-[var(--color-accent)] text-white shadow-xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <PenTool className="w-3.5 h-3.5" />
+                    <span>Pen / Stylus</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   disabled={summarizing}
@@ -353,43 +530,137 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
               </div>
             </div>
 
-            {/* Markdown / Live Typing Area */}
-            <div className="flex-1 flex flex-col rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-6 shadow-xs min-h-[480px]">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--border-dim)] text-xs text-[var(--text-muted)]">
-                <span>Free-Note Scribing Canvas · Markdown &amp; Pearls supported</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setContentInput((prev) => `${prev}\n\n## Clinical Pearls\n- `);
-                    }}
-                    className="hover:text-[var(--text-primary)] font-medium cursor-pointer"
-                  >
-                    + Pearl Header
-                  </button>
-                  <span>·</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setContentInput((prev) => `${prev}\n\n## High-Yield Examiner Traps\n- `);
-                    }}
-                    className="hover:text-[var(--text-primary)] font-medium cursor-pointer"
-                  >
-                    + Trap Header
-                  </button>
+            {/* Editor Area: Text vs Stylus Canvas */}
+            {editorMode === "text" ? (
+              <div className="flex-1 flex flex-col rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-4 sm:p-6 shadow-xs min-h-[480px]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-[var(--border-dim)] text-xs text-[var(--text-muted)]">
+                  <span>Free-Note Scribing Canvas · Markdown &amp; Pearls supported</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContentInput((prev) => `${prev}\n\n## Clinical Pearls\n- `);
+                      }}
+                      className="hover:text-[var(--text-primary)] font-medium cursor-pointer"
+                    >
+                      + Pearl Header
+                    </button>
+                    <span>·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContentInput((prev) => `${prev}\n\n## High-Yield Examiner Traps\n- `);
+                      }}
+                      className="hover:text-[var(--text-primary)] font-medium cursor-pointer"
+                    >
+                      + Trap Header
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  value={contentInput}
+                  onChange={(e) => {
+                    setContentInput(e.target.value);
+                    handleSaveActive();
+                  }}
+                  placeholder="Type your lecture notes, ward round pearls, or tutorial observations here in real-time..."
+                  className="flex-1 w-full bg-transparent resize-none outline-none font-mono text-xs sm:text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col rounded-2xl border border-[var(--border-dim)] bg-white shadow-xs overflow-hidden min-h-[520px]">
+                {/* Stylus / Pen Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] text-xs">
+                  <div className="flex items-center gap-3">
+                    <span className="font-semibold text-[var(--text-secondary)]">Stylus Pen / Tablet Mode</span>
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { label: "Ink Dark", hex: "#1e293b" },
+                        { label: "Royal Blue", hex: "#2563eb" },
+                        { label: "Crimson", hex: "#dc2626" },
+                        { label: "Emerald", hex: "#059669" },
+                        { label: "Highlighter", hex: "#fde047" },
+                      ].map((c) => (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => {
+                            setPenColor(c.hex);
+                            setIsEraser(false);
+                          }}
+                          className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
+                            penColor === c.hex && !isEraser
+                              ? "scale-110 ring-2 ring-[var(--color-accent)]"
+                              : "border-gray-300 hover:scale-105"
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                          title={c.label}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-[var(--text-secondary)] font-medium">
+                      <span>Size:</span>
+                      <input
+                        type="range"
+                        min="1"
+                        max="12"
+                        value={penWidth}
+                        onChange={(e) => setPenWidth(Number(e.target.value))}
+                        className="w-20 accent-[var(--color-accent)] cursor-pointer"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsEraser((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-3 py-1 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                        isEraser
+                          ? "bg-amber-100 border-amber-400 text-amber-800"
+                          : "border-[var(--border-dim)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--color-accent)]"
+                      }`}
+                    >
+                      <Eraser className="w-3.5 h-3.5" />
+                      <span>{isEraser ? "Eraser Active" : "Eraser"}</span>
+                    </button>
+
+                    <select
+                      value={paperStyle}
+                      onChange={(e) => setPaperStyle(e.target.value as "lined" | "grid" | "blank")}
+                      className="px-2.5 py-1 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium cursor-pointer"
+                    >
+                      <option value="lined">Lined Paper</option>
+                      <option value="grid">Grid Paper</option>
+                      <option value="blank">Blank Sheet</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={handleClearCanvas}
+                      className="inline-flex items-center gap-1 px-3 py-1 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700 hover:bg-red-100 transition cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Clear Canvas</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Drawing Canvas (Optimized for Lenovo Tab 11 Active Stylus & Touch) */}
+                <div className="flex-1 relative cursor-crosshair bg-white w-full h-[550px]">
+                  <canvas
+                    ref={canvasRef}
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onPointerLeave={handlePointerUp}
+                    className="absolute inset-0 w-full h-full touch-none select-none"
+                  />
                 </div>
               </div>
-
-              <textarea
-                value={contentInput}
-                onChange={(e) => {
-                  setContentInput(e.target.value);
-                  handleSaveActive();
-                }}
-                placeholder="Type your lecture notes, ward round pearls, or tutorial observations here in real-time..."
-                className="flex-1 w-full bg-transparent resize-none outline-none font-mono text-xs sm:text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-              />
-            </div>
+            )}
           </div>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-[var(--text-muted)] space-y-3">
