@@ -214,48 +214,63 @@ export const ScribeLabView: React.FC<ScribeLabViewProps> = ({
     showToast("Deleted scribe note");
   };
 
-  // Stylus / Mouse Drawing Handlers (Lenovo Tab 11 Pen friendly)
+  // Stylus / Pen Drawing Handlers (Optimized with Palm Rejection & Pressure Smoothing for Lenovo Tab 11)
+  const lastPointRef = useRef<{ x: number; y: number; pressure: number } | null>(null);
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "touch") return; // Palm rejection for touch inputs
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Support pressure sensitivity from stylus if available
-    const pressure = e.pressure > 0 ? e.pressure : 1;
+    const pressure = e.pressure > 0 ? e.pressure : 0.5;
     setIsDrawing(true);
 
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
+    lastPointRef.current = { x, y, pressure };
+
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.strokeStyle = isEraser ? "#ffffff" : penColor;
-    ctx.lineWidth = isEraser ? penWidth * 6 : penWidth * pressure;
+    ctx.lineWidth = isEraser ? penWidth * 6 : Math.max(1, penWidth * pressure);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isDrawing) return;
+    if (e.pointerType === "touch") return; // Palm rejection
+
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const pressure = e.pressure > 0 ? e.pressure : 1;
+    const rawPressure = e.pressure > 0 ? e.pressure : 0.5;
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
-    ctx.lineTo(x, y);
+    const last = lastPointRef.current || { x, y, pressure: rawPressure };
+    const smoothedPressure = last.pressure * 0.35 + rawPressure * 0.65;
+    const midX = (last.x + x) / 2;
+    const midY = (last.y + y) / 2;
+
+    ctx.quadraticCurveTo(last.x, last.y, midX, midY);
     ctx.strokeStyle = isEraser ? "#ffffff" : penColor;
-    ctx.lineWidth = isEraser ? penWidth * 6 : penWidth * pressure;
+    ctx.lineWidth = isEraser ? penWidth * 6 : Math.max(1, penWidth * smoothedPressure);
     ctx.stroke();
+
+    lastPointRef.current = { x, y, pressure: smoothedPressure };
   };
 
   const handlePointerUp = () => {
     if (!isDrawing) return;
     setIsDrawing(false);
+    lastPointRef.current = null;
     if (canvasRef.current) {
       setCanvasDataUrl(canvasRef.current.toDataURL("image/png"));
       handleSaveActive();
