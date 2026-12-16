@@ -16,7 +16,6 @@ import {
   Stethoscope,
   Sun,
   WifiOff,
-  Wind,
   X,
 } from "lucide-react";
 import { STRUCTURE_CATALOG } from "../data/anatomyCatalog";
@@ -354,19 +353,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               },
             },
           ] as PaletteCommand[])
-        : []),
-      {
-        id: "act-calm-breathe",
-        group: "Quick Actions",
-        title: "Take a Calm 4-7-8 Breathing Reset",
-        subtitle: "Open MedArcade de-stress & guided breathing break",
-        keywords: "breathe calm stress break relax arcade",
-        icon: Wind,
-        run: () => {
-          onSelectView("arcade");
-          onClose();
-        },
-      }
+        : [])
     );
 
     (Object.keys(TRACK_LABELS) as ExamTrack[]).forEach((tKey) => {

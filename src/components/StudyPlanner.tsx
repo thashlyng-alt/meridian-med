@@ -59,6 +59,7 @@ interface StudyPlannerProps {
   onMarkSynced: (id: string) => void;
   onAddExam: (exam: Omit<ExamMilestone, "id">) => void;
   onDeleteExam: (id: string) => void;
+  onOpenTimetable?: () => void;
 }
 
 const CATEGORY_LABELS: Record<StudyTaskCategory, string> = {
@@ -93,6 +94,7 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
   onMarkSynced,
   onAddExam,
   onDeleteExam,
+  onOpenTimetable,
 }) => {
   // Upload Lecture Notes & Timetable Planner State
   const [showBuilder, setShowBuilder] = useState(false);
@@ -528,6 +530,17 @@ export const StudyPlanner: React.FC<StudyPlannerProps> = ({
               <Sparkles className="w-4 h-4" />
               Upload Timetable & Notes
             </button>
+
+            {onOpenTimetable && (
+              <button
+                type="button"
+                onClick={onOpenTimetable}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Calendar className="w-4 h-4 text-[var(--color-accent)]" />
+                Weekly Timetable
+              </button>
+            )}
 
             <button
               onClick={() => downloadStudyIcs(tasks)}

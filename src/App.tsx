@@ -394,17 +394,38 @@ const REMOVED_VIEWS = new Set([
   "differential_matrix",
   "audio_briefing",
   "uworld_exam",
+  "arcade",
+  "ai_vignettes",
+  "mastery_analytics",
+  "podcast_mode",
+  "peer_discussion",
+  "surgical_masterclass",
+  "atls_resus",
+  "pharmacology_matrix",
+  "ecg_lab",
+  "radiology_pacs",
+  "pediatric_pals",
+  "abg_wizard",
+  "ward_lexicon",
+  "biochem_pathways",
+  "histology_atlas",
+  "physiology_autonomics",
+  "obgyn_ctg",
+  "antimicrobial_guide",
+  "neuro_localizer",
+  "toxicology_antidotes",
+  "medical_genetics",
+  "immunology_lab",
+  "renal_physiology",
+  "pathway_canvas",
 ]);
 
 const CORE_VIEW_IDS: ReadonlySet<WorkspaceView> = new Set([
   "notebook",
   "scribe_lab",
   "courses",
-  "cases",
-  "resources_vault",
   "anatomy",
   "recall",
-  "study_lab",
   "planner",
 ]);
 
@@ -486,15 +507,17 @@ function createEmptySession(
 
 const VIEW_FRIENDLY_LABELS: Partial<Record<WorkspaceView, string>> = {
   notebook: "Study Chat",
+  scribe_lab: "Scribe Lab",
   anatomy: "3D Anatomy",
   cases: "Cases & LOs",
-  courses: "Courses & Blocks",
-  resources_vault: "Library & Papers",
+  courses: "Courses & Cases",
+  resources_vault: "Past Papers & Vault",
   recall: "Flashcards",
   study_lab: "Exams & Quizzes",
   osce_sim: "OSCE Simulator",
   diagnostics_lab: "Diagnostics Lab",
   planner: "Study Planner",
+  timetable: "Weekly Timetable",
   arcade: "Med Arcade",
   ward_log: "Ward Logbook",
   offline_backup: "Offline & Sync Hub",
@@ -773,7 +796,6 @@ export default function App() {
     try {
       if (!localStorage.getItem("meridian_med_v3_views_migrated")) {
         if (!views.includes("courses")) views.splice(2, 0, "courses");
-        if (!views.includes("arcade")) views.push("arcade");
         localStorage.setItem("meridian_med_v3_views_migrated", "1");
       }
     } catch {
@@ -1658,7 +1680,7 @@ export default function App() {
         };
       });
       setToolsDrawerOpen(true);
-      pushToast(`Full Medical Suite restored — all ${DEFAULT_USER_PROFILE.visibleViews.length} tools visible`);
+      pushToast(`Essential Medical Suite restored — all ${DEFAULT_USER_PROFILE.visibleViews.length} tools visible`);
       return;
     }
     const preset = WORKSPACE_PRESETS.find((p) => p.id === presetId);
@@ -3204,14 +3226,14 @@ export default function App() {
       },
       courses: {
         id: "courses",
-        label: "Courses & Blocks",
+        label: "Courses & Cases",
         shortLabel: "Courses",
         icon: GraduationCap,
       },
       resources_vault: {
         id: "resources_vault",
-        label: "Library & Papers",
-        shortLabel: "Library",
+        label: "Past Papers & Vault",
+        shortLabel: "Past Papers",
         icon: FolderArchive,
         badge: resourceVault.length > 0 ? resourceVault.length : undefined,
       },
@@ -3460,23 +3482,10 @@ export default function App() {
 
   const categorizedExtraNav = useMemo(() => {
     const studyLibraryIds = new Set<WorkspaceView>([
-      "osce_sim",
-      "ward_log",
-      "pathway_canvas",
-      "mastery_analytics",
-      "ai_vignettes",
-      "podcast_mode",
-      "peer_discussion",
-      "arcade",
-      "offline_backup",
-    ]);
-    const preclinicalIds = new Set<WorkspaceView>([
-      "biochem_pathways",
-      "histology_atlas",
-      "physiology_autonomics",
-      "medical_genetics",
-      "immunology_lab",
-      "renal_physiology",
+      "study_lab",
+      "timetable",
+      "cases",
+      "resources_vault",
     ]);
 
     const q = sidebarToolQuery.trim().toLowerCase();
@@ -3490,18 +3499,12 @@ export default function App() {
 
     return [
       {
-        title: "Library & Study Tools",
+        title: "Study, Cases & Exams",
         items: filtered.filter((item) => studyLibraryIds.has(item.id)),
       },
       {
-        title: "Bedside & Clinical Labs",
-        items: filtered.filter(
-          (item) => !studyLibraryIds.has(item.id) && !preclinicalIds.has(item.id)
-        ),
-      },
-      {
-        title: "Pre-Clinical Sciences",
-        items: filtered.filter((item) => preclinicalIds.has(item.id)),
+        title: "Clinical & Offline",
+        items: filtered.filter((item) => !studyLibraryIds.has(item.id)),
       },
     ].filter((group) => group.items.length > 0);
   }, [extraNavItems, sidebarToolQuery]);
@@ -3548,36 +3551,6 @@ export default function App() {
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Upload</span>
-          </button>
-        </div>
-
-        {/* Simple / All Tools View Mode Switch */}
-        <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[11px] font-medium">
-          <button
-            type="button"
-            onClick={() =>
-              setProfile((p) => ({ ...p, simpleMode: true }))
-            }
-            className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
-              isSimpleMode
-                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            Simple View
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setProfile((p) => ({ ...p, simpleMode: false }))
-            }
-            className={`flex-1 py-1 rounded-md transition-colors cursor-pointer ${
-              !isSimpleMode
-                ? "bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            All Tools ({DEFAULT_USER_PROFILE.visibleViews.length})
           </button>
         </div>
 
@@ -3897,6 +3870,71 @@ export default function App() {
         </div>
       </div>
     </div>
+  );
+
+  const renderCaseOrganizerPanel = () => (
+    <CaseOrganizer
+      cases={cases}
+      sources={sources}
+      track={track}
+      profile={profile}
+      uploads={courseUploads}
+      focusedCaseJump={focusedCaseJump}
+      onAddCases={(newCases) =>
+        setCases((prev) => [...newCases, ...prev])
+      }
+      onToggleObjective={handleToggleCaseObjective}
+      onAddObjectiveToCase={handleAddObjectiveToCase}
+      onUpdateCase={(updatedCase) =>
+        setCases((prev) =>
+          prev.map((c) => (c.id === updatedCase.id ? updatedCase : c))
+        )
+      }
+      onTogglePinCase={handleTogglePinCase}
+      onMoveCase={handleMoveCase}
+      onDeleteCase={(caseId) =>
+        setCases((prev) => prev.filter((c) => c.id !== caseId))
+      }
+      onAddUpload={handleAddCourseUploadUnified}
+      onUpdateUpload={handleUpdateCourseUploadUnified}
+      onDeleteUpload={handleDeleteCourseUploadUnified}
+      onOpenCaseInNotebook={handleOpenCaseInNotebook}
+      onAddTasksToPlanner={(newTasks) => {
+        const now = Date.now();
+        setTasks((prev) => [
+          ...newTasks.map((t, i) => ({ ...t, id: `task-${now}-${i}` })),
+          ...prev,
+        ]);
+      }}
+      onGenerateCardsFromCase={handleGenerateCardsFromCase}
+      onOpenInAtlas={handleOpenInAtlas}
+    />
+  );
+
+  const renderResourcesVaultPanel = (embedded = false) => (
+    <ResourcesVaultView
+      profile={profile}
+      track={track}
+      items={resourceVault}
+      tailoredExams={tailoredExams}
+      exams={exams}
+      onSaveItems={handleSaveResourceVaultUnified}
+      onSaveTailoredExams={setTailoredExams}
+      onAddSourceToNotebook={handleAddSource}
+      onSaveCardsToRecall={handleSaveCardsToRecall}
+      onAddTasksToPlanner={(newTasks) => {
+        const now = Date.now();
+        setTasks((prev) => [
+          ...newTasks.map((t, i) => ({ ...t, id: `task-${now}-${i}` })),
+          ...prev,
+        ]);
+      }}
+      onLogWeakSpot={handleLogWeakSpot}
+      onSyncFromCourses={handleSyncCoursesToVault}
+      onOpenNotebookWithItems={handleOpenVaultItemsInNotebook}
+      onDeleteItemSynced={handleDeleteVaultItemUnified}
+      embedded={embedded}
+    />
   );
 
   return (
@@ -4230,44 +4268,7 @@ export default function App() {
             />
           )}
 
-          {activeView === "cases" && (
-            <CaseOrganizer
-              cases={cases}
-              sources={sources}
-              track={track}
-              profile={profile}
-              uploads={courseUploads}
-              focusedCaseJump={focusedCaseJump}
-              onAddCases={(newCases) =>
-                setCases((prev) => [...newCases, ...prev])
-              }
-              onToggleObjective={handleToggleCaseObjective}
-              onAddObjectiveToCase={handleAddObjectiveToCase}
-              onUpdateCase={(updatedCase) =>
-                setCases((prev) =>
-                  prev.map((c) => (c.id === updatedCase.id ? updatedCase : c))
-                )
-              }
-              onTogglePinCase={handleTogglePinCase}
-              onMoveCase={handleMoveCase}
-              onDeleteCase={(caseId) =>
-                setCases((prev) => prev.filter((c) => c.id !== caseId))
-              }
-              onAddUpload={handleAddCourseUploadUnified}
-              onUpdateUpload={handleUpdateCourseUploadUnified}
-              onDeleteUpload={handleDeleteCourseUploadUnified}
-              onOpenCaseInNotebook={handleOpenCaseInNotebook}
-              onAddTasksToPlanner={(newTasks) => {
-                const now = Date.now();
-                setTasks((prev) => [
-                  ...newTasks.map((t, i) => ({ ...t, id: `task-${now}-${i}` })),
-                  ...prev,
-                ]);
-              }}
-              onGenerateCardsFromCase={handleGenerateCardsFromCase}
-              onOpenInAtlas={handleOpenInAtlas}
-            />
-          )}
+          {activeView === "cases" && renderCaseOrganizerPanel()}
 
           {activeView === "courses" && (
             <CoursesHub
@@ -4290,6 +4291,9 @@ export default function App() {
               onSaveCardsToRecall={handleSaveCardsToRecall}
               onImportCourseUploads={handleImportCourseUploadsToSources}
               onOpenUploadInNotebook={handleOpenUploadInNotebook}
+              onOpenView={(v) => setActiveView(v)}
+              renderCasesTab={renderCaseOrganizerPanel}
+              renderLibraryTab={() => renderResourcesVaultPanel(true)}
             />
           )}
 
@@ -4369,6 +4373,7 @@ export default function App() {
               onDeleteExam={(id) =>
                 setExams((p) => p.filter((e) => e.id !== id))
               }
+              onOpenTimetable={() => setActiveView("timetable")}
             />
           )}
 
@@ -4508,30 +4513,7 @@ export default function App() {
             />
           )}
 
-          {activeView === "resources_vault" && (
-            <ResourcesVaultView
-              profile={profile}
-              track={track}
-              items={resourceVault}
-              tailoredExams={tailoredExams}
-              exams={exams}
-              onSaveItems={handleSaveResourceVaultUnified}
-              onSaveTailoredExams={setTailoredExams}
-              onAddSourceToNotebook={handleAddSource}
-              onSaveCardsToRecall={handleSaveCardsToRecall}
-              onAddTasksToPlanner={(newTasks) => {
-                const now = Date.now();
-                setTasks((prev) => [
-                  ...newTasks.map((t, i) => ({ ...t, id: `task-${now}-${i}` })),
-                  ...prev,
-                ]);
-              }}
-              onLogWeakSpot={handleLogWeakSpot}
-              onSyncFromCourses={handleSyncCoursesToVault}
-              onOpenNotebookWithItems={handleOpenVaultItemsInNotebook}
-              onDeleteItemSynced={handleDeleteVaultItemUnified}
-            />
-          )}
+          {activeView === "resources_vault" && renderResourcesVaultPanel(false)}
 
           {activeView === "study_lab" && (
             <StudyLabView

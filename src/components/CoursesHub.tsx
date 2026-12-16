@@ -104,6 +104,10 @@ interface CoursesHubProps {
   ) => void;
   onImportCourseUploads?: (uploads: CourseUpload[]) => void;
   onOpenUploadInNotebook?: (upload: CourseUpload) => void;
+  onOpenView?: (view: "cases" | "resources_vault" | "study_lab") => void;
+  renderCasesTab?: () => React.ReactNode;
+  renderLibraryTab?: () => React.ReactNode;
+  initialHubTab?: "courses" | "cases" | "library";
 }
 
 interface QueuedCourseFile {
@@ -203,7 +207,12 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   onSaveCardsToRecall,
   onImportCourseUploads,
   onOpenUploadInNotebook,
+  onOpenView,
+  renderCasesTab,
+  renderLibraryTab,
+  initialHubTab = "courses",
 }) => {
+  const [hubTab, setHubTab] = useState<"courses" | "cases" | "library">(initialHubTab);
   const [activeCourse, setActiveCourse] = useState<CourseId>("biomedical");
   const [termFilter, setTermFilter] = useState<TermPeriod>("all");
   const [kindFilter, setKindFilter] = useState<CourseResourceKind | "all">(
@@ -1213,23 +1222,97 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     getTermMeta(t || "term1", profile).short;
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4 sm:px-6 py-4">
-      <div className="max-w-6xl mx-auto space-y-4">
-        {/* Compact Course Hub Header & Switcher Strip */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--text-primary)]">
-                {courseMeta.title}
-              </h1>
-              <p className="text-xs text-[var(--text-muted)]">
-                {courseMeta.subtitle}
-              </p>
-            </div>
-            <span className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
-              Courses &amp; Blocks
-            </span>
+    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Unified Courses, Cases & Past Papers Top Sub-Nav */}
+      <div className="shrink-0 border-b border-[var(--border-dim)] bg-[var(--bg-surface)]/45 px-4 sm:px-6 py-2">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto no-scrollbar max-w-full">
+            <button
+              type="button"
+              onClick={() => setHubTab("courses")}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                hubTab === "courses"
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-bright)] shadow-sm"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+              }`}
+            >
+              Courses &amp; Notes
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (renderCasesTab) {
+                  setHubTab("cases");
+                } else {
+                  onOpenView?.("cases");
+                }
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                hubTab === "cases"
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-bright)] shadow-sm"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+              }`}
+            >
+              <span>Case Details &amp; LOs</span>
+              {cases.length > 0 && (
+                <span className="font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                  {cases.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (renderLibraryTab) {
+                  setHubTab("library");
+                } else {
+                  onOpenView?.("resources_vault");
+                }
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                hubTab === "library"
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-bright)] shadow-sm"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent"
+              }`}
+            >
+              Past Papers &amp; Library
+            </button>
           </div>
+
+          {onOpenView && (
+            <button
+              type="button"
+              onClick={() => onOpenView("study_lab")}
+              className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Exams &amp; MCQs
+            </button>
+          )}
+        </div>
+      </div>
+
+      {hubTab === "cases" && renderCasesTab ? (
+        <div className="flex-1 min-h-0 flex flex-col">{renderCasesTab()}</div>
+      ) : hubTab === "library" && renderLibraryTab ? (
+        <div className="flex-1 min-h-0 flex flex-col">{renderLibraryTab()}</div>
+      ) : (
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4">
+          <div className="max-w-6xl mx-auto space-y-4">
+            {/* Compact Course Hub Header & Switcher Strip */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-lg sm:text-xl font-semibold text-[var(--text-primary)]">
+                    {courseMeta.title}
+                  </h1>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {courseMeta.subtitle}
+                  </p>
+                </div>
+                <span className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap">
+                  {courseMeta.code || "Courses & Blocks"}
+                </span>
+              </div>
 
           {/* Horizontal Compact Course Switcher */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -3572,6 +3655,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           </div>
         </div>
       </div>
+      </div>
+      )}
 
       <CloudDrivePicker
         isOpen={showCloudPicker}

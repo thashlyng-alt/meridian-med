@@ -635,7 +635,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   track,
   thinkingDepth,
   isStreaming,
-  notebookLayout = "three_pane",
+  notebookLayout = "sources_chat",
   onNotebookLayoutChange,
   onToggleSource,
   onBulkSelectSources,

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CheckSquare,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   ClipboardCheck,
   Cloud,
@@ -16,7 +17,9 @@ import {
   FileSpreadsheet,
   FileText,
   Flag,
+  Folder,
   FolderArchive,
+  FolderOpen,
   GraduationCap,
   HardDrive,
   Layers,
@@ -105,6 +108,7 @@ interface ResourcesVaultViewProps {
   onSyncFromCourses?: () => number;
   onOpenNotebookWithItems?: (items: ResourceVaultItem[]) => void;
   onDeleteItemSynced?: (item: ResourceVaultItem, removeEverywhere: boolean) => void;
+  embedded?: boolean;
 }
 
 const CATEGORY_LABELS: Record<ResourceCategory, string> = {
@@ -119,7 +123,6 @@ const CATEGORY_LABELS: Record<ResourceCategory, string> = {
 const SUBJECT_OPTIONS = [
   "Biomedical / PBL",
   "IHS (Integrated Health Systems)",
-  "BaDR Core",
   "Clinical Skills",
   "Family Medicine",
   "Basic Sciences (Integrated)",
@@ -152,9 +155,11 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   onSyncFromCourses,
   onOpenNotebookWithItems,
   onDeleteItemSynced,
+  embedded = false,
 }) => {
   const [subTab, setSubTab] = useState<VaultSubTab>("resources");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
 
   // Upload Settings & Smart Ingest
   const [uploadCategory, setUploadCategory] =
@@ -1420,6 +1425,142 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     });
   }, [items, subTab, categoryFilter, searchQuery]);
 
+  const folderGroups = useMemo(() => {
+    const getFolderInfo = (
+      it: ResourceVaultItem
+    ): { id: string; label: string; isExam: boolean; sortRank: number } => {
+      const hay = `${it.title} ${it.fileName}`.toLowerCase();
+      if (it.category === "past_paper_summary") {
+        return {
+          id: "exam-summaries",
+          label: "Exam Summaries & Memoranda",
+          isExam: true,
+          sortRank: 15,
+        };
+      }
+      if (it.category === "past_paper") {
+        if (/\b(osce|ospe)\b/.test(hay)) {
+          return {
+            id: "exam-osce-ospe",
+            label: "OSCE & OSPE Exam Papers",
+            isExam: true,
+            sortRank: 12,
+          };
+        }
+        const yearMatch =
+          (it.examYear && it.examYear.match(/20\d{2}/)?.[0]) ||
+          hay.match(/\b(202[0-9]|201[5-9])\b/)?.[0];
+        if (yearMatch) {
+          const yrNum = Number(yearMatch) || 2020;
+          return {
+            id: `exam-year-${yearMatch}`,
+            label: `${yearMatch} Past Exam Papers`,
+            isExam: true,
+            sortRank: 2050 - yrNum, // newer years first
+          };
+        }
+        if (/formative|assessment|test|quiz|mcq/.test(hay)) {
+          return {
+            id: "exam-formative",
+            label: "Formative & Block Assessments",
+            isExam: true,
+            sortRank: 14,
+          };
+        }
+        return {
+          id: "exam-general",
+          label: "Past Exam Papers",
+          isExam: true,
+          sortRank: 16,
+        };
+      }
+      if (it.category === "lecture_notes") {
+        return {
+          id: "res-lectures",
+          label: "Lecture Notes & Slides",
+          isExam: false,
+          sortRank: 1,
+        };
+      }
+      if (it.category === "ashraaf_basic_science") {
+        return {
+          id: "res-basic-sci",
+          label: "Basic Sciences & Study Packs",
+          isExam: false,
+          sortRank: 2,
+        };
+      }
+      if (it.category === "clinical_guideline") {
+        return {
+          id: "res-guidelines",
+          label: "Clinical Guidelines (SA STG / EML)",
+          isExam: false,
+          sortRank: 3,
+        };
+      }
+      return {
+        id: "res-other",
+        label: "Other Study Files",
+        isExam: false,
+        sortRank: 4,
+      };
+    };
+
+    const map = new Map<
+      string,
+      {
+        id: string;
+        label: string;
+        isExam: boolean;
+        sortRank: number;
+        totalBytes: number;
+        items: ResourceVaultItem[];
+      }
+    >();
+
+    for (const item of filteredItems) {
+      const info = getFolderInfo(item);
+      const existing = map.get(info.id);
+      if (existing) {
+        existing.items.push(item);
+        existing.totalBytes += item.sizeBytes || 0;
+      } else {
+        map.set(info.id, {
+          ...info,
+          totalBytes: item.sizeBytes || 0,
+          items: [item],
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.isExam !== b.isExam) {
+        if (subTab === "past_papers") return a.isExam ? -1 : 1;
+        return a.isExam ? 1 : -1;
+      }
+      if (a.sortRank !== b.sortRank) return a.sortRank - b.sortRank;
+      return a.label.localeCompare(b.label);
+    });
+  }, [filteredItems, subTab]);
+
+  const isFolderOpen = (folderId: string, isExam: boolean, index: number) => {
+    if (searchQuery.trim().length > 0) return true;
+    if (folderId in openFolders) return openFolders[folderId];
+    // On Past Papers tab, expand the first folder; on Resources tab, expand non-exam first folder and keep exam folders neatly collapsed
+    if (subTab === "past_papers") return index === 0;
+    return !isExam && index === 0;
+  };
+
+  const toggleFolderOpen = (folderId: string, currentOpen: boolean) => {
+    setOpenFolders((prev) => ({ ...prev, [folderId]: !currentOpen }));
+  };
+
+  const setAllFoldersOpen = (open: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const g of folderGroups) next[g.id] = open;
+    setOpenFolders(next);
+  };
+
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden relative">
       {toastMsg && (
@@ -1430,18 +1571,26 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       )}
 
       {/* Header */}
-      <div className={`px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 ${showExamPrintModal ? "print:hidden" : ""}`}>
-        <div>
-          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
-            <FolderArchive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-            <span>Library &amp; Past Papers</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">{items.length} saved files</span>
+      <div className={`${embedded ? "px-4 sm:px-6 py-3" : "px-6 py-4"} bg-[var(--bg-surface)] border-b border-[var(--border-dim)] flex flex-col lg:flex-row lg:items-center justify-between gap-3 shrink-0 ${showExamPrintModal ? "print:hidden" : ""}`}>
+        {!embedded ? (
+          <div>
+            <div className="flex items-center gap-2 text-xs text-[var(--text-muted)] mb-0.5">
+              <FolderArchive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span>Library &amp; Past Papers</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{items.length} saved files</span>
+            </div>
+            <h1 className="font-display text-xl font-bold tracking-tight">
+              Library, Lecture Notes &amp; Past Papers
+            </h1>
           </div>
-          <h1 className="font-display text-xl font-bold tracking-tight">
-            Library, Lecture Notes &amp; Past Papers
-          </h1>
-        </div>
+        ) : (
+          <div className="text-xs text-[var(--text-muted)] tabular-nums">
+            <span className="font-semibold text-[var(--text-primary)]">Past Papers &amp; Library Folders</span>
+            {" · "}
+            {items.length} saved files organized into exam &amp; study folders
+          </div>
+        )}
 
         <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] overflow-x-auto max-w-full shrink-0">
           <button
@@ -1703,34 +1852,97 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs outline-none focus:border-[var(--color-accent)]"
                 />
               </div>
-              {subTab === "resources" && (
-                <div className="flex flex-wrap gap-1.5">
-                  {(["all", "lecture_notes", "ashraaf_basic_science", "clinical_guideline", "past_paper"] as const).map(
-                    (cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => setCategoryFilter(cat)}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
-                          categoryFilter === cat
-                            ? "bg-[var(--color-accent)] text-white"
-                            : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {cat === "all" ? `All (${items.length})` : CATEGORY_LABELS[cat].split(" / ")[0]}
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {folderGroups.length > 1 && (
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--text-muted)]">
+                    <button
+                      type="button"
+                      onClick={() => setAllFoldersOpen(true)}
+                      className="hover:text-[var(--color-accent)] cursor-pointer"
+                    >
+                      Expand all
+                    </button>
+                    <span aria-hidden="true">/</span>
+                    <button
+                      type="button"
+                      onClick={() => setAllFoldersOpen(false)}
+                      className="hover:text-[var(--color-accent)] cursor-pointer"
+                    >
+                      Collapse all
+                    </button>
+                  </div>
+                )}
+                {subTab === "resources" && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["all", "lecture_notes", "ashraaf_basic_science", "clinical_guideline", "past_paper"] as const).map(
+                      (cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategoryFilter(cat)}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer ${
+                            categoryFilter === cat
+                              ? "bg-[var(--color-accent)] text-white"
+                              : "bg-[var(--bg-surface)] border border-[var(--border-dim)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {cat === "all" ? `All (${items.length})` : CATEGORY_LABELS[cat].split(" / ")[0]}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-5 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col justify-between gap-3"
-                >
+            {folderGroups.length === 0 ? (
+              <div className="p-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-center text-xs text-[var(--text-muted)]">
+                No files match your filter yet. Upload lecture notes or past papers above.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {folderGroups.map((folder, folderIdx) => {
+                  const isOpen = isFolderOpen(folder.id, folder.isExam, folderIdx);
+                  return (
+                    <div
+                      key={folder.id}
+                      className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleFolderOpen(folder.id, isOpen)}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/70 transition-colors cursor-pointer text-left"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {isOpen ? (
+                            <FolderOpen className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                          ) : (
+                            <Folder className={`w-4 h-4 shrink-0 ${folder.isExam ? "text-amber-500" : "text-[var(--text-muted)]"}`} />
+                          )}
+                          <div className="min-w-0">
+                            <span className="font-display text-sm font-semibold text-[var(--text-primary)] truncate block">
+                              {folder.label}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                              {folder.items.length} file{folder.items.length === 1 ? "" : "s"} · {formatBytes(folder.totalBytes)}
+                              {folder.isExam ? " · Exam Folder" : ""}
+                            </span>
+                          </div>
+                        </div>
+                        {isOpen ? (
+                          <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                        )}
+                      </button>
+
+                      {isOpen && (
+                        <div className="p-4 pt-3 border-t border-[var(--border-dim)] bg-[var(--bg-canvas)]/45 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {folder.items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="p-4 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] flex flex-col justify-between gap-3"
+                            >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -1981,9 +2193,15 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                       </button>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
