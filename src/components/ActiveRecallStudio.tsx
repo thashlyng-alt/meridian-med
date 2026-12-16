@@ -352,7 +352,8 @@ export const ActiveRecallStudio: React.FC<ActiveRecallStudioProps> = ({
       setRecallToast(`Imported shared deck "${newDeck.title}" successfully!`);
       setTimeout(() => setRecallToast(null), 3500);
     } catch {
-      alert("Could not parse deck JSON token. Check that the string is valid.");
+      setRecallToast("Could not parse deck JSON token. Check that the string is valid.");
+      setTimeout(() => setRecallToast(null), 3500);
     }
   };
 

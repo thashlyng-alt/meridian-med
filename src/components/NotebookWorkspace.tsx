@@ -6,6 +6,7 @@ import {
   CloudDrivePicker,
   type CloudAiAction,
   type CloudPickedFile,
+  type CloudProviderId,
 } from "./CloudDrivePicker";
 import {
   ArrowDown,
@@ -93,7 +94,7 @@ import {
   getTrackLabel,
 } from "../data/seedData";
 import { cleanMedicalMarkdown } from "../utils/markdownClean";
-import { extractAnyFile } from "../utils/fileVault";
+import { extractAnyFile, saveVaultFilePayload } from "../utils/fileVault";
 import { FileDropzone } from "./FileDropzone";
 import { GeminiSpark } from "./GeminiSpark";
 import { ArtifactStudioPanel, type ArtifactItem } from "./ArtifactStudioPanel";
@@ -704,6 +705,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
   const [showAddSource, setShowAddSource] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
+  const [cloudProviderDefault, setCloudProviderDefault] = useState<CloudProviderId>("google_drive");
   const [showCourseSourcesModal, setShowCourseSourcesModal] = useState(false);
   const [selectedCourseUploadIds, setSelectedCourseUploadIds] = useState<Record<string, boolean>>({});
   const [srcTitle, setSrcTitle] = useState("");
@@ -716,13 +718,15 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
   const [showChatDropbox, setShowChatDropbox] = useState(false);
   const [isChatDragOver, setIsChatDragOver] = useState(false);
   const [isDictating, setIsDictating] = useState(false);
+  const [dictationNotice, setDictationNotice] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
 
   const handleToggleDictation = () => {
     const SpeechRecognitionAPI =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognitionAPI) {
-      alert("Speech recognition is not supported in this browser. Please use Chrome or Safari.");
+      setDictationNotice("Voice dictation is not supported in this browser. Try Chrome, Edge, or Safari.");
+      window.setTimeout(() => setDictationNotice(null), 4500);
       return;
     }
     if (isDictating) {
@@ -2782,21 +2786,37 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                 onFilesSelected={handleDroppedFiles}
               />
 
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setShowAddSource(true)}
-                  className="py-1.5 px-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+                  className="py-1.5 px-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
                 >
                   Paste Text
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowCloudPicker(true)}
-                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/40 text-[11px] font-medium text-[var(--color-accent)] transition-colors cursor-pointer"
+                  onClick={() => {
+                    setCloudProviderDefault("google_drive");
+                    setShowCloudPicker(true);
+                  }}
+                  title="Import directly from Google Drive (0 AI usage)"
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)]/50 text-[11px] font-medium text-[var(--color-accent)] transition-colors cursor-pointer"
                 >
-                  <Cloud className="w-3 h-3" />
-                  Cloud Drive
+                  <Cloud className="w-3 h-3 shrink-0" />
+                  <span className="truncate">G Drive</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCloudProviderDefault("onedrive");
+                    setShowCloudPicker(true);
+                  }}
+                  title="Import directly from Microsoft OneDrive (0 AI usage)"
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[#0078D4]/50 text-[11px] font-medium text-[#0078D4] transition-colors cursor-pointer"
+                >
+                  <Cloud className="w-3 h-3 shrink-0" />
+                  <span className="truncate">OneDrive</span>
                 </button>
               </div>
 
@@ -3416,7 +3436,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                     </div>
                   </div>
                   <p className="text-sm text-[var(--text-muted)] leading-relaxed max-w-xl">
-                    Ask questions grounded in your active notes, type <code className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] font-mono text-xs">/</code> for instant clinical workflows, or turn slides into study guides and flashcards in Studio.
+                    Ask questions grounded in your checked notes, type <code className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-dim)] font-mono text-xs">/</code> for instant clinical shortcuts, or turn any answer into Flashcards in one tap.
                   </p>
 
                   {/* Actionable Study Pulse Bar */}
@@ -4181,12 +4201,25 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                             type="button"
                             onClick={() => {
                               setShowAttachMenu(false);
+                              setCloudProviderDefault("google_drive");
                               setShowCloudPicker(true);
                             }}
                             className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
                           >
                             <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                            Import from Cloud Drive
+                            Import from Google Drive
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAttachMenu(false);
+                              setCloudProviderDefault("onedrive");
+                              setShowCloudPicker(true);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+                          >
+                            <Cloud className="w-3.5 h-3.5 text-[#0078D4]" />
+                            Import from OneDrive
                           </button>
                         </div>
                       )}
@@ -4205,6 +4238,15 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
                       {isDictating ? <MicOff className="w-3.5 h-3.5 text-rose-500" /> : <Mic className="w-3.5 h-3.5 text-[var(--color-accent)]" />}
                       <span className="hidden sm:inline">{isDictating ? "Listening..." : "Voice"}</span>
                     </button>
+
+                    {dictationNotice && (
+                      <span
+                        role="status"
+                        className="text-[11px] text-amber-600 dark:text-amber-400 font-medium px-2 py-0.5 rounded bg-amber-500/10"
+                      >
+                        {dictationNotice}
+                      </span>
+                    )}
 
                     <button
                       type="button"
@@ -4939,7 +4981,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
       <CloudDrivePicker
         isOpen={showCloudPicker}
         onClose={() => setShowCloudPicker(false)}
-        contextLabel="Study Notebook"
+        contextLabel="Study Chat Sources"
         supportedAiActions={[
           "none",
           "study_guide",
@@ -4947,12 +4989,26 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           "quiz",
           "clinical_synthesis",
         ]}
-        defaultAiAction="study_guide"
-        onSelectFile={(file) => {
+        defaultAiAction="none"
+        defaultProvider={cloudProviderDefault}
+        maxPdfPages={2500}
+        onSelectFile={async (file) => {
+          const vid = `nb-cloud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const blob =
+            file.rawFile ||
+            new Blob([file.content], { type: file.mimeType || "text/plain" });
+          const stored = await saveVaultFilePayload(
+            vid,
+            blob,
+            file.content,
+            file.pageTexts
+          );
           onAddSource({
             title: file.title,
             kind: file.kind as any,
             systemTag: "all",
+            vaultId: stored ? vid : undefined,
+            pageCount: file.numPages,
             content: file.content,
             selected: true,
           });
@@ -4961,24 +5017,40 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           pickedFiles: CloudPickedFile[],
           aiAction: CloudAiAction
         ) => {
-          const addedNow: NotebookSource[] = pickedFiles.map((file, idx) => {
+          const addedNow: NotebookSource[] = [];
+          for (let idx = 0; idx < pickedFiles.length; idx++) {
+            const file = pickedFiles[idx];
+            const vid = `nb-cloud-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+            const blob =
+              file.rawFile ||
+              new Blob([file.content], { type: file.mimeType || "text/plain" });
+            const stored = await saveVaultFilePayload(
+              vid,
+              blob,
+              file.content,
+              file.pageTexts
+            );
             onAddSource({
               title: file.title,
               kind: file.kind as any,
               systemTag: "all",
+              vaultId: stored ? vid : undefined,
+              pageCount: file.numPages,
               content: file.content,
               selected: true,
             });
-            return {
+            addedNow.push({
               id: `cloud-${Date.now()}-${idx}`,
               title: file.title,
               kind: (file.kind as any) || "lecture_notes",
               systemTag: "all",
+              vaultId: stored ? vid : undefined,
+              pageCount: file.numPages,
               content: file.content,
               selected: true,
               addedAt: Date.now(),
-            };
-          });
+            });
+          }
 
           const combinedForAi = [...addedNow, ...selectedSources];
           if (aiAction === "study_guide" || aiAction === "quiz") {

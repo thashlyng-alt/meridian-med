@@ -82,15 +82,16 @@ function normalizeGeminiModel(raw: string | undefined, fallback: string): string
   return val;
 }
 
-// Primary model defaults to Gemini 4 Hydrogen (free-tier flagship Flash) with Gemini 3.5 Flash Lite fallback
+// Primary model defaults to Gemini 3.5 Flash Lite (fast, stable) with Gemini 4 Hydrogen fallback
 const MODEL_NAME = normalizeGeminiModel(
   process.env.GEMINI_MODEL,
-  "gemini-4-hydrogen"
+  "gemini-3.5-flash-lite"
 );
 const FALLBACK_MODELS = [
-  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-3.5-flash-lite"),
+  normalizeGeminiModel(process.env.GEMINI_FALLBACK_MODEL, "gemini-3-flash-preview"),
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
   "gemini-4-hydrogen",
-  "gemini-3.5-flash-lite",
 ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
 
 function shouldFallback(err: unknown): boolean {
@@ -105,16 +106,44 @@ function shouldFallback(err: unknown): boolean {
 
 function isOverloaded(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
+  const lower = msg.toLowerCase();
   return (
     msg.includes("503") ||
-    msg.includes("UNAVAILABLE") ||
+    msg.includes("504") ||
     msg.includes("429") ||
+    msg.includes("UNAVAILABLE") ||
+    msg.includes("DEADLINE_EXCEEDED") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
-    msg.toLowerCase().includes("high demand")
+    lower.includes("high demand") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("etimedout") ||
+    lower.includes("econnreset") ||
+    lower.includes("aborted") ||
+    lower.includes("terminated")
   );
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label = "AI request"): Promise<T> {
+  if (!Number.isFinite(ms) || ms <= 0) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`504 DEADLINE_EXCEEDED: ${label} timed out after ${Math.round(ms / 1000)}s.`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 // In-memory cache for studio outputs to prevent duplicate API calls and eliminate latency
 const studioCache = new Map<string, { data: any; expiry: number }>();
@@ -135,7 +164,7 @@ function setCachedStudio(key: string, data: any, ttlMinutes = 60) {
 function sanitizeThinkingConfig(model: string, thinkingConfig: any) {
   if (!thinkingConfig) return undefined;
   const lower = model.toLowerCase();
-  if (lower.startsWith("gemini-4-") || lower.startsWith("gemini-3.")) {
+  if (lower.startsWith("gemini-4-") || lower.startsWith("gemini-3")) {
     const level = thinkingConfig.thinkingLevel;
     const includeThoughts = Boolean(thinkingConfig.includeThoughts);
     if (!level) {
@@ -158,15 +187,17 @@ function sanitizeThinkingConfig(model: string, thinkingConfig: any) {
   return undefined;
 }
 
-// Waterfall retry through configured primary & fallback models
+// Waterfall retry through configured primary & fallback models with per-call timeouts
 function withRetry(fn: (params: any) => Promise<any>) {
   return async (params: any) => {
     const models = [params.model, ...FALLBACK_MODELS].filter(
       (v, i, a) => v && a.indexOf(v) === i
     );
     let lastErr: unknown;
-    for (const model of models) {
-      for (let attempt = 0; attempt < 2; attempt++) {
+    for (let mIdx = 0; mIdx < models.length; mIdx++) {
+      const model = models[mIdx];
+      const maxAttempts = mIdx === 0 ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           const sanitizedThinking = sanitizeThinkingConfig(
             model,
@@ -182,7 +213,10 @@ function withRetry(fn: (params: any) => Promise<any>) {
           const useParams = nextConfig
             ? { ...params, model, config: nextConfig }
             : { ...params, model };
-          return await fn(useParams);
+          const isDeepThinking =
+            sanitizedThinking?.thinkingLevel === ThinkingLevel.HIGH;
+          const timeoutMs = isDeepThinking ? 45000 : mIdx === 0 ? 18000 : 14000;
+          return await withTimeout(fn(useParams), timeoutMs, model);
         } catch (err) {
           lastErr = err;
           const msg = err instanceof Error ? err.message : String(err);
@@ -194,7 +228,9 @@ function withRetry(fn: (params: any) => Promise<any>) {
             msg.includes("403") || msg.includes("PERMISSION_DENIED");
           if (isMissingModel || isUnsupportedModelAccess) break;
           if (!isOverloaded(err)) throw err;
-          await sleep(200);
+          if (attempt + 1 < maxAttempts) {
+            await sleep(350 * (attempt + 1));
+          }
         }
       }
     }
@@ -389,7 +425,7 @@ Active Curriculum Track: ${trackDesc}${systemLine}${sourceBlock}
 MERIDIAN APP ARCHITECTURE & MISSION (GUIDE & ROUTE THE STUDENT):
 Your mission is not just to answer isolated questions — help ${studentAddress} use the whole Meridian Med system effectively to achieve mastery with minimum wasted effort. Whenever helpful (and always when asked what to study next, anatomy questions, OSCE prep, ECG/imaging, drug dosing, weak spots, or due cards), point them directly to the best tool using actionable [MERIDIAN_ACTION:{...}] launch cards:
 Available Views ("view" IDs):
-- "notebook" (Study Buddy & Notebook Studio), "anatomy" (3D Interactive Dissection Atlas with Male/Female models, Pop Out, Isolate, Spotlight, OIAI & textbook citations), "cases" (UCT PBL Clinical Cases & Learning Objectives), "courses" (IHS & BaDR Courses Hub), "resources_vault" (Notes/Files Vault & Tailored Exam Generator), "recall" (Spaced Repetition Flashcard Decks), "study_lab" (Tabs: "quiz", "turbo_pack", "smart_study", "teach_back", "socratic", "mnemonic", "focus_stats"), "uworld_exam" (Timed Exam & Custom Qbank Builder), "amboss_qbank" (Clinical Qbank Simulator), "osce_sim" (Interactive OSCE Patient & Station Simulator), "diagnostics_lab" (Labs & Imaging Diagnostics), "ecg_lab" (12-Lead ECG Analyzer), "pharmacology" (SA STG Pharmacology Matrix), "radiology" (CXR/CT/MRI Viewer), "calculators" (Medical Calculators), "differential_matrix" (Differential Diagnosis Matrix), "planner" (Study Timetable & Tasks), "arcade" (Clinical Arcade Games), "audio_briefing" (Audio Briefings), "ward_log" (Ward Logbook), "offline_backup" (Offline & Sync Hub).
+- "notebook" (Study Chat & Notebook Studio), "scribe_lab" (Live Scribing Lab with stylus canvas & lecture transcription), "courses" (Courses & Blocks Hub), "anatomy" (3D Interactive Dissection Atlas with Male/Female models, Pop Out, Isolate, Spotlight, OIAI & textbook citations), "cases" (Cases & Learning Objectives), "resources_vault" (Past Papers & Library Vault), "recall" (Spaced Repetition Flashcards), "study_lab" (Exams & Quizzes Studio — Tabs: "quiz", "turbo_pack", "smart_study", "teach_back", "socratic", "mnemonic", "focus_stats"), "planner" (Study Planner & Tasks), "timetable" (Weekly Timetable & Block Schedule), "osce_sim" (Interactive OSCE Patient & Station Simulator), "diagnostics_lab" (Diagnostics, Lab Analyzers & Drug Interactions), "ward_log" (Ward Logbook, SA STG Formulary & Medical Calculators), "offline_backup" (Offline & Sync Hub).
 
 CRITICAL NOTEBOOK SOURCE GROUNDING & PROACTIVE TUTORING:
 - You have access to the student's active notebook sources, lecture slides, and clinical cases.
@@ -477,6 +513,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 
 async function startServer() {
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json({ limit: "20mb" }));
   const AI_DAILY_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 2500;
 
@@ -519,7 +556,7 @@ async function startServer() {
   };
 
   const aiRateLimiter: express.RequestHandler = (req, res, next) => {
-    if (req.path === "/quota" && req.method === "GET") {
+    if ((req.path === "/quota" && req.method === "GET") || req.path === "/fetch-link") {
       next();
       return;
     }
@@ -592,12 +629,36 @@ async function startServer() {
   });
 
   // ============================================================================
-  // MICROSOFT ONEDRIVE OAUTH (Server-side secret exchange, popup postMessage)
+  // MICROSOFT ONEDRIVE OAUTH (Server-side session cookie + Graph API proxy)
   // ============================================================================
-  const pendingOneDriveStates = new Map<
-    string,
-    { redirectUri: string; origin: string; expiresAt: number }
-  >();
+  interface OneDrivePendingState {
+    nonceHash: string;
+    redirectUri: string;
+    origin: string;
+    expiresAt: number;
+  }
+  interface OneDriveServerSession {
+    accessToken: string;
+    refreshToken?: string;
+    expiresAt: number;
+    user: { displayName: string; email: string };
+  }
+
+  const globalStore = globalThis as unknown as {
+    __meridianOneDriveStates?: Map<string, OneDrivePendingState>;
+    __meridianOneDriveSessions?: Map<string, OneDriveServerSession>;
+  };
+  if (!globalStore.__meridianOneDriveStates) {
+    globalStore.__meridianOneDriveStates = new Map<string, OneDrivePendingState>();
+  }
+  if (!globalStore.__meridianOneDriveSessions) {
+    globalStore.__meridianOneDriveSessions = new Map<string, OneDriveServerSession>();
+  }
+  const pendingOneDriveStates = globalStore.__meridianOneDriveStates;
+  const oneDriveSessions = globalStore.__meridianOneDriveSessions;
+
+  const sha256Hex = (val: string) =>
+    crypto.createHash("sha256").update(val).digest("hex");
 
   const parseCookies = (cookieHeader?: string): Record<string, string> => {
     const out: Record<string, string> = {};
@@ -647,6 +708,25 @@ async function startServer() {
     return envOrigin || `http://localhost:${PORT}`;
   };
 
+  const isTrustedMutationOrigin = (req: express.Request): boolean => {
+    const originHeader = normalizeOrigin(
+      typeof req.headers.origin === "string" ? req.headers.origin : undefined
+    );
+    if (!originHeader) return false;
+    const envOrigin = normalizeOrigin(process.env.APP_URL);
+    if (envOrigin && originHeader === envOrigin) return true;
+    const hostHeader = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    if (hostHeader) {
+      const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+      const requestOrigin = normalizeOrigin(`${proto}://${hostHeader}`);
+      if (requestOrigin && originHeader === requestOrigin) return true;
+    }
+    const parsed = new URL(originHeader);
+    if (parsed.protocol === "https:" && parsed.hostname.endsWith(".run.app")) return true;
+    if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") return true;
+    return false;
+  };
+
   const getOneDriveEnv = () => {
     const clientId = (process.env.ONEDRIVE_CLIENT_ID || "").trim();
     const clientSecret = (process.env.ONEDRIVE_CLIENT_SECRET || "").trim();
@@ -654,11 +734,78 @@ async function startServer() {
     return { clientId, clientSecret, tenant };
   };
 
-  app.get("/api/auth/onedrive/status", (_req, res) => {
+  const getOneDriveSession = async (
+    req: express.Request
+  ): Promise<{ sessionId: string; session: OneDriveServerSession } | null> => {
+    const cookies = parseCookies(req.headers.cookie);
+    const sessionId = cookies.meridian_onedrive_session || "";
+    if (!sessionId) return null;
+    const session = oneDriveSessions.get(sessionId);
+    if (!session) return null;
+
+    if (Date.now() < session.expiresAt - 60_000) {
+      return { sessionId, session };
+    }
+
+    if (!session.refreshToken) {
+      oneDriveSessions.delete(sessionId);
+      return null;
+    }
+
     const { clientId, clientSecret, tenant } = getOneDriveEnv();
-    const baseOrigin = getValidatedAppOrigin();
+    if (!clientId || !clientSecret) {
+      oneDriveSessions.delete(sessionId);
+      return null;
+    }
+
+    try {
+      const body = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: session.refreshToken,
+        grant_type: "refresh_token",
+        scope: "Files.ReadWrite User.Read offline_access",
+      });
+      const tokenRes = await fetch(
+        `https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        }
+      );
+      const tokenJson = (await tokenRes.json()) as any;
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        oneDriveSessions.delete(sessionId);
+        return null;
+      }
+      session.accessToken = String(tokenJson.access_token);
+      if (tokenJson.refresh_token) {
+        session.refreshToken = String(tokenJson.refresh_token);
+      }
+      session.expiresAt = Date.now() + (Number(tokenJson.expires_in) || 3600) * 1000;
+      return { sessionId, session };
+    } catch {
+      oneDriveSessions.delete(sessionId);
+      return null;
+    }
+  };
+
+  app.get("/api/auth/onedrive/status", async (req, res) => {
+    const { clientId, clientSecret, tenant } = getOneDriveEnv();
+    const reqOrigin = normalizeOrigin(
+      typeof req.query.origin === "string"
+        ? req.query.origin
+        : typeof req.headers.origin === "string"
+        ? req.headers.origin
+        : undefined
+    );
+    const baseOrigin = getValidatedAppOrigin(reqOrigin || undefined);
+    const active = await getOneDriveSession(req);
     res.json({
       configured: Boolean(clientId && clientSecret),
+      connected: Boolean(active),
+      user: active?.session.user || null,
       tenant,
       defaultRedirectUri: `${baseOrigin}/auth/onedrive/callback`,
     });
@@ -688,8 +835,10 @@ async function startServer() {
       if (oldest) pendingOneDriveStates.delete(oldest);
     }
 
+    const state = crypto.randomBytes(24).toString("hex");
     const nonce = crypto.randomBytes(24).toString("hex");
-    pendingOneDriveStates.set(nonce, {
+    pendingOneDriveStates.set(state, {
+      nonceHash: sha256Hex(nonce),
       redirectUri,
       origin,
       expiresAt: now + 10 * 60 * 1000,
@@ -697,7 +846,7 @@ async function startServer() {
 
     res.setHeader(
       "Set-Cookie",
-      `meridian_onedrive_state=${nonce}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=600`
+      `meridian_onedrive_state=${nonce}; Path=/auth/onedrive/callback; HttpOnly; Secure; SameSite=None; Max-Age=600`
     );
 
     const authParams = new URLSearchParams({
@@ -705,8 +854,8 @@ async function startServer() {
       response_type: "code",
       redirect_uri: redirectUri,
       response_mode: "query",
-      scope: "Files.ReadWrite User.Read",
-      state: nonce,
+      scope: "Files.ReadWrite User.Read offline_access",
+      state,
       prompt: "select_account",
     });
 
@@ -729,6 +878,7 @@ async function startServer() {
         /</g,
         "\\u003c"
       );
+      res.status(200);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.send(`<!doctype html>
 <html>
@@ -758,42 +908,57 @@ async function startServer() {
     if (rawState) pendingOneDriveStates.delete(rawState);
 
     const cookies = parseCookies(req.headers.cookie);
-    const cookieState = cookies.meridian_onedrive_state || "";
-    res.setHeader(
-      "Set-Cookie",
-      "meridian_onedrive_state=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0"
-    );
-
-    if (cookieState) {
-      const bufA = Buffer.from(cookieState);
-      const bufB = Buffer.from(rawState);
-      if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
-        sendPopupResult(
-          {
-            type: "ONEDRIVE_AUTH_RESULT",
-            error: "OneDrive OAuth state mismatch. Please retry sign-in.",
-          },
-          entry?.origin || "*"
-        );
-        return;
-      }
-    }
+    const cookieNonce = cookies.meridian_onedrive_state || "";
+    const clearStateCookie =
+      "meridian_onedrive_state=; Path=/auth/onedrive/callback; HttpOnly; Secure; SameSite=None; Max-Age=0";
 
     if (!entry || entry.expiresAt <= Date.now()) {
+      res.setHeader("Set-Cookie", clearStateCookie);
       sendPopupResult(
         {
-          type: "ONEDRIVE_AUTH_RESULT",
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
           error: "OneDrive OAuth session expired or invalid. Please retry.",
         },
-        "*"
+        entry?.origin || "*"
+      );
+      return;
+    }
+
+    if (!cookieNonce) {
+      res.setHeader("Set-Cookie", clearStateCookie);
+      sendPopupResult(
+        {
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
+          error: "OneDrive verification cookie missing. Ensure third-party cookies are enabled or open the app in a standalone tab.",
+        },
+        entry.origin
+      );
+      return;
+    }
+
+    const bufA = Buffer.from(sha256Hex(cookieNonce));
+    const bufB = Buffer.from(entry.nonceHash);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      res.setHeader("Set-Cookie", clearStateCookie);
+      sendPopupResult(
+        {
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
+          error: "OneDrive OAuth state mismatch. Please retry sign-in.",
+        },
+        entry.origin
       );
       return;
     }
 
     if (rawError || !rawCode) {
+      res.setHeader("Set-Cookie", clearStateCookie);
       sendPopupResult(
         {
-          type: "ONEDRIVE_AUTH_RESULT",
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
           error: rawErrorDesc || rawError || "OneDrive sign-in was cancelled.",
         },
         entry.origin
@@ -803,9 +968,11 @@ async function startServer() {
 
     const { clientId, clientSecret, tenant } = getOneDriveEnv();
     if (!clientId || !clientSecret) {
+      res.setHeader("Set-Cookie", clearStateCookie);
       sendPopupResult(
         {
-          type: "ONEDRIVE_AUTH_RESULT",
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
           error: "OneDrive OAuth secrets are not configured on the server.",
         },
         entry.origin
@@ -835,9 +1002,11 @@ async function startServer() {
 
       const tokenJson = (await tokenRes.json()) as any;
       if (!tokenRes.ok || !tokenJson.access_token) {
+        res.setHeader("Set-Cookie", clearStateCookie);
         sendPopupResult(
           {
-            type: "ONEDRIVE_AUTH_RESULT",
+            type: "OAUTH_AUTH_ERROR",
+            provider: "onedrive",
             error:
               tokenJson.error_description ||
               tokenJson.error ||
@@ -863,20 +1032,37 @@ async function startServer() {
         // Profile fetch optional
       }
 
+      if (oneDriveSessions.size > 200) {
+        const oldest = oneDriveSessions.keys().next().value;
+        if (oldest) oneDriveSessions.delete(oldest);
+      }
+      const sessionId = crypto.randomBytes(24).toString("hex");
+      oneDriveSessions.set(sessionId, {
+        accessToken: String(tokenJson.access_token),
+        refreshToken: tokenJson.refresh_token ? String(tokenJson.refresh_token) : undefined,
+        expiresAt: Date.now() + (Number(tokenJson.expires_in) || 3600) * 1000,
+        user: { displayName: userDisplayName, email: userEmail },
+      });
+
+      res.setHeader("Set-Cookie", [
+        clearStateCookie,
+        `meridian_onedrive_session=${sessionId}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=604800`,
+      ]);
+
       sendPopupResult(
         {
-          type: "ONEDRIVE_AUTH_RESULT",
-          accessToken: tokenJson.access_token,
-          expiresIn: Number(tokenJson.expires_in) || 3600,
-          userDisplayName,
-          userEmail,
+          type: "OAUTH_AUTH_SUCCESS",
+          provider: "onedrive",
+          user: { displayName: userDisplayName, email: userEmail },
         },
         entry.origin
       );
     } catch (err) {
+      res.setHeader("Set-Cookie", clearStateCookie);
       sendPopupResult(
         {
-          type: "ONEDRIVE_AUTH_RESULT",
+          type: "OAUTH_AUTH_ERROR",
+          provider: "onedrive",
           error:
             err instanceof Error
               ? err.message
@@ -888,6 +1074,215 @@ async function startServer() {
   };
 
   app.get(["/auth/onedrive/callback", "/auth/onedrive/callback/"], handleOneDriveCallback);
+
+  app.post("/api/auth/onedrive/logout", (req, res) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: "Untrusted request origin." });
+      return;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    const sid = cookies.meridian_onedrive_session;
+    if (sid) oneDriveSessions.delete(sid);
+    res.setHeader(
+      "Set-Cookie",
+      "meridian_onedrive_session=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0"
+    );
+    res.json({ ok: true });
+  });
+
+  const mapGraphDriveItem = (raw: any) => {
+    const remote = raw.remoteItem;
+    const effective = remote || raw;
+    const isFolder = Boolean(effective.folder);
+    const name = String(raw.name || effective.name || "Untitled file");
+    const mimeType = isFolder
+      ? "application/vnd.microsoft.folder"
+      : String(effective.file?.mimeType || "application/octet-stream");
+    return {
+      id: String(raw.id),
+      name,
+      mimeType,
+      isFolder,
+      sizeBytes: typeof effective.size === "number" ? effective.size : undefined,
+      modifiedTime: effective.lastModifiedDateTime || raw.lastModifiedDateTime,
+      webViewLink: effective.webUrl || raw.webUrl,
+      remoteDriveId: remote?.parentReference?.driveId,
+      remoteItemId: remote?.id,
+    };
+  };
+
+  app.get("/api/onedrive/entries", async (req, res) => {
+    const active = await getOneDriveSession(req);
+    if (!active) {
+      res.status(401).json({ error: "OneDrive session expired. Please sign in again." });
+      return;
+    }
+
+    const folderId = typeof req.query.folderId === "string" ? req.query.folderId.trim() : "";
+    const sharedWithMe = req.query.sharedWithMe === "1" || req.query.sharedWithMe === "true";
+    const searchQuery = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+    let endpoint =
+      "https://graph.microsoft.com/v1.0/me/drive/root/children?$top=80&$orderby=name asc";
+    if (sharedWithMe) {
+      endpoint =
+        "https://graph.microsoft.com/v1.0/me/drive/sharedWithMe?allowExternal=true&$top=80";
+    } else if (searchQuery) {
+      const safeQ = searchQuery.replace(/'/g, "''");
+      endpoint = `https://graph.microsoft.com/v1.0/me/drive/root/search(q='${encodeURIComponent(
+        safeQ
+      )}')?$top=80`;
+    } else if (folderId && folderId !== "root") {
+      endpoint = `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(
+        folderId
+      )}/children?$top=80&$orderby=name asc`;
+    }
+
+    try {
+      const graphRes = await fetch(endpoint, {
+        headers: { Authorization: `Bearer ${active.session.accessToken}` },
+      });
+      if (graphRes.status === 401) {
+        oneDriveSessions.delete(active.sessionId);
+        res.status(401).json({ error: "OneDrive session expired. Please sign in again." });
+        return;
+      }
+      if (!graphRes.ok) {
+        res.status(graphRes.status).json({ error: "Could not load files from Microsoft OneDrive." });
+        return;
+      }
+      const data = (await graphRes.json()) as any;
+      let entries = (Array.isArray(data.value) ? data.value : []).map(mapGraphDriveItem);
+      if (searchQuery && sharedWithMe) {
+        const qLower = searchQuery.toLowerCase();
+        entries = entries.filter((e: any) => e.name.toLowerCase().includes(qLower));
+      }
+      entries.sort((a: any, b: any) =>
+        a.isFolder === b.isFolder ? a.name.localeCompare(b.name) : a.isFolder ? -1 : 1
+      );
+      res.json({ entries });
+    } catch {
+      res.status(502).json({ error: "Network error reaching Microsoft OneDrive." });
+    }
+  });
+
+  app.get("/api/onedrive/download", async (req, res) => {
+    const active = await getOneDriveSession(req);
+    if (!active) {
+      res.status(401).json({ error: "OneDrive authorization expired. Please sign in again." });
+      return;
+    }
+
+    const itemId = typeof req.query.itemId === "string" ? req.query.itemId.trim() : "";
+    const remoteDriveId = typeof req.query.remoteDriveId === "string" ? req.query.remoteDriveId.trim() : "";
+    const remoteItemId = typeof req.query.remoteItemId === "string" ? req.query.remoteItemId.trim() : "";
+    if (!itemId && !(remoteDriveId && remoteItemId)) {
+      res.status(400).json({ error: "OneDrive item identifier is required." });
+      return;
+    }
+
+    const contentUrl =
+      remoteDriveId && remoteItemId
+        ? `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(
+            remoteDriveId
+          )}/items/${encodeURIComponent(remoteItemId)}/content`
+        : `https://graph.microsoft.com/v1.0/me/drive/items/${encodeURIComponent(
+            itemId
+          )}/content`;
+
+    try {
+      const graphRes = await fetch(contentUrl, {
+        headers: { Authorization: `Bearer ${active.session.accessToken}` },
+      });
+      if (graphRes.status === 401) {
+        oneDriveSessions.delete(active.sessionId);
+        res.status(401).json({ error: "OneDrive authorization expired. Please sign in again." });
+        return;
+      }
+      if (!graphRes.ok) {
+        res.status(graphRes.status).json({ error: "Failed to download file from OneDrive." });
+        return;
+      }
+      const MAX_OD_BYTES = 25 * 1024 * 1024;
+      const contentLength = Number(graphRes.headers.get("content-length") || 0);
+      if (contentLength > MAX_OD_BYTES) {
+        res.status(413).json({ error: "OneDrive file exceeds the 25 MB limit." });
+        return;
+      }
+      const ab = await graphRes.arrayBuffer();
+      if (ab.byteLength > MAX_OD_BYTES) {
+        res.status(413).json({ error: "OneDrive file exceeds the 25 MB limit." });
+        return;
+      }
+      const mime = graphRes.headers.get("content-type") || "application/octet-stream";
+      res.setHeader("Content-Type", mime);
+      res.send(Buffer.from(ab));
+    } catch {
+      res.status(502).json({ error: "Network error downloading file from OneDrive." });
+    }
+  });
+
+  app.post("/api/onedrive/upload", async (req, res) => {
+    if (!isTrustedMutationOrigin(req)) {
+      res.status(403).json({ error: "Untrusted request origin." });
+      return;
+    }
+    const active = await getOneDriveSession(req);
+    if (!active) {
+      res.status(401).json({ error: "OneDrive session expired. Please sign in again." });
+      return;
+    }
+
+    const {
+      fileName = "meridian_note.md",
+      content = "",
+      mimeType = "text/markdown;charset=utf-8",
+      folderName = "Meridian Med Vault",
+    } = req.body ?? {};
+
+    if (typeof content !== "string" || !content.trim()) {
+      res.status(400).json({ error: "Upload content cannot be empty." });
+      return;
+    }
+    if (Buffer.byteLength(content, "utf8") > 12 * 1024 * 1024) {
+      res.status(413).json({ error: "Backup payload exceeds 12 MB limit." });
+      return;
+    }
+
+    const safeFolder = encodeURIComponent(
+      String(folderName).replace(/[/\\]+/g, "_").trim() || "Meridian Med Vault"
+    );
+    const safeName = encodeURIComponent(
+      String(fileName).replace(/[/\\]+/g, "_").trim() || "meridian_note.md"
+    );
+
+    try {
+      const upRes = await fetch(
+        `https://graph.microsoft.com/v1.0/me/drive/root:/${safeFolder}/${safeName}:/content`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${active.session.accessToken}`,
+            "Content-Type": String(mimeType),
+          },
+          body: content,
+        }
+      );
+      if (upRes.status === 401) {
+        oneDriveSessions.delete(active.sessionId);
+        res.status(401).json({ error: "OneDrive session expired. Please sign in again." });
+        return;
+      }
+      if (!upRes.ok) {
+        res.status(upRes.status).json({ error: `Failed to upload "${fileName}" to OneDrive.` });
+        return;
+      }
+      const json = await upRes.json();
+      res.json({ item: mapGraphDriveItem(json) });
+    } catch {
+      res.status(502).json({ error: "Network error uploading to Microsoft OneDrive." });
+    }
+  });
 
   // ============================================================================
   // SSRF-SAFE CLOUD & REFERENCE LINK PLUG-IN FETCHER
@@ -1022,7 +1417,7 @@ async function startServer() {
     }
   };
 
-  app.post("/api/ai/fetch-link", async (req, res) => {
+  const handleCloudFetchLink: express.RequestHandler = async (req, res) => {
     const rawUrl = String(req.body?.url || "").trim();
     if (!rawUrl) {
       res.status(400).json({ error: "Please paste a Google Drive, OneDrive, or document link." });
@@ -1173,7 +1568,10 @@ async function startServer() {
             : "Could not download file from that link.",
       });
     }
-  });
+  };
+
+  app.post("/api/cloud/fetch-link", handleCloudFetchLink);
+  app.post("/api/ai/fetch-link", handleCloudFetchLink);
 
   // Dev-workspace only: save compressed binary .glb pack into public/models/ and register in manifest.json
   const ALLOWED_SYSTEM_HINTS = new Set([
@@ -1404,6 +1802,7 @@ async function startServer() {
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders?.();
+    res.write(": stream-open\n\n");
 
     const sendEvent = (payload: Record<string, unknown>) => {
       res.write(`data: ${JSON.stringify(payload)}\n\n`);
@@ -1443,88 +1842,147 @@ async function startServer() {
         }
       );
 
-      const streamConfig: any = {
-        systemInstruction: getSystemInstruction(
-          mode,
-          track,
-          Array.isArray(sources) ? sources : [],
-          systemFocus,
-          profile,
-          contextHint,
-          Array.isArray(weakSpots) ? weakSpots : [],
-          appContext && typeof appContext === "object" ? appContext : undefined
-        ),
-      };
-
-      if (thinkingDepth === "deep") {
-        streamConfig.thinkingConfig = {
-          thinkingLevel: ThinkingLevel.HIGH,
-          includeThoughts: true,
-        };
-      } else if (MODEL_NAME.includes("3.") || MODEL_NAME.includes("4-")) {
-        streamConfig.thinkingConfig = {
-          thinkingLevel: ThinkingLevel.LOW,
-          includeThoughts: true,
-        };
-      }
-
-      const stream = await ai.models.generateContentStream({
-        model: MODEL_NAME,
-        contents,
-        config: streamConfig,
+      let clientClosed = false;
+      res.on("close", () => {
+        if (!res.writableEnded) {
+          clientClosed = true;
+        }
       });
 
-      interface UsageSnapshot {
-        promptTokens?: number;
-        outputTokens?: number;
-        thoughtTokens?: number;
-        totalTokens?: number;
-      }
-      const latestUsage: UsageSnapshot = {};
-      let hasUsage = false;
-
-      for await (const chunk of stream) {
-        const meta = (chunk as any).usageMetadata;
-        if (meta) {
-          hasUsage = true;
-          if (meta.promptTokenCount !== undefined) latestUsage.promptTokens = meta.promptTokenCount;
-          if (meta.candidatesTokenCount !== undefined) latestUsage.outputTokens = meta.candidatesTokenCount;
-          if (meta.thoughtsTokenCount !== undefined) latestUsage.thoughtTokens = meta.thoughtsTokenCount;
-          if (meta.totalTokenCount !== undefined) latestUsage.totalTokens = meta.totalTokenCount;
+      const sendKeepalive = setInterval(() => {
+        if (!res.writableEnded && !clientClosed) {
+          res.write(": ping\n\n");
         }
-        const parts = chunk.candidates?.[0]?.content?.parts;
-        if (Array.isArray(parts) && parts.length > 0) {
-          for (const part of parts) {
-            if (!part?.text) continue;
-            if ((part as any).thought) {
-              sendEvent({ type: "thought", text: part.text });
-            } else {
-              sendEvent({ type: "chunk", text: part.text });
+      }, 4000);
+
+      try {
+        const streamConfig: any = {
+          systemInstruction: getSystemInstruction(
+            mode,
+            track,
+            Array.isArray(sources) ? sources : [],
+            systemFocus,
+            profile,
+            contextHint,
+            Array.isArray(weakSpots) ? weakSpots : [],
+            appContext && typeof appContext === "object" ? appContext : undefined
+          ),
+        };
+
+        if (thinkingDepth === "deep") {
+          streamConfig.thinkingConfig = {
+            thinkingLevel: ThinkingLevel.HIGH,
+            includeThoughts: true,
+          };
+        }
+
+        interface UsageSnapshot {
+          promptTokens?: number;
+          outputTokens?: number;
+          thoughtTokens?: number;
+          totalTokens?: number;
+        }
+        const latestUsage: UsageSnapshot = {};
+        let hasUsage = false;
+        let streamedAnyChunk = false;
+
+        const streamModels = [MODEL_NAME, ...FALLBACK_MODELS].filter(
+          (v, i, a) => Boolean(v) && a.indexOf(v) === i
+        );
+        const streamCandidates = streamModels;
+        let lastStreamErr: unknown = null;
+
+        for (const candidateModel of streamCandidates) {
+          if (clientClosed) break;
+          try {
+            const sanitizedThinking = sanitizeThinkingConfig(
+              candidateModel,
+              streamConfig.thinkingConfig
+            );
+            const perModelConfig = sanitizedThinking
+              ? { ...streamConfig, thinkingConfig: sanitizedThinking }
+              : { ...streamConfig };
+            if (!sanitizedThinking) {
+              delete perModelConfig.thinkingConfig;
             }
-          }
-        } else if (chunk.text) {
-          sendEvent({ type: "chunk", text: chunk.text });
-        }
-      }
 
-      sendEvent({
-        type: "usage",
-        model: "Meridian Clinical Engine",
-        usage: hasUsage ? latestUsage : null,
-        rateLimit: {
-          dayLimit: AI_DAILY_LIMIT,
-          dayRemaining: Number(res.getHeader("X-RateLimit-Remaining-Day") ?? AI_DAILY_LIMIT),
-          minuteLimit: AI_RATE_LIMIT_PER_MIN,
-          minuteRemaining: Number(res.getHeader("X-RateLimit-Remaining-Min") ?? AI_RATE_LIMIT_PER_MIN),
-        },
-      });
-      sendEvent({ type: "done" });
-      res.end();
+            const stream = await withTimeout(
+              ai.models.generateContentStream({
+                model: candidateModel,
+                contents,
+                config: perModelConfig,
+              }),
+              thinkingDepth === "deep" ? 30000 : 18000,
+              candidateModel
+            );
+
+            for await (const chunk of stream as AsyncIterable<any>) {
+              if (clientClosed) break;
+              const meta = (chunk as any).usageMetadata;
+              if (meta) {
+                hasUsage = true;
+                if (meta.promptTokenCount !== undefined) latestUsage.promptTokens = meta.promptTokenCount;
+                if (meta.candidatesTokenCount !== undefined) latestUsage.outputTokens = meta.candidatesTokenCount;
+                if (meta.thoughtsTokenCount !== undefined) latestUsage.thoughtTokens = meta.thoughtsTokenCount;
+                if (meta.totalTokenCount !== undefined) latestUsage.totalTokens = meta.totalTokenCount;
+              }
+              const parts = chunk.candidates?.[0]?.content?.parts;
+              if (Array.isArray(parts) && parts.length > 0) {
+                for (const part of parts) {
+                  if (!part?.text) continue;
+                  streamedAnyChunk = true;
+                  if ((part as any).thought) {
+                    sendEvent({ type: "thought", text: part.text });
+                  } else {
+                    sendEvent({ type: "chunk", text: part.text });
+                  }
+                }
+              } else if (chunk.text) {
+                streamedAnyChunk = true;
+                sendEvent({ type: "chunk", text: chunk.text });
+              }
+            }
+            lastStreamErr = null;
+            break;
+          } catch (streamErr) {
+            lastStreamErr = streamErr;
+            if (streamedAnyChunk || !shouldFallback(streamErr)) {
+              throw streamErr;
+            }
+            console.warn(`[/api/ai/chat] Model ${candidateModel} unavailable/slow, retrying/failing over:`, streamErr);
+            await sleep(200);
+          }
+        }
+
+        if (lastStreamErr) {
+          throw lastStreamErr;
+        }
+
+        if (!clientClosed && !res.writableEnded) {
+          sendEvent({
+            type: "usage",
+            model: "Meridian Clinical Engine",
+            usage: hasUsage ? latestUsage : null,
+            rateLimit: {
+              dayLimit: AI_DAILY_LIMIT,
+              dayRemaining: Number(res.getHeader("X-RateLimit-Remaining-Day") ?? AI_DAILY_LIMIT),
+              minuteLimit: AI_RATE_LIMIT_PER_MIN,
+              minuteRemaining: Number(res.getHeader("X-RateLimit-Remaining-Min") ?? AI_RATE_LIMIT_PER_MIN),
+            },
+          });
+          sendEvent({ type: "done" });
+          res.end();
+        }
+      } finally {
+        clearInterval(sendKeepalive);
+      }
     } catch (err) {
       console.error("[/api/ai/chat] Error:", err);
       const formatted = formatGeminiError(err);
-      sendEvent({ type: "error", error: formatted.message });
-      res.end();
+      if (!res.writableEnded) {
+        sendEvent({ type: "error", error: formatted.message });
+        res.end();
+      }
     }
   });
 

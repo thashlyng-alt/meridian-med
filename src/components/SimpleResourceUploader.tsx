@@ -8,7 +8,9 @@ import {
   FolderArchive,
   FolderKanban,
   GraduationCap,
+  HardDrive,
   HelpCircle,
+  Link2,
   Loader2,
   Plus,
   Sparkles,
@@ -106,6 +108,7 @@ interface SimpleResourceUploaderProps {
     subject: string;
   }) => Promise<void> | void;
   onOpenCloudDrive?: () => void;
+  onOpenCloudProvider?: (provider: "google_drive" | "onedrive" | "cloud_link") => void;
   extraOptionsSlot?: React.ReactNode;
   secondaryHeaderActions?: React.ReactNode;
 }
@@ -128,6 +131,7 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
   onSaveFiles,
   onSaveManualText,
   onOpenCloudDrive,
+  onOpenCloudProvider,
   extraOptionsSlot,
   secondaryHeaderActions,
 }) => {
@@ -272,15 +276,36 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
               <span>{showPasteBox ? "Upload File" : "Paste Notes"}</span>
             </button>
           )}
-          {onOpenCloudDrive && (
-            <button
-              type="button"
-              onClick={onOpenCloudDrive}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-              <span>Cloud Drive</span>
-            </button>
+          {onOpenCloudProvider ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenCloudProvider("google_drive")}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                <span>Google Drive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenCloudProvider("onedrive")}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[#0078D4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[#0078D4]" />
+                <span>OneDrive</span>
+              </button>
+            </>
+          ) : (
+            onOpenCloudDrive && (
+              <button
+                type="button"
+                onClick={onOpenCloudDrive}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                <span>Drive / OneDrive</span>
+              </button>
+            )
           )}
           {secondaryHeaderActions}
         </div>
@@ -481,6 +506,16 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
   );
 };
 
+export interface QuickUploadCloudContext {
+  destination: "course" | "cases" | "mcq" | "library";
+  courseId: CourseId;
+  termPeriod: SpecificTermPeriod;
+  kind: CourseResourceKind;
+  caseId?: string;
+  newCaseTitle?: string;
+  blockWeek?: string;
+}
+
 interface QuickUploadModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -509,6 +544,10 @@ interface QuickUploadModalProps {
     files: ExtractedSimpleFile[],
     manual: { title: string; content: string } | null
   ) => Promise<void> | void;
+  onOpenCloudProvider?: (
+    provider: "google_drive" | "onedrive" | "cloud_link",
+    context: QuickUploadCloudContext
+  ) => void;
 }
 
 export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
@@ -520,6 +559,7 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
   onSaveToCourse,
   onBuildCasesFromText,
   onSaveMcqBank,
+  onOpenCloudProvider,
 }) => {
   const [destination, setDestination] = useState<"course" | "cases" | "mcq" | "library">("course");
   const [courseId, setCourseId] = useState<CourseId>("biomedical");
@@ -865,20 +905,79 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
           </div>
         )}
 
-        {/* Step 3: Drop or Paste */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
+        {/* Step 3: Cloud Connectors, Drop or Paste */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
-              {destination === "library" ? "2. Pick files or paste notes" : "2. Pick files or paste content"}
+              2. Connect Drive / OneDrive, drop files, or paste
             </span>
             <button
               type="button"
               onClick={() => setPasteMode((v) => !v)}
-              className="text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer shrink-0"
             >
               {pasteMode ? "Upload files instead" : "Paste text instead"}
             </button>
           </div>
+
+          {onOpenCloudProvider && !pasteMode && (
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCloudProvider("google_drive", {
+                    destination,
+                    courseId,
+                    termPeriod: termPeriod.trim() || "Sem 5",
+                    kind,
+                    caseId: selectedCaseId && selectedCaseId !== "__new__" ? selectedCaseId : undefined,
+                    newCaseTitle: selectedCaseId === "__new__" && newCaseTitle.trim() ? newCaseTitle.trim() : undefined,
+                    blockWeek: newCaseBlockWeek.trim() || "Week 1",
+                  });
+                }}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                <span className="truncate">Google Drive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCloudProvider("onedrive", {
+                    destination,
+                    courseId,
+                    termPeriod: termPeriod.trim() || "Sem 5",
+                    kind,
+                    caseId: selectedCaseId && selectedCaseId !== "__new__" ? selectedCaseId : undefined,
+                    newCaseTitle: selectedCaseId === "__new__" && newCaseTitle.trim() ? newCaseTitle.trim() : undefined,
+                    blockWeek: newCaseBlockWeek.trim() || "Week 1",
+                  });
+                }}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[#0078D4] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5 text-[#0078D4] shrink-0" />
+                <span className="truncate">OneDrive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCloudProvider("cloud_link", {
+                    destination,
+                    courseId,
+                    termPeriod: termPeriod.trim() || "Sem 5",
+                    kind,
+                    caseId: selectedCaseId && selectedCaseId !== "__new__" ? selectedCaseId : undefined,
+                    newCaseTitle: selectedCaseId === "__new__" && newCaseTitle.trim() ? newCaseTitle.trim() : undefined,
+                    blockWeek: newCaseBlockWeek.trim() || "Week 1",
+                  });
+                }}
+                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5 text-[var(--color-accent)] shrink-0" />
+                <span className="truncate">Share Link</span>
+              </button>
+            </div>
+          )}
 
           {!pasteMode ? (
             <FileDropzone

@@ -36,6 +36,7 @@ import {
   CloudDrivePicker,
   type CloudAiAction,
   type CloudPickedFile,
+  type CloudProviderId,
 } from "./CloudDrivePicker";
 import type {
   BodySystemId,
@@ -237,6 +238,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const mcqFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [showUploadBox, setShowUploadBox] = useState(false);
   const [showCloudPicker, setShowCloudPicker] = useState(false);
+  const [cloudProviderDefault, setCloudProviderDefault] = useState<CloudProviderId>("google_drive");
   const [upCourse, setUpCourse] = useState<CourseId>("biomedical");
   const [upTitle, setUpTitle] = useState("");
   const [upKind, setUpKind] = useState<CourseResourceKind>("lecture_notes");
@@ -1424,12 +1426,28 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     onClick={() => {
                       setUpCourse(activeCourse);
                       if (termFilter !== "all") setUpTerm(termFilter);
+                      setCloudProviderDefault("google_drive");
                       setShowCloudPicker(true);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-bright)] whitespace-nowrap cursor-pointer transition-colors"
+                    title="Import notes or slides directly from Google Drive (0 AI usage)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-accent)] whitespace-nowrap cursor-pointer transition-colors"
                   >
-                    <Cloud className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                    Cloud Drive
+                    <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                    Google Drive
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpCourse(activeCourse);
+                      if (termFilter !== "all") setUpTerm(termFilter);
+                      setCloudProviderDefault("onedrive");
+                      setShowCloudPicker(true);
+                    }}
+                    title="Import notes or slides directly from Microsoft OneDrive (0 AI usage)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:border-[#0078D4] whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Cloud className="w-3.5 h-3.5 text-[#0078D4]" />
+                    OneDrive
                   </button>
                   <button
                     type="button"
@@ -1535,14 +1553,30 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                           : ""}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowCloudPicker(true)}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer shrink-0"
-                    >
-                      <Cloud className="w-3 h-3" />
-                      <span>Drive</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCloudProviderDefault("google_drive");
+                          setShowCloudPicker(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-medium text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer shrink-0"
+                      >
+                        <Cloud className="w-3 h-3" />
+                        <span>Google Drive</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCloudProviderDefault("onedrive");
+                          setShowCloudPicker(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[11px] font-medium text-[#0078D4] hover:border-[#0078D4] cursor-pointer shrink-0"
+                      >
+                        <Cloud className="w-3 h-3" />
+                        <span>OneDrive</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Datalist for fast term / semester autocomplete */}
@@ -3663,7 +3697,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         onClose={() => setShowCloudPicker(false)}
         contextLabel={`${getCourseMeta(upCourse, profile).shortTitle} Courses Hub`}
         supportedAiActions={["none", "quiz", "study_guide", "flashcards", "sort_cases"]}
-        defaultAiAction="study_guide"
+        defaultAiAction="none"
+        defaultProvider={cloudProviderDefault}
         maxPdfPages={2500}
         headerSlot={
           <div className="space-y-1.5">

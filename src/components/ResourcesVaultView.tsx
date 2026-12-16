@@ -64,6 +64,7 @@ import {
   CloudDrivePicker,
   type CloudAiAction,
   type CloudPickedFile,
+  type CloudProviderId,
 } from "./CloudDrivePicker";
 import {
   compactVaultPayloadToCapsule,
@@ -83,6 +84,11 @@ import {
   signInWithGoogleWorkspace,
   uploadFileToGoogleDrive,
 } from "../utils/googleWorkspace";
+import {
+  getOneDriveStatus,
+  signInWithOneDrive,
+  uploadTextToOneDrive,
+} from "../utils/oneDriveWorkspace";
 
 interface ResourcesVaultViewProps {
   profile: UserProfile;
@@ -173,11 +179,13 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
 
-  // Google Drive Live Picker & Backup Confirmation Modal
+  // Google Drive & OneDrive Live Picker & Backup Confirmation Modal
   const [showDrivePicker, setShowDrivePicker] = useState(false);
+  const [cloudProviderDefault, setCloudProviderDefault] = useState<CloudProviderId>("google_drive");
   const [backupConfirmItem, setBackupConfirmItem] =
     useState<ResourceVaultItem | null>(null);
   const [backingUpToDrive, setBackingUpToDrive] = useState(false);
+  const [backingUpToOneDrive, setBackingUpToOneDrive] = useState(false);
 
   // Device Storage & Knowledge Capsule State
   const [storageInfo, setStorageInfo] = useState<StorageEstimateInfo | null>(null);
@@ -893,6 +901,43 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
       showToast(err?.message || "Google Drive backup failed.");
     } finally {
       setBackingUpToDrive(false);
+    }
+  };
+
+  const handleBackupItemToOneDrive = async (item: ResourceVaultItem) => {
+    if (!navigator.onLine) {
+      showToast("Connect to the internet to back up notes to OneDrive.");
+      return;
+    }
+    setBackingUpToOneDrive(true);
+    try {
+      const status = await getOneDriveStatus();
+      if (!status.configured) {
+        throw new Error("OneDrive OAuth secrets are not configured yet — use Google Drive or local export.");
+      }
+      if (!status.connected) {
+        await signInWithOneDrive();
+      }
+      const payload = await getVaultFilePayload(getEffectiveVaultId(item));
+      const exportBody = [
+        `# ${item.title}`,
+        `Category: ${CATEGORY_LABELS[item.category]} · Subject: ${item.subjectTag}`,
+        item.examYear ? `Exam Year: ${item.examYear}` : "",
+        "",
+        item.aiSummary ? `## AI Summary & Exam Blueprint\n${item.aiSummary}\n` : "",
+        `## Full Extracted Content\n${payload?.fullText || item.previewText}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const safeFileName = `${item.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 50).trim() || "meridian_note"}.md`;
+      await uploadTextToOneDrive(exportBody, safeFileName, "text/markdown;charset=utf-8", "Meridian Med Vault");
+      setBackupConfirmItem(null);
+      showToast(`Backed up "${item.title}" to OneDrive!`);
+    } catch (err: any) {
+      showToast(err?.message || "OneDrive backup failed.");
+    } finally {
+      setBackingUpToOneDrive(false);
     }
   };
 
@@ -1710,7 +1755,14 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               primaryButtonLabel={subTab === "past_papers" ? "Save Past Paper" : "Save to Library"}
               onSaveFiles={handleSimpleUploadFiles}
               onSaveManualText={handleSimpleManualSave}
-              onOpenCloudDrive={() => setShowDrivePicker(true)}
+              onOpenCloudProvider={(p) => {
+                setCloudProviderDefault(p);
+                setShowDrivePicker(true);
+              }}
+              onOpenCloudDrive={() => {
+                setCloudProviderDefault("google_drive");
+                setShowDrivePicker(true);
+              }}
               secondaryHeaderActions={
                 <>
                   {onSyncFromCourses && (
@@ -3093,13 +3145,13 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         </div>
       )}
 
-      {/* Google Drive Backup Confirmation Modal */}
+      {/* Google Drive & OneDrive Backup Confirmation Modal */}
       {backupConfirmItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
           <div className="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-dim)] p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="font-bold text-base">Back Up Notes to Google Drive</h3>
+                <h3 className="font-bold text-base">Back Up Notes to Cloud Drive</h3>
                 <p className="text-xs text-[var(--text-muted)] mt-0.5">
                   Exports a lightweight Markdown copy of &ldquo;{backupConfirmItem.title}&rdquo; (summary + extracted text) into your private <strong>Meridian Med Vault</strong> folder.
                 </p>
@@ -3112,7 +3164,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setBackupConfirmItem(null)}
@@ -3122,12 +3174,21 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               </button>
               <button
                 type="button"
-                disabled={backingUpToDrive}
+                disabled={backingUpToDrive || backingUpToOneDrive}
+                onClick={() => void handleBackupItemToOneDrive(backupConfirmItem)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0078D4] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer"
+              >
+                {backingUpToOneDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
+                {backingUpToOneDrive ? "Uploading..." : "Save to OneDrive"}
+              </button>
+              <button
+                type="button"
+                disabled={backingUpToDrive || backingUpToOneDrive}
                 onClick={() => void handleBackupItemToDrive(backupConfirmItem)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 disabled:opacity-60 cursor-pointer"
               >
                 {backingUpToDrive ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-                {backingUpToDrive ? "Uploading..." : "Save to Drive"}
+                {backingUpToDrive ? "Uploading..." : "Save to Google Drive"}
               </button>
             </div>
           </div>
@@ -3141,6 +3202,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         contextLabel="Resources & Exam Vault"
         supportedAiActions={["none", "study_pack", "flashcards", "study_guide"]}
         defaultAiAction="none"
+        defaultProvider={cloudProviderDefault}
         maxPdfPages={2500}
         onSelectFile={async (file: CloudPickedFile) => {
           const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

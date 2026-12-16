@@ -268,13 +268,13 @@ export const ReadinessBriefingModal: React.FC<ReadinessBriefingModalProps> = ({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onJumpToView("arcade");
+                  onJumpToView("planner");
                 }}
                 className="p-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-dim)] hover:border-[var(--color-accent)] text-left transition-colors cursor-pointer"
               >
-                <div className="text-[11px] font-semibold text-[var(--color-accent)]">3. Reset &amp; Unwind</div>
+                <div className="text-[11px] font-semibold text-[var(--color-accent)]">3. Lock In Schedule</div>
                 <p className="text-[11px] text-[var(--text-primary)] mt-0.5 font-medium">
-                  5-min MedArcade breather after study
+                  Check today&apos;s tasks &amp; weekly timetable
                 </p>
               </button>
             </div>

@@ -9,8 +9,8 @@ import {
   ChevronRight,
   FolderArchive,
   FolderKanban,
-  Gamepad2,
   GraduationCap,
+  HelpCircle,
   Hospital,
   Layers,
   Menu,
@@ -33,22 +33,8 @@ import {
   Play,
   Pause,
   Sparkles,
-  TrendingUp,
-  Headphones,
-  Users,
-  Scissors,
-  Pill,
-  Scan,
-  Baby,
-  BookA,
-  Dna,
-  Microscope,
-  Heart,
-  Skull,
-  Brain,
   Star,
   Film,
-  GitBranch,
   Keyboard,
   MoreHorizontal,
   Upload,
@@ -121,7 +107,6 @@ import { CoursesHub } from "./components/CoursesHub";
 import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
 import { StudyPlanner } from "./components/StudyPlanner";
 import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
-import { MedArcade } from "./components/MedArcade";
 import { OsceSimulatorView, type OsceAttempt } from "./components/OsceSimulatorView";
 import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
@@ -147,30 +132,15 @@ import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
 import {
   QuickUploadModal,
   saveVaultFilePayload,
+  inferResourceCategoryFromText,
   type ExtractedSimpleFile,
+  type QuickUploadCloudContext,
 } from "./components/SimpleResourceUploader";
-import { AiVignetteGeneratorView } from "./components/AiVignetteGeneratorView";
-import { MasteryAnalyticsView } from "./components/MasteryAnalyticsView";
-import { AudioPodcastView } from "./components/AudioPodcastView";
-import { PeerDiscussionView } from "./components/PeerDiscussionView";
-import { SurgicalMasterclassView } from "./components/SurgicalMasterclassView";
-import { AtlsResusSimulatorView } from "./components/AtlsResusSimulatorView";
-import { PharmacologyMatrixView } from "./components/PharmacologyMatrixView";
-import { EcgLabView } from "./components/EcgLabView";
-import { RadiologyPacsView } from "./components/RadiologyPacsView";
-import { PediatricPalsView } from "./components/PediatricPalsView";
-import { AbgAcidBaseView } from "./components/AbgAcidBaseView";
-import { WardLexiconView } from "./components/WardLexiconView";
-import { BiochemPathwaysView } from "./components/BiochemPathwaysView";
-import { HistologyAtlasView } from "./components/HistologyAtlasView";
-import { PhysiologyAutonomicsView } from "./components/PhysiologyAutonomicsView";
-import { ObstetricsCtgView } from "./components/ObstetricsCtgView";
-import { AntimicrobialGuideView } from "./components/AntimicrobialGuideView";
-import { NeuroLocalizerView } from "./components/NeuroLocalizerView";
-import { ToxicologyAntidotesView } from "./components/ToxicologyAntidotesView";
-import { MedicalGeneticsView } from "./components/MedicalGeneticsView";
-import { ImmunologyLabView } from "./components/ImmunologyLabView";
-import { RenalPhysiologyView } from "./components/RenalPhysiologyView";
+import {
+  CloudDrivePicker,
+  type CloudPickedFile,
+  type CloudProviderId,
+} from "./components/CloudDrivePicker";
 import { PathwayCanvasView } from "./components/PathwayCanvasView";
 import { ScribeLabView, type ScribeNote } from "./components/ScribeLabView";
 import { TimetableOptimizerView, type TimetableSlot } from "./components/TimetableOptimizerView";
@@ -762,7 +732,23 @@ function processMeridianAction(
           reason: payload.reason || "Launch interactive active recall exercise",
         });
       } else if (payload.action === "SWITCH_VIEW" && payload.view) {
-        const targetView = payload.view as WorkspaceView;
+        const legacyRemap: Record<string, WorkspaceView> = {
+          uworld_exam: "study_lab",
+          amboss_qbank: "study_lab",
+          arcade: "study_lab",
+          ecg_lab: "diagnostics_lab",
+          radiology: "diagnostics_lab",
+          radiology_pacs: "diagnostics_lab",
+          differential_matrix: "diagnostics_lab",
+          pharmacology: "ward_log",
+          pharmacology_matrix: "ward_log",
+          calculators: "ward_log",
+          audio_briefing: "notebook",
+          podcast_mode: "notebook",
+          offline_hub: "offline_backup",
+        };
+        const rawView = String(payload.view);
+        const targetView = (legacyRemap[rawView] || rawView) as WorkspaceView;
         if (payload.autoOpen === true) {
           handlers.switchView(targetView);
         }
@@ -843,6 +829,10 @@ export default function App() {
   const [showThemeModal, setShowThemeModal] = useState<boolean>(false);
   const [showTourModal, setShowTourModal] = useState<boolean>(false);
   const [showQuickUpload, setShowQuickUpload] = useState<boolean>(false);
+  const [quickUploadCloud, setQuickUploadCloud] = useState<{
+    provider: CloudProviderId;
+    context: QuickUploadCloudContext;
+  } | null>(null);
   const [headerMoreOpen, setHeaderMoreOpen] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     profile.defaultView && profile.visibleViews.includes(profile.defaultView)
@@ -850,13 +840,11 @@ export default function App() {
       : profile.visibleViews[0] || "notebook"
   );
 
-  const isSimpleMode = profile.simpleMode !== false;
-
   useEffect(() => {
-    if (!CORE_VIEW_IDS.has(activeView) && !isSimpleMode) {
+    if (!CORE_VIEW_IDS.has(activeView)) {
       setToolsDrawerOpen(true);
     }
-  }, [activeView, isSimpleMode]);
+  }, [activeView]);
 
   const [track, setTrack] = useState<ExamTrack>(() =>
     normalizeTrack(loadFromStorage(STORAGE_KEYS.track, "uct_clinical"))
@@ -1664,40 +1652,6 @@ export default function App() {
       0
     );
   }, [decks]);
-
-  const handleApplyPresetFromSidebar = (presetId: WorkspacePresetId) => {
-    if (presetId === "custom") {
-      setProfile((p) => {
-        const nextViews = [...DEFAULT_USER_PROFILE.visibleViews];
-        return {
-          ...p,
-          activeWorkspacePreset: "custom",
-          visibleViews: nextViews,
-          defaultView:
-            p.defaultView && nextViews.includes(p.defaultView)
-              ? p.defaultView
-              : DEFAULT_USER_PROFILE.defaultView,
-        };
-      });
-      setToolsDrawerOpen(true);
-      pushToast(`Essential Medical Suite restored — all ${DEFAULT_USER_PROFILE.visibleViews.length} tools visible`);
-      return;
-    }
-    const preset = WORKSPACE_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setProfile((p) => ({
-      ...p,
-      activeWorkspacePreset: preset.id,
-      visibleViews: [...preset.visibleViews],
-      defaultView: preset.defaultView,
-      courseOrder: [...preset.courseOrder],
-      tutorPersona: preset.tutorPersona,
-    }));
-    setTrack(preset.track);
-    setActiveView(preset.defaultView);
-    setMobileMenuOpen(false);
-    pushToast(`${preset.label} active · Switch Study Mission to Full Suite anytime for all tools`);
-  };
 
   const handleNewSession = () => {
     const existingEmpty = sessions.find((s) => s.messages.length === 0);
@@ -3201,15 +3155,17 @@ export default function App() {
 
 
   const navItems = useMemo(() => {
-    const map: Record<
-      WorkspaceView,
-      {
-        id: WorkspaceView;
-        label: string;
-        shortLabel: string;
-        icon: React.ComponentType<{ className?: string }>;
-        badge?: number;
-      }
+    const map: Partial<
+      Record<
+        WorkspaceView,
+        {
+          id: WorkspaceView;
+          label: string;
+          shortLabel: string;
+          icon: React.ComponentType<{ className?: string }>;
+          badge?: number;
+        }
+      >
     > = {
       notebook: {
         id: "notebook",
@@ -3271,12 +3227,6 @@ export default function App() {
         icon: Layers,
         badge: dueCardCount > 0 ? dueCardCount : undefined,
       },
-      arcade: {
-        id: "arcade",
-        label: "MedArcade & De-Stress",
-        shortLabel: "Arcade",
-        icon: Gamepad2,
-      },
       osce_sim: {
         id: "osce_sim",
         label: "OSCE Simulator",
@@ -3309,152 +3259,18 @@ export default function App() {
         icon: isOnline ? HardDriveDownload : WifiOff,
         badge: askLaterQueue.length || undefined,
       },
-      ai_vignettes: {
-        id: "ai_vignettes",
-        label: "AI Clinical Vignettes",
-        shortLabel: "Vignettes",
-        icon: Sparkles,
-      },
-      mastery_analytics: {
-        id: "mastery_analytics",
-        label: "Mastery Analytics",
-        shortLabel: "Mastery",
-        icon: TrendingUp,
-      },
-      podcast_mode: {
-        id: "podcast_mode",
-        label: "Ward Podcast Audio",
-        shortLabel: "Podcast",
-        icon: Headphones,
-      },
-      peer_discussion: {
-        id: "peer_discussion",
-        label: "Peer Case Board",
-        shortLabel: "Peer Board",
-        icon: Users,
-      },
-      surgical_masterclass: {
-        id: "surgical_masterclass",
-        label: "Surgical Masterclass",
-        shortLabel: "Surgery",
-        icon: Scissors,
-      },
-      atls_resus: {
-        id: "atls_resus",
-        label: "ATLS Trauma Resus",
-        shortLabel: "ATLS Resus",
-        icon: ShieldAlert,
-      },
-      pharmacology_matrix: {
-        id: "pharmacology_matrix",
-        label: "Pharmacology Matrix",
-        shortLabel: "Pharm",
-        icon: Pill,
-      },
-      ecg_lab: {
-        id: "ecg_lab",
-        label: "ECG Rhythm Lab",
-        shortLabel: "ECG Lab",
-        icon: Activity,
-      },
-      radiology_pacs: {
-        id: "radiology_pacs",
-        label: "Radiology PACS",
-        shortLabel: "Radiology",
-        icon: Scan,
-      },
-      pediatric_pals: {
-        id: "pediatric_pals",
-        label: "Pediatrics & PALS",
-        shortLabel: "Peds & PALS",
-        icon: Baby,
-      },
-      abg_wizard: {
-        id: "abg_wizard",
-        label: "ABG & Acid-Base",
-        shortLabel: "ABG Wizard",
-        icon: Activity,
-      },
-      ward_lexicon: {
-        id: "ward_lexicon",
-        label: "Ward Acronyms Lexicon",
-        shortLabel: "Lexicon",
-        icon: BookA,
-      },
-      biochem_pathways: {
-        id: "biochem_pathways",
-        label: "Biochemistry & Metabolism",
-        shortLabel: "Biochem",
-        icon: Dna,
-      },
-      histology_atlas: {
-        id: "histology_atlas",
-        label: "Histology & Pathology Slides",
-        shortLabel: "Histology",
-        icon: Microscope,
-      },
-      physiology_autonomics: {
-        id: "physiology_autonomics",
-        label: "Physiology & Autonomics",
-        shortLabel: "Physiology",
-        icon: Heart,
-      },
-      obgyn_ctg: {
-        id: "obgyn_ctg",
-        label: "Obstetrics & CTG Lab",
-        shortLabel: "OBGYN & CTG",
-        icon: Baby,
-      },
-      antimicrobial_guide: {
-        id: "antimicrobial_guide",
-        label: "Antimicrobial Compass",
-        shortLabel: "Antibiotics",
-        icon: Pill,
-      },
-      neuro_localizer: {
-        id: "neuro_localizer",
-        label: "Neurology Localizer",
-        shortLabel: "Neuro Localizer",
-        icon: Brain,
-      },
-      toxicology_antidotes: {
-        id: "toxicology_antidotes",
-        label: "Toxicology & Antidotes",
-        shortLabel: "Toxicology",
-        icon: Skull,
-      },
-      medical_genetics: {
-        id: "medical_genetics",
-        label: "Medical Genetics & Chromosomes",
-        shortLabel: "Genetics",
-        icon: Dna,
-      },
-      immunology_lab: {
-        id: "immunology_lab",
-        label: "Immunology & Hypersensitivity",
-        shortLabel: "Immunology",
-        icon: ShieldAlert,
-      },
-      renal_physiology: {
-        id: "renal_physiology",
-        label: "Renal Physiology & Diuretics",
-        shortLabel: "Renal Phys",
-        icon: Activity,
-      },
-      pathway_canvas: {
-        id: "pathway_canvas",
-        label: "Interactive Pathway Canvas",
-        shortLabel: "Pathways",
-        icon: GitBranch,
-      },
     };
-    return profile.visibleViews.map((id) => map[id]).filter(Boolean);
+    return profile.visibleViews
+      .map((id) => map[id])
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
   }, [
     profile.visibleViews,
     openCaseObjectiveCount,
     pendingTaskCount,
     dueCardCount,
     resourceVault.length,
+    scribeNotes.length,
+    timetableSlots.length,
     weakSpots,
     isOnline,
     askLaterQueue.length,
@@ -3554,29 +3370,6 @@ export default function App() {
           </button>
         </div>
 
-        {!isSimpleMode && (
-          <div className="px-0.5 space-y-1.5">
-            <label className="block text-[10.5px] font-medium text-[var(--text-muted)]">
-              Study Preset
-            </label>
-            <select
-              value={profile.activeWorkspacePreset || "custom"}
-              onChange={(e) =>
-                handleApplyPresetFromSidebar(e.target.value as WorkspacePresetId)
-              }
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-primary)] cursor-pointer outline-none focus:border-[var(--color-accent)]"
-            >
-              <option value="custom">
-                All {DEFAULT_USER_PROFILE.visibleViews.length} Study &amp; Clinical Tools
-              </option>
-              {WORKSPACE_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
       </div>
 
       {/* Main Navigation Links */}
@@ -3668,16 +3461,10 @@ export default function App() {
           <div className="space-y-1">
             <button
               type="button"
-              onClick={() => {
-                if (isSimpleMode && !toolsDrawerOpen) {
-                  setToolsDrawerOpen(true);
-                } else {
-                  setToolsDrawerOpen((o) => !o);
-                }
-              }}
+              onClick={() => setToolsDrawerOpen((o) => !o)}
               className="w-full flex items-center justify-between px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              <span>{isSimpleMode ? "More Study & Ward Tools" : `Clinical & Library Tools (${extraNavItems.length})`}</span>
+              <span>More Study &amp; Ward Tools ({extraNavItems.length})</span>
               {toolsDrawerOpen ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
@@ -3835,35 +3622,33 @@ export default function App() {
 
       {/* Bottom Footer Actions */}
       <div className="shrink-0 pt-3 mt-3 border-t border-[var(--border-dim)] space-y-1">
-        {!isSimpleMode && (
-          <>
-            <button
-              onClick={() => {
-                setBriefingOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-            >
-              <span className="flex items-center gap-2.5">
-                <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
-                Readiness Briefing
-              </span>
-            </button>
+        <button
+          type="button"
+          onClick={() => {
+            setBriefingOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <Sparkles className="w-4 h-4 text-[var(--color-accent)]" />
+            Readiness Briefing
+          </span>
+        </button>
 
-            <button
-              onClick={() => {
-                setToolkitOpen(true);
-                setMobileMenuOpen(false);
-              }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-            >
-              <span className="flex items-center gap-2.5">
-                <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
-                Clinical Toolkit &amp; OSCE
-              </span>
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setToolkitOpen(true);
+            setMobileMenuOpen(false);
+          }}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <Stethoscope className="w-4 h-4 text-[var(--color-accent)]" />
+            Clinical Toolkit &amp; OSCE
+          </span>
+        </button>
 
         <div className="pt-1 flex justify-start px-1">
           <PWAInstallButton />
@@ -4110,6 +3895,17 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setShowTourModal(true)}
+              aria-label="How to use Meridian Med"
+              title="How to use Meridian Med"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+              <span className="hidden sm:inline">Guide</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setHeaderMoreOpen((v) => !v)}
               aria-label="More options & settings"
               title="Settings, Themes & Tools"
@@ -4139,19 +3935,6 @@ export default function App() {
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                     <span className="truncate">Profile &amp; Settings ({studentDisplay})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setHeaderMoreOpen(false);
-                      setProfile((p) => ({ ...p, simpleMode: !isSimpleMode }));
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] cursor-pointer text-left"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Layers className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                      <span>{isSimpleMode ? "Switch to All Tools" : "Switch to Simple View"}</span>
-                    </span>
                   </button>
                   <button
                     type="button"
@@ -4316,22 +4099,6 @@ export default function App() {
             />
           )}
 
-          {activeView === "arcade" && (
-            <MedArcade
-              profile={profile}
-              sources={sources}
-              cases={cases}
-              onLogWeakSpot={handleLogWeakSpot}
-              onSaveCardsToRecall={(title, specialty, cards) =>
-                handleSaveCardsToRecall(title, specialty, cards, true)
-              }
-              onAskTutor={(prompt) => {
-                setActiveView("notebook");
-                handleSendMessage(prompt, undefined, "synthesis");
-              }}
-            />
-          )}
-
           {activeView === "planner" && (
             <StudyPlanner
               tasks={tasks}
@@ -4484,15 +4251,30 @@ export default function App() {
                 });
                 setActiveView("courses");
               }}
-              onSendToNotebook={(title, content) => {
-                handleAddSource({
-                  title,
-                  content,
-                  kind: "lecture_notes",
-                  systemTag: "cardiovascular",
-                  selected: true,
-                });
+              onSendToNotebook={(title, content, canvasImageDataUrl) => {
+                if (content.trim()) {
+                  handleAddSource({
+                    title,
+                    content,
+                    kind: "lecture_notes",
+                    systemTag: "cardiovascular",
+                    selected: true,
+                  });
+                }
                 setActiveView("notebook");
+                if (canvasImageDataUrl) {
+                  const base64 = canvasImageDataUrl.replace(/^data:image\/\w+;base64,/, "");
+                  handleSendMessage(
+                    `Explain my handwritten Scribe Lab diagram & notes titled "${title}" in clear, high-yield Year 3 clinical detail, highlight any exam traps, and suggest key flashcards.`,
+                    {
+                      name: `${title.slice(0, 40)}.png`,
+                      mimeType: "image/png",
+                      data: base64,
+                      previewUrl: canvasImageDataUrl,
+                    },
+                    "synthesis"
+                  );
+                }
               }}
             />
           )}
@@ -4635,383 +4417,6 @@ export default function App() {
             />
           )}
 
-          {[
-            "ai_vignettes",
-            "mastery_analytics",
-            "podcast_mode",
-            "peer_discussion",
-            "surgical_masterclass",
-            "atls_resus",
-            "pharmacology_matrix",
-            "ecg_lab",
-            "radiology_pacs",
-            "pediatric_pals",
-            "abg_wizard",
-            "ward_lexicon",
-            "biochem_pathways",
-            "histology_atlas",
-            "physiology_autonomics",
-            "obgyn_ctg",
-            "antimicrobial_guide",
-            "neuro_localizer",
-            "toxicology_antidotes",
-            "medical_genetics",
-            "immunology_lab",
-            "renal_physiology",
-          ].includes(activeView) && (
-            <div className="flex-1 overflow-y-auto min-h-0 w-full">
-          {activeView === "ai_vignettes" && (
-            <AiVignetteGeneratorView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "AI Generated Vignette",
-                  "Clinical Board Review",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.back,
-                    highYieldTag: "ai_vignette",
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "mastery_analytics" && (
-            <MasteryAnalyticsView
-              decks={decks}
-              cases={cases}
-              exams={exams}
-              weakSpots={weakSpots}
-              studyStats={studyStats}
-              quizzes={quizzes}
-              osceAttempts={osceAttempts}
-              onJumpToView={(v) => setActiveView(v)}
-              onOpenDeck={(deckId) => {
-                setActiveView("recall");
-              }}
-              onOpenCase={(caseId) => {
-                setActiveView("cases");
-              }}
-              onResolveWeakSpot={handleResolveWeakSpot}
-              onStudyWeakSpot={(topic) => {
-                setActiveView("notebook");
-              }}
-            />
-          )}
-
-          {activeView === "podcast_mode" && (
-            <AudioPodcastView
-              sources={sources}
-              resourceVault={resourceVault}
-              track={track}
-              onJumpToAnatomyStructure={(sys, structureId) => {
-                setAtlasSystem(sys);
-                setAtlasStructureJump({ structureId, timestamp: Date.now() });
-                setActiveView("anatomy");
-              }}
-              onOpenInAtlas={handleOpenInAtlas}
-              onSaveCardsToRecall={handleSaveCardsToRecall}
-              onAddSourceToNotebook={handleAddSource}
-            />
-          )}
-
-          {activeView === "peer_discussion" && <PeerDiscussionView />}
-
-          {activeView === "surgical_masterclass" && <SurgicalMasterclassView />}
-
-          {activeView === "atls_resus" && <AtlsResusSimulatorView />}
-
-          {activeView === "pharmacology_matrix" && (
-            <PharmacologyMatrixView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Pharmacology Flashcard",
-                  "Clinical Therapeutics",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "ecg_lab" && (
-            <EcgLabView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "ECG Flashcard",
-                  "Cardiology Diagnostics",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "radiology_pacs" && (
-            <RadiologyPacsView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Radiology Flashcard",
-                  "Diagnostic Imaging",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "pediatric_pals" && (
-            <PediatricPalsView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Pediatrics & PALS Card",
-                  "Pediatric Medicine",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "abg_wizard" && (
-            <AbgAcidBaseView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "ABG Diagnostic Card",
-                  "Critical Care & Physiology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "ward_lexicon" && (
-            <WardLexiconView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Ward Lexicon Card",
-                  "Clinical Practice",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "biochem_pathways" && (
-            <BiochemPathwaysView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Biochemistry Flashcard",
-                  "Metabolism & Basic Sciences",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "histology_atlas" && (
-            <HistologyAtlasView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Histopathology Flashcard",
-                  "Microscopic Pathology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "physiology_autonomics" && (
-            <PhysiologyAutonomicsView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Physiology Flashcard",
-                  "Organ Systems Physiology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "obgyn_ctg" && (
-            <ObstetricsCtgView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Obstetrics Flashcard",
-                  "Maternal & Fetal Medicine",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "antimicrobial_guide" && (
-            <AntimicrobialGuideView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Antimicrobial Flashcard",
-                  "Infectious Diseases",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "neuro_localizer" && (
-            <NeuroLocalizerView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Neurology Flashcard",
-                  "Neuroanatomy & Localization",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "toxicology_antidotes" && (
-            <ToxicologyAntidotesView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Toxicology Flashcard",
-                  "Clinical Toxicology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "medical_genetics" && (
-            <MedicalGeneticsView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Genetics Flashcard",
-                  "Medical Genetics",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "immunology_lab" && (
-            <ImmunologyLabView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Immunology Flashcard",
-                  "Basic Immunology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-
-          {activeView === "renal_physiology" && (
-            <RenalPhysiologyView
-              onSaveToRecall={(card) => {
-                handleSaveCardsToRecall(
-                  "Renal Physiology Card",
-                  "Renal Physiology",
-                  [{
-                    front: card.front,
-                    back: card.back,
-                    clinicalPearl: card.clinicalPearl,
-                    highYieldTag: card.highYieldTag,
-                  }],
-                  true
-                );
-              }}
-            />
-          )}
-            </div>
-          )}
             </div>
           </ViewErrorBoundary>
 
@@ -5334,6 +4739,10 @@ export default function App() {
           onClose={() => setShowQuickUpload(false)}
           profile={profile}
           cases={cases}
+          onOpenCloudProvider={(provider, context) => {
+            setShowQuickUpload(false);
+            setQuickUploadCloud({ provider, context });
+          }}
           onSaveToResourcesAndNotebook={async (files: ExtractedSimpleFile[], manual) => {
             const addedVault: ResourceVaultItem[] = [];
             for (const sf of files) {
@@ -5574,6 +4983,327 @@ export default function App() {
             } else {
               pushToast("No structured MCQ questions found in that file or text.");
             }
+          }}
+        />
+        <CloudDrivePicker
+          isOpen={quickUploadCloud !== null}
+          onClose={() => setQuickUploadCloud(null)}
+          defaultProvider={quickUploadCloud?.provider || "google_drive"}
+          contextLabel={
+            quickUploadCloud
+              ? quickUploadCloud.context.destination === "library"
+                ? "Library & Study Chat"
+                : getCourseMeta(quickUploadCloud.context.courseId, profile).shortTitle
+              : "Upload"
+          }
+          supportedAiActions={["none", "sort_cases"]}
+          defaultAiAction="none"
+          maxPdfPages={2500}
+          onSelectFile={async (file) => {
+            if (!quickUploadCloud) return;
+            const ctx = quickUploadCloud.context;
+            const rawText = file.content || file.previewText || "";
+            const rawBlob = file.rawFile || new Blob([rawText], { type: file.mimeType || "text/plain" });
+            const fakeFile =
+              file.rawFile ||
+              new File([rawBlob], file.fileName || `${file.title}.txt`, {
+                type: file.mimeType || "text/plain",
+              });
+            const extractedItem: ExtractedSimpleFile = {
+              localId: `cloud-${Date.now()}`,
+              file: fakeFile,
+              fileName: file.fileName || `${file.title}.pdf`,
+              title: file.title,
+              mimeType: file.mimeType || "application/pdf",
+              sizeBytes: file.sizeBytes || rawBlob.size,
+              fullText: rawText,
+              previewText: file.previewText || rawText.slice(0, 1800),
+              pageTexts: file.pageTexts,
+              numPages: file.numPages,
+              bookmarks: file.bookmarks,
+              suggestedCategory: inferResourceCategoryFromText(file.fileName || file.title, rawText),
+              suggestedSubject: getCourseMeta(ctx.courseId, profile).shortTitle,
+            };
+
+            if (ctx.destination === "library") {
+              const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const stored = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
+              const item: ResourceVaultItem = {
+                id,
+                vaultId: id,
+                title: extractedItem.title,
+                fileName: extractedItem.fileName,
+                mimeType: extractedItem.mimeType,
+                sizeBytes: extractedItem.sizeBytes,
+                category: extractedItem.suggestedCategory,
+                subjectTag: extractedItem.suggestedSubject,
+                numPages: extractedItem.numPages,
+                bookmarks: stored ? extractedItem.bookmarks?.slice(0, 120) : extractedItem.bookmarks,
+                previewText: stored ? extractedItem.previewText.slice(0, 1800) : rawText.slice(0, 14000),
+                hasIndexedDbBlob: stored,
+                googleDriveFileId: file.provider === "google_drive" ? file.driveFileId : undefined,
+                googleDriveWebLink: file.webViewLink,
+                addedAt: Date.now(),
+              };
+              handleSaveResourceVaultUnified([item, ...resourceVault]);
+              if (rawText.trim().length > 20) {
+                handleAddSource({
+                  title: extractedItem.title.slice(0, 80),
+                  kind: "lecture_notes",
+                  systemTag: "all",
+                  vaultId: id,
+                  pageCount: extractedItem.numPages,
+                  selected: true,
+                  content: rawText.slice(0, 24000),
+                });
+              }
+              pushToast(`Imported "${extractedItem.title}" to Library & Study Chat (0 AI usage)!`);
+            } else if (ctx.destination === "mcq") {
+              const parsed = parseClaudeMcqBank(rawText, extractedItem.fileName);
+              if (parsed.questions.length > 0) {
+                const courseLabel = getCourseMeta(ctx.courseId, profile).shortTitle;
+                const nextBank: CustomUWorldBank = {
+                  title: parsed.title || extractedItem.title,
+                  system: courseLabel,
+                  courseId: ctx.courseId,
+                  termPeriod: ctx.termPeriod,
+                  createdAt: Date.now(),
+                  questions: parsed.questions.map((q) => ({
+                    id: q.id,
+                    system: courseLabel,
+                    vignette: q.vignette,
+                    question: q.question,
+                    options: q.options,
+                    explanation: q.explanation,
+                    educationalObjective: q.educationalObjective,
+                  })),
+                };
+                setCustomUWorldBanks((prev) => [nextBank, ...prev.filter((b) => b.title !== nextBank.title)]);
+                pushToast(`Imported ${parsed.questions.length} MCQs from Cloud Drive!`);
+              } else {
+                pushToast("No structured MCQs found in that cloud file.");
+              }
+            } else {
+              const id = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const saved = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
+              handleAddCourseUploadUnified({
+                courseId: ctx.courseId,
+                termPeriod: ctx.termPeriod,
+                kind: ctx.kind,
+                caseId: ctx.caseId,
+                title: extractedItem.title,
+                content: rawText.slice(0, 40000),
+                vaultId: saved ? id : undefined,
+                fileName: extractedItem.fileName,
+                mimeType: extractedItem.mimeType,
+                sizeBytes: extractedItem.sizeBytes,
+                numPages: extractedItem.numPages,
+                bookmarks: extractedItem.bookmarks?.slice(0, 120),
+              });
+              pushToast(`Imported "${extractedItem.title}" into ${getCourseMeta(ctx.courseId, profile).shortTitle}!`);
+            }
+          }}
+          onSelectFiles={async (pickedFiles: CloudPickedFile[], aiAction) => {
+            if (!quickUploadCloud) return;
+            const ctx = quickUploadCloud.context;
+
+            if (aiAction === "sort_cases" || ctx.destination === "cases") {
+              const combined = pickedFiles
+                .map((f) => `=== ${f.title} ===\n${f.content || f.previewText || ""}`)
+                .join("\n\n")
+                .slice(0, 24000);
+              const resp = await fetch("/api/ai/sort-cases", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  slidesText: combined,
+                  objectivesText: "",
+                  track,
+                  courseId: ctx.courseId,
+                  termPeriod: ctx.termPeriod,
+                  profile,
+                }),
+              });
+              const data = await resp.json();
+              if (resp.ok && Array.isArray(data.cases)) {
+                const now = Date.now();
+                const formatted: ClinicalCase[] = data.cases.map((raw: any, idx: number) => ({
+                  id: `case-${now}-${idx}`,
+                  title: raw.title || `Case ${idx + 1}`,
+                  blockWeek: raw.blockWeek || "Week 1",
+                  systemTag: (raw.systemTag as Exclude<BodySystemId, "all">) || "cardiovascular",
+                  courseId: ctx.courseId,
+                  termPeriod: ctx.termPeriod,
+                  priority: raw.priority === "medium" || raw.priority === "standard" ? raw.priority : "high",
+                  patientVignette: raw.patientVignette || "",
+                  learningObjectives: (raw.learningObjectives || []).map((t: string, oi: number) => ({
+                    id: `obj-${now}-${idx}-${oi}`,
+                    text: t,
+                    mastered: false,
+                  })),
+                  slideSummaries: raw.slideSummaries || [],
+                  teachingPlan: raw.teachingPlan || "",
+                  examPrepStrategy: raw.examPrepStrategy || "",
+                  ambossPearls: raw.ambossPearls || [],
+                  uctContext: raw.uctContext || "",
+                  createdAt: now + idx,
+                }));
+                if (formatted.length > 0) {
+                  setCases((prev) => [...formatted, ...prev]);
+                  setActiveView("cases");
+                  pushToast(`Extracted ${formatted.length} clinical case(s) from cloud files!`);
+                }
+              } else {
+                pushToast(data.error || "Could not extract cases from cloud files.");
+              }
+              return;
+            }
+
+            if (ctx.destination === "library") {
+              const addedVault: ResourceVaultItem[] = [];
+              for (const file of pickedFiles) {
+                const rawText = file.content || file.previewText || "";
+                const rawBlob = file.rawFile || new Blob([rawText], { type: file.mimeType || "text/plain" });
+                const fakeFile =
+                  file.rawFile ||
+                  new File([rawBlob], file.fileName || `${file.title}.txt`, {
+                    type: file.mimeType || "text/plain",
+                  });
+                const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                const stored = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
+                addedVault.push({
+                  id,
+                  vaultId: id,
+                  title: file.title,
+                  fileName: file.fileName || `${file.title}.pdf`,
+                  mimeType: file.mimeType || "application/pdf",
+                  sizeBytes: file.sizeBytes || rawBlob.size,
+                  category: inferResourceCategoryFromText(file.fileName || file.title, rawText),
+                  subjectTag: getCourseMeta(ctx.courseId, profile).shortTitle,
+                  numPages: file.numPages,
+                  bookmarks: stored ? file.bookmarks?.slice(0, 120) : file.bookmarks,
+                  previewText: stored ? (file.previewText || rawText).slice(0, 1800) : rawText.slice(0, 14000),
+                  hasIndexedDbBlob: stored,
+                  googleDriveFileId: file.provider === "google_drive" ? file.driveFileId : undefined,
+                  googleDriveWebLink: file.webViewLink,
+                  addedAt: Date.now(),
+                });
+                if (rawText.trim().length > 20) {
+                  handleAddSource({
+                    title: file.title.slice(0, 80),
+                    kind: "lecture_notes",
+                    systemTag: "all",
+                    vaultId: id,
+                    pageCount: file.numPages,
+                    selected: true,
+                    content: rawText.slice(0, 24000),
+                  });
+                }
+              }
+              if (addedVault.length > 0) {
+                handleSaveResourceVaultUnified([...addedVault, ...resourceVault]);
+                pushToast(`Imported ${addedVault.length} file(s) to Library & Study Chat (0 AI usage)!`);
+              }
+              return;
+            }
+
+            if (ctx.destination === "mcq") {
+              const updated = [...customUWorldBanks];
+              let totalQuestions = 0;
+              const courseLabel = getCourseMeta(ctx.courseId, profile).shortTitle;
+              for (const file of pickedFiles) {
+                const rawText = file.content || file.previewText || "";
+                const parsed = parseClaudeMcqBank(rawText, file.fileName || file.title);
+                if (parsed.questions.length > 0) {
+                  const nextBank: CustomUWorldBank = {
+                    title: parsed.title || file.title,
+                    system: courseLabel,
+                    courseId: ctx.courseId,
+                    termPeriod: ctx.termPeriod,
+                    createdAt: Date.now(),
+                    questions: parsed.questions.map((q) => ({
+                      id: q.id,
+                      system: courseLabel,
+                      vignette: q.vignette,
+                      question: q.question,
+                      options: q.options,
+                      explanation: q.explanation,
+                      educationalObjective: q.educationalObjective,
+                    })),
+                  };
+                  const idx = updated.findIndex((b) => b.title === nextBank.title);
+                  if (idx >= 0) updated[idx] = nextBank;
+                  else updated.unshift(nextBank);
+                  totalQuestions += parsed.questions.length;
+                }
+              }
+              if (totalQuestions > 0) {
+                setCustomUWorldBanks(updated);
+                pushToast(`Imported ${totalQuestions} MCQs from cloud files!`);
+              } else {
+                pushToast("No structured MCQ questions found in selected cloud files.");
+              }
+              return;
+            }
+
+            // Course destination
+            let resolvedCaseId = ctx.caseId;
+            if (!resolvedCaseId && ctx.newCaseTitle?.trim()) {
+              const cleanTitle = ctx.newCaseTitle.trim();
+              const newCaseId = `case-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const createdCase: ClinicalCase = {
+                id: newCaseId,
+                title: cleanTitle,
+                blockWeek: ctx.blockWeek || "Week 1",
+                systemTag: "cardiovascular",
+                courseId: ctx.courseId,
+                termPeriod: ctx.termPeriod,
+                priority: "high",
+                patientVignette: `Case folder and notes for ${cleanTitle}.`,
+                learningObjectives: [
+                  {
+                    id: `lo-${Date.now()}-1`,
+                    text: `Master clinical approach, pathophysiology, and management for ${cleanTitle}`,
+                    mastered: false,
+                  },
+                ],
+                slideSummaries: [`Uploaded notes compiled for ${cleanTitle}`],
+                teachingPlan: `Review uploaded notes and test learning objectives for ${cleanTitle}.`,
+                examPrepStrategy: `High-yield exam focus for ${getCourseMeta(ctx.courseId, profile).shortTitle}.`,
+                ambossPearls: [],
+                uctContext: `${getCourseMeta(ctx.courseId, profile).title}`,
+                createdAt: Date.now(),
+              };
+              setCases((prev) => [createdCase, ...prev]);
+              resolvedCaseId = newCaseId;
+            }
+
+            for (const file of pickedFiles) {
+              const rawText = file.content || file.previewText || "";
+              const rawBlob = file.rawFile || new Blob([rawText], { type: file.mimeType || "text/plain" });
+              const fakeFile =
+                file.rawFile ||
+                new File([rawBlob], file.fileName || `${file.title}.txt`, {
+                  type: file.mimeType || "text/plain",
+                });
+              const id = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const saved = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
+              handleAddCourseUploadUnified({
+                courseId: ctx.courseId,
+                termPeriod: ctx.termPeriod,
+                kind: ctx.kind,
+                caseId: resolvedCaseId,
+                title: file.title,
+                content: rawText.slice(0, 40000),
+                vaultId: saved ? id : undefined,
+                fileName: file.fileName,
+                mimeType: file.mimeType,
+                sizeBytes: file.sizeBytes,
+                numPages: file.numPages,
+                bookmarks: file.bookmarks?.slice(0, 120),
+              });
+            }
+            pushToast(`Imported ${pickedFiles.length} cloud file(s) into ${getCourseMeta(ctx.courseId, profile).shortTitle} (0 AI usage)!`);
           }}
         />
       </div>
