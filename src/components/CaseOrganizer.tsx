@@ -29,6 +29,8 @@ import type {
   ClinicalCase,
   CourseId,
   CourseUpload,
+  CustomUWorldBank,
+  CustomUWorldQuestion,
   ExamTrack,
   NotebookSource,
   SpecificTermPeriod,
@@ -38,8 +40,9 @@ import type {
 } from "../types";
 import { getAllCourses, getAllTerms, getCourseMeta, getTermMeta } from "../data/seedData";
 import { extractAnyFile, saveVaultFilePayload } from "../utils/fileVault";
+import { parseClaudeMcqBank } from "../utils/mcqBankParser";
 import { FileDropzone } from "./FileDropzone";
-import { CloudDrivePicker } from "./CloudDrivePicker";
+import { CloudDrivePicker, type CloudProviderId } from "./CloudDrivePicker";
 
 interface CaseOrganizerProps {
   cases: ClinicalCase[];
@@ -47,6 +50,9 @@ interface CaseOrganizerProps {
   track: ExamTrack;
   profile: UserProfile;
   uploads?: CourseUpload[];
+  customUWorldBanks?: CustomUWorldBank[];
+  onSaveCustomUWorldBanks?: (banks: CustomUWorldBank[]) => void;
+  onOpenMcqBank?: (bankTitle: string, courseId?: CourseId) => void;
   onAddCases: (newCases: ClinicalCase[]) => void;
   onToggleObjective: (caseId: string, objectiveId: string) => void;
   onAddObjectiveToCase: (caseId: string, text: string) => void;
@@ -78,6 +84,9 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   track,
   profile,
   uploads = [],
+  customUWorldBanks = [],
+  onSaveCustomUWorldBanks,
+  onOpenMcqBank,
   onAddCases,
   onToggleObjective,
   onAddObjectiveToCase,
@@ -114,12 +123,16 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   // Upload & Auto-Sort Modal
   const [showSorterModal, setShowSorterModal] = useState(false);
   const [cloudTargetField, setCloudTargetField] = useState<
-    "slides" | "objectives" | null
+    "slides" | "objectives" | "case_folder" | null
   >(null);
+  const [cloudDefaultProvider, setCloudDefaultProvider] =
+    useState<CloudProviderId>("google_drive");
   const [slidesText, setSlidesText] = useState("");
   const [objectivesText, setObjectivesText] = useState("");
   const [sorterCourse, setSorterCourse] = useState<CourseId | "biomedical">("biomedical");
-  const [sorterTerm, setSorterTerm] = useState<SpecificTermPeriod>("term1");
+  const [sorterTerm, setSorterTerm] = useState<SpecificTermPeriod>(
+    () => getAllTerms(profile)[0]?.id || "term1"
+  );
   const [sorting, setSorting] = useState(false);
   const [readingFiles, setReadingFiles] = useState(false);
   const [sortError, setSortError] = useState<string | null>(null);
@@ -132,9 +145,22 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   const [manualTitle, setManualTitle] = useState("");
   const [manualBlock, setManualBlock] = useState("Week 1");
   const [manualCourse, setManualCourse] = useState<CourseId | "biomedical">("biomedical");
-  const [manualTerm, setManualTerm] = useState<SpecificTermPeriod>("Sem 5");
+  const [manualTerm, setManualTerm] = useState<SpecificTermPeriod>(
+    () => getAllTerms(profile)[0]?.id || "term1"
+  );
   const [manualVignette, setManualVignette] = useState("");
   const [manualObjectivesRaw, setManualObjectivesRaw] = useState("");
+  const [manualPendingFiles, setManualPendingFiles] = useState<File[]>([]);
+
+  // Inline note creation & editing inside Case Folder (no browser prompt())
+  const [showInlineNoteForm, setShowInlineNoteForm] = useState(false);
+  const [inlineNoteTitle, setInlineNoteTitle] = useState("");
+  const [inlineNoteContent, setInlineNoteContent] = useState("");
+  const [inlineNoteIsMcq, setInlineNoteIsMcq] = useState(false);
+  const [editingUploadId, setEditingUploadId] = useState<string | null>(null);
+  const [editingUploadTitle, setEditingUploadTitle] = useState("");
+  const [editingUploadContent, setEditingUploadContent] = useState("");
+  const [lastUploadedMcqBankTitle, setLastUploadedMcqBankTitle] = useState<string | null>(null);
 
   const [plannerToast, setPlannerToast] = useState<string | null>(null);
   const [generatingCardsCaseId, setGeneratingCardsCaseId] = useState<string | null>(null);
@@ -228,49 +254,147 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
   const caseFolderFileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingToCase, setUploadingToCase] = useState(false);
 
-  const handleCaseFolderUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeCase || !onAddUpload) return;
+  const showToastMessage = (msg: string, mcqBankTitle?: string | null) => {
+    setLastUploadedMcqBankTitle(mcqBankTitle || null);
+    setPlannerToast(msg);
+    window.setTimeout(() => {
+      setPlannerToast(null);
+      setLastUploadedMcqBankTitle(null);
+    }, 5500);
+  };
+
+  const handleCaseFolderFilesForTarget = async (
+    targetCase: ClinicalCase,
+    files: File[]
+  ) => {
+    if (!files || files.length === 0) return;
     setUploadingToCase(true);
     try {
+      let noteCount = 0;
+      let mcqQuestionsTotal = 0;
+      let importedBankTitle: string | null = null;
+      const updatedBanks = [...customUWorldBanks];
+      const targetCourseId = targetCase.courseId || "biomedical";
+
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const parsed = await extractAnyFile(file, { maxPdfPages: 2500 });
-        let vaultId: string | undefined;
-        const candidateId = `case-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const saved = await saveVaultFilePayload(
-          candidateId,
-          file,
-          parsed.fullText || parsed.previewText,
-          parsed.pageTexts
-        );
-        if (saved) vaultId = candidateId;
+        const rawTextForMcq =
+          /\.(html?|json|txt|md)$/i.test(file.name)
+            ? (await file.text().catch(() => "")) || parsed.fullText || parsed.previewText
+            : parsed.fullText || parsed.previewText;
 
-        onAddUpload({
-          courseId: activeCase.courseId || "biomedical",
-          kind: "case_notes",
-          termPeriod: activeCase.termPeriod || "term1",
-          caseId: activeCase.id,
-          title: parsed.title || file.name.replace(/\.[^/.]+$/, "") || file.name,
-          content: (parsed.fullText || parsed.previewText || "").slice(0, 40000),
-          vaultId,
-          fileName: file.name,
-          mimeType: file.type || "application/octet-stream",
-          sizeBytes: file.size,
-          numPages: parsed.numPages,
-          bookmarks: parsed.bookmarks?.slice(0, 120),
-        });
+        const looksMcqCandidate =
+          /\.(html?|json)$/i.test(file.name) ||
+          /mcq|qbank|question\s*\d+|uworld/i.test(`${file.name}\n${rawTextForMcq.slice(0, 600)}`);
+        const parsedMcq = looksMcqCandidate
+          ? parseClaudeMcqBank(rawTextForMcq, file.name)
+          : null;
+
+        if (parsedMcq && parsedMcq.questions.length > 0 && onSaveCustomUWorldBanks) {
+          const courseLabel = getCourseMeta(targetCourseId, profile).shortTitle;
+          const bankTitle = parsedMcq.title || file.name.replace(/\.[^/.]+$/, "");
+          const bankQuestions: CustomUWorldQuestion[] = parsedMcq.questions.map((q) => ({
+            id: q.id,
+            system: courseLabel,
+            vignette: q.vignette,
+            question: q.question,
+            options: q.options,
+            explanation: q.explanation,
+            educationalObjective: q.educationalObjective,
+          }));
+          const nextBank: CustomUWorldBank = {
+            title: bankTitle,
+            system: courseLabel,
+            courseId: targetCourseId,
+            termPeriod: targetCase.termPeriod || "term1",
+            createdAt: Date.now(),
+            questions: bankQuestions,
+          };
+          const idx = updatedBanks.findIndex((b) => b.title === nextBank.title);
+          if (idx >= 0) updatedBanks[idx] = nextBank;
+          else updatedBanks.unshift(nextBank);
+          mcqQuestionsTotal += bankQuestions.length;
+          importedBankTitle = nextBank.title;
+
+          if (onAddUpload) {
+            onAddUpload({
+              courseId: targetCourseId,
+              kind: "mcq_bank",
+              termPeriod: targetCase.termPeriod || "term1",
+              caseId: targetCase.id,
+              title: bankTitle,
+              content: rawTextForMcq.slice(0, 20000),
+              fileName: file.name,
+              mimeType: file.type || "text/plain",
+              sizeBytes: file.size,
+            });
+          }
+          continue;
+        }
+
+        if (onAddUpload) {
+          let vaultId: string | undefined;
+          const candidateId = `case-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const saved = await saveVaultFilePayload(
+            candidateId,
+            file,
+            parsed.fullText || parsed.previewText,
+            parsed.pageTexts
+          );
+          if (saved) vaultId = candidateId;
+
+          onAddUpload({
+            courseId: targetCourseId,
+            kind: "case_notes",
+            termPeriod: targetCase.termPeriod || "term1",
+            caseId: targetCase.id,
+            title: parsed.title || file.name.replace(/\.[^/.]+$/, "") || file.name,
+            content: (parsed.fullText || parsed.previewText || "").slice(
+              0,
+              vaultId ? 6000 : 24000
+            ),
+            vaultId,
+            fileName: file.name,
+            mimeType: file.type || "application/octet-stream",
+            sizeBytes: file.size,
+            numPages: parsed.numPages,
+            bookmarks: parsed.bookmarks?.slice(0, 120),
+          });
+          noteCount += 1;
+        }
       }
-      setPlannerToast(
-        `Uploaded ${files.length} file${files.length === 1 ? "" : "s"} into ${activeCase.title}!`
-      );
-      setTimeout(() => setPlannerToast(null), 3500);
+
+      if (mcqQuestionsTotal > 0 && onSaveCustomUWorldBanks) {
+        onSaveCustomUWorldBanks(updatedBanks);
+      }
+
+      if (mcqQuestionsTotal > 0 && noteCount > 0) {
+        showToastMessage(
+          `Saved ${noteCount} note file(s) & imported ${mcqQuestionsTotal} MCQs into Practice Q-Bank!`,
+          importedBankTitle
+        );
+      } else if (mcqQuestionsTotal > 0) {
+        showToastMessage(
+          `Imported ${mcqQuestionsTotal} MCQs into Practice Q-Bank & linked to ${targetCase.title}!`,
+          importedBankTitle
+        );
+      } else if (noteCount > 0) {
+        showToastMessage(
+          `Uploaded ${noteCount} file${noteCount === 1 ? "" : "s"} into ${targetCase.title}!`
+        );
+      }
     } catch {
-      setPlannerToast("Failed to upload file to case folder.");
-      setTimeout(() => setPlannerToast(null), 3500);
+      showToastMessage("Failed to upload file to case folder.");
     } finally {
       setUploadingToCase(false);
       if (caseFolderFileInputRef.current) caseFolderFileInputRef.current.value = "";
     }
+  };
+
+  const handleCaseFolderUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0 || !activeCase) return;
+    await handleCaseFolderFilesForTarget(activeCase, Array.from(files));
   };
 
   const handleDropCaseFiles = async (
@@ -405,7 +529,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
     }
   };
 
-  const handleCreateManualCase = (e: React.FormEvent) => {
+  const handleCreateManualCase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualTitle.trim()) return;
     const now = Date.now();
@@ -448,12 +572,36 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       uctContext: "Customized for UCT MBChB revision.",
       createdAt: now,
     };
+    const stagedFiles = [...manualPendingFiles];
     onAddCases([created]);
+    // Ensure the new case isn't hidden by an active course/term/mastery/search filter
+    if (courseFilter !== "all" && courseFilter !== created.courseId) {
+      setCourseFilter("all");
+    }
+    if (termFilter !== "all" && termFilter !== created.termPeriod) {
+      setTermFilter("all");
+    }
+    if (masteryFilter !== "all" && masteryFilter !== "needs_review") {
+      setMasteryFilter("all");
+    }
+    if (searchQuery.trim()) {
+      setSearchQuery("");
+    }
     setSelectedCaseId(created.id);
+    setMobileView("detail");
     setManualTitle("");
     setManualVignette("");
     setManualObjectivesRaw("");
+    setManualPendingFiles([]);
     setShowManualModal(false);
+
+    if (stagedFiles.length > 0) {
+      await handleCaseFolderFilesForTarget(created, stagedFiles);
+    } else {
+      showToastMessage(
+        `Created "${created.title}"! Drop files or add notes right inside its Case Folder.`
+      );
+    }
   };
 
   const handleScheduleCasePlan = (c: ClinicalCase) => {
@@ -1031,17 +1179,17 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 )}
               </div>
 
-              {/* Dedicated Case Notes & Files Folder */}
+              {/* Dedicated Case Notes, Files & MCQ Banks Folder */}
               <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-dim)] pb-3">
                   <div className="flex items-center gap-2">
                     <FolderKanban className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
                     <div>
                       <h3 className="font-display text-sm font-semibold">
-                        Case Folder &amp; Uploaded Notes ({caseUploads.length})
+                        Case Folder, Notes &amp; MCQ Banks ({caseUploads.length})
                       </h3>
                       <p className="text-[11px] text-[var(--text-muted)]">
-                        Dedicated folder for this clinical case. Add, edit, or remove notes as needed.
+                        Drop PDFs, slides, DOCX, notes, or MCQ banks (.html/.txt/.json) directly into this case.
                       </p>
                     </div>
                   </div>
@@ -1050,104 +1198,296 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                       ref={caseFolderFileInputRef}
                       type="file"
                       multiple
-                      accept=".pdf,.pptx,.ppt,.docx,.doc,.txt,.md,.png,.jpg"
-                      onChange={(e) => handleCaseFolderUpload(e.target.files)}
+                      accept=".pdf,.pptx,.ppt,.docx,.doc,.txt,.md,.html,.htm,.json,.png,.jpg,.jpeg"
+                      onChange={(e) => void handleCaseFolderUpload(e.target.files)}
                       className="hidden"
                     />
                     {onAddUpload && (
                       <>
                         <button
                           type="button"
-                          disabled={uploadingToCase}
-                          onClick={() => caseFolderFileInputRef.current?.click()}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer whitespace-nowrap disabled:opacity-50"
+                          onClick={() => {
+                            setCloudDefaultProvider("google_drive");
+                            setCloudTargetField("case_folder");
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[var(--color-accent)] text-xs font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
                         >
-                          <Upload className="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                          {uploadingToCase ? "Uploading..." : "Upload File to Case"}
+                          <Cloud className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                          Drive
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            const title = prompt(
-                              "Enter new note title for this case:",
-                              `${activeCase.title} - Notes`
-                            );
-                            if (!title) return;
-                            onAddUpload({
-                              courseId: activeCase.courseId || "biomedical",
-                              kind: "case_notes",
-                              termPeriod: activeCase.termPeriod || "term1",
-                              caseId: activeCase.id,
-                              title: title.trim(),
-                              content: `Study notes and clinical pearls for ${activeCase.title}.`,
-                            });
-                            setPlannerToast("Created new note in this case folder!");
-                            setTimeout(() => setPlannerToast(null), 3000);
+                            setCloudDefaultProvider("onedrive");
+                            setCloudTargetField("case_folder");
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-elevated)] hover:border-[#0078D4] text-xs font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                        >
+                          <Cloud className="w-3.5 h-3.5 text-[#0078D4]" />
+                          OneDrive
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInlineNoteTitle(`${activeCase.title} - Notes`);
+                            setInlineNoteContent("");
+                            setInlineNoteIsMcq(false);
+                            setShowInlineNoteForm((v) => !v);
                           }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 cursor-pointer whitespace-nowrap"
                         >
-                          <Plus className="w-3.5 h-3.5" /> Add Note
+                          <Plus className="w-3.5 h-3.5" /> {showInlineNoteForm ? "Close Form" : "Write / Paste Note"}
                         </button>
                       </>
                     )}
                   </div>
                 </div>
 
+                {onAddUpload && (
+                  <FileDropzone
+                    compact
+                    multiple
+                    isBusy={uploadingToCase}
+                    busyLabel={`Saving into ${activeCase.title}...`}
+                    title="Drop PDF, slides, DOCX, notes, or MCQ banks (.html/.txt/.json) here — or click to browse"
+                    onFilesSelected={(files) => void handleCaseFolderFilesForTarget(activeCase, files)}
+                  />
+                )}
+
+                {showInlineNoteForm && onAddUpload && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const cleanTitle = inlineNoteTitle.trim() || `${activeCase.title} - Notes`;
+                      const cleanBody =
+                        inlineNoteContent.trim() ||
+                        `Study notes and clinical pearls for ${activeCase.title}.`;
+
+                      if (inlineNoteIsMcq && onSaveCustomUWorldBanks) {
+                        const parsed = parseClaudeMcqBank(cleanBody, cleanTitle);
+                        if (parsed.questions.length === 0) {
+                          showToastMessage("No structured MCQs detected in pasted text (needs Q + A/B/C/D + Answer).");
+                          return;
+                        }
+                        const targetCourseId = activeCase.courseId || "biomedical";
+                        const courseLabel = getCourseMeta(targetCourseId, profile).shortTitle;
+                        const bankTitle = cleanTitle || parsed.title;
+                        const nextBank: CustomUWorldBank = {
+                          title: bankTitle,
+                          system: courseLabel,
+                          courseId: targetCourseId,
+                          termPeriod: activeCase.termPeriod || "term1",
+                          createdAt: Date.now(),
+                          questions: parsed.questions.map((q) => ({
+                            id: q.id,
+                            system: courseLabel,
+                            vignette: q.vignette,
+                            question: q.question,
+                            options: q.options,
+                            explanation: q.explanation,
+                            educationalObjective: q.educationalObjective,
+                          })),
+                        };
+                        const updated = [nextBank, ...customUWorldBanks.filter((b) => b.title !== bankTitle)];
+                        onSaveCustomUWorldBanks(updated);
+                        onAddUpload({
+                          courseId: targetCourseId,
+                          kind: "mcq_bank",
+                          termPeriod: activeCase.termPeriod || "term1",
+                          caseId: activeCase.id,
+                          title: bankTitle,
+                          content: cleanBody.slice(0, 20000),
+                        });
+                        showToastMessage(
+                          `Imported ${parsed.questions.length} MCQs into Practice Q-Bank!`,
+                          bankTitle
+                        );
+                      } else {
+                        onAddUpload({
+                          courseId: activeCase.courseId || "biomedical",
+                          kind: "case_notes",
+                          termPeriod: activeCase.termPeriod || "term1",
+                          caseId: activeCase.id,
+                          title: cleanTitle,
+                          content: cleanBody,
+                        });
+                        showToastMessage(`Saved "${cleanTitle}" into ${activeCase.title}!`);
+                      }
+
+                      setShowInlineNoteForm(false);
+                      setInlineNoteTitle("");
+                      setInlineNoteContent("");
+                      setInlineNoteIsMcq(false);
+                    }}
+                    className="p-3.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--color-accent)]/40 space-y-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        Add Note or MCQ Bank to {activeCase.title}
+                      </span>
+                      {onSaveCustomUWorldBanks && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--color-accent)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={inlineNoteIsMcq}
+                            onChange={(e) => setInlineNoteIsMcq(e.target.checked)}
+                            className="accent-[var(--color-accent)]"
+                          />
+                          <span>Save as interactive MCQ Q-Bank</span>
+                        </label>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={inlineNoteTitle}
+                      onChange={(e) => setInlineNoteTitle(e.target.value)}
+                      placeholder={
+                        inlineNoteIsMcq
+                          ? "MCQ Bank title (e.g., Case 14 Anaemia MCQs)"
+                          : "Note title (e.g., Case 14 Pathology Summary)"
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    <textarea
+                      rows={4}
+                      value={inlineNoteContent}
+                      onChange={(e) => setInlineNoteContent(e.target.value)}
+                      placeholder={
+                        inlineNoteIsMcq
+                          ? "Paste MCQs here (Question 1... A. ... B. ... Answer: A)..."
+                          : "Type or paste lecture summaries, LOs, or clinical pearls for this case..."
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-accent)]"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowInlineNoteForm(false)}
+                        className="px-3 py-1.5 rounded-lg border border-[var(--border-dim)] text-[var(--text-muted)] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
+                      >
+                        {inlineNoteIsMcq ? "Import MCQ Bank" : "Save Note"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 {caseUploads.length === 0 ? (
-                  <p className="text-xs text-[var(--text-muted)] py-3 text-center">
-                    No files or notes in this case folder yet. Click &ldquo;Upload File to Case&rdquo; or &ldquo;Add Note&rdquo; above to attach your materials!
+                  <p className="text-xs text-[var(--text-muted)] py-2 text-center">
+                    No files or notes in this case folder yet. Drop files above, import from Drive/OneDrive, or click &ldquo;Write / Paste Note&rdquo;!
                   </p>
                 ) : (
                   <div className="space-y-2">
                     {caseUploads.map((u) => (
                       <div
                         key={u.id}
-                        className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] flex items-center justify-between gap-3 text-xs"
+                        className="p-3 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-xs space-y-2"
                       >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold truncate text-[var(--text-primary)]">
-                            {u.title}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-muted)]">
-                            {u.kind} · <span className="font-mono">{u.content.length} chars</span>
-                            {u.fileName ? ` · ${u.fileName}` : ""}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            title="Study this case with AI Study Buddy"
-                            onClick={() => onOpenCaseInNotebook(activeCase)}
-                            className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-105 cursor-pointer"
-                          >
-                            <BookOpen className="w-3 h-3" /> Study
-                          </button>
-                          {onUpdateUpload && (
-                            <button
-                              type="button"
-                              title="Edit note title"
-                              onClick={() => {
-                                const next = prompt("Edit note title:", u.title);
-                                if (next && next.trim()) {
-                                  onUpdateUpload(u.id, { title: next.trim() });
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {onDeleteUpload && (
-                            <button
-                              type="button"
-                              title="Remove note from case folder"
-                              onClick={() => onDeleteUpload(u.id)}
-                              className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        {editingUploadId === u.id ? (
+                          <div className="space-y-2">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingUploadTitle}
+                              onChange={(e) => setEditingUploadTitle(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--color-accent)] bg-[var(--bg-surface)] text-xs font-semibold outline-none"
+                              aria-label="Edit note title"
+                            />
+                            <textarea
+                              rows={3}
+                              value={editingUploadContent}
+                              onChange={(e) => setEditingUploadContent(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs outline-none focus:border-[var(--color-accent)]"
+                              aria-label="Edit note content"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingUploadId(null)}
+                                className="px-2.5 py-1 rounded-lg border border-[var(--border-dim)] text-[11px] text-[var(--text-muted)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (editingUploadTitle.trim() && onUpdateUpload) {
+                                    onUpdateUpload(u.id, {
+                                      title: editingUploadTitle.trim(),
+                                      content: editingUploadContent,
+                                    });
+                                    showToastMessage(`Updated "${editingUploadTitle.trim()}"`);
+                                  }
+                                  setEditingUploadId(null);
+                                }}
+                                className="px-3 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold truncate text-[var(--text-primary)]">
+                                {u.title}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-muted)]">
+                                {u.kind === "mcq_bank" ? "MCQ Bank" : u.kind} ·{" "}
+                                <span className="font-mono">{u.content.length} chars</span>
+                                {u.fileName ? ` · ${u.fileName}` : ""}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {u.kind === "mcq_bank" && onOpenMcqBank && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenMcqBank(u.title, activeCase.courseId)}
+                                  className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
+                                >
+                                  Practice Q-Bank
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                title="Study this case with AI Study Buddy"
+                                onClick={() => onOpenCaseInNotebook(activeCase)}
+                                className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] font-semibold hover:brightness-105 cursor-pointer"
+                              >
+                                <BookOpen className="w-3 h-3" /> Study
+                              </button>
+                              {onUpdateUpload && (
+                                <button
+                                  type="button"
+                                  title="Edit note title & content"
+                                  onClick={() => {
+                                    setEditingUploadId(u.id);
+                                    setEditingUploadTitle(u.title);
+                                    setEditingUploadContent(u.content);
+                                  }}
+                                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {onDeleteUpload && (
+                                <button
+                                  type="button"
+                                  title="Remove note from case folder"
+                                  onClick={() => onDeleteUpload(u.id)}
+                                  className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1438,8 +1778,8 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       {showManualModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
           <form
-            onSubmit={handleCreateManualCase}
-            className="w-full max-w-lg rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl"
+            onSubmit={(e) => void handleCreateManualCase(e)}
+            className="w-full max-w-lg rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-semibold">
@@ -1448,7 +1788,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               <button
                 type="button"
                 onClick={() => setShowManualModal(false)}
-                className="p-1.5 rounded-lg"
+                className="p-1.5 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1527,7 +1867,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 Vignette / Summary
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={manualVignette}
                 onChange={(e) => setManualVignette(e.target.value)}
                 placeholder="Patient presentation or case stem..."
@@ -1540,7 +1880,7 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
                 Learning Objectives (one per line)
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={manualObjectivesRaw}
                 onChange={(e) => setManualObjectivesRaw(e.target.value)}
                 placeholder="Objective 1&#10;Objective 2"
@@ -1548,19 +1888,63 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
               />
             </div>
 
+            {onAddUpload && (
+              <div className="space-y-2">
+                <label className="block text-xs font-medium">
+                  Attach Case Notes, Slides, or MCQ Bank (Optional — you can also add files after creating)
+                </label>
+                <FileDropzone
+                  compact
+                  multiple
+                  title="Drop PDFs, slides, DOCX, notes, or MCQ banks here"
+                  onFilesSelected={(files) =>
+                    setManualPendingFiles((prev) => [...prev, ...files])
+                  }
+                />
+                {manualPendingFiles.length > 0 && (
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {manualPendingFiles.map((f, idx) => (
+                      <div
+                        key={`${f.name}-${idx}`}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-dim)] text-[11px]"
+                      >
+                        <span className="truncate font-medium">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setManualPendingFiles((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          className="text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowManualModal(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium"
+                onClick={() => {
+                  setManualPendingFiles([]);
+                  setShowManualModal(false);
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110"
+                className="px-4 py-2 rounded-xl bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 cursor-pointer"
               >
-                Create Case
+                {manualPendingFiles.length > 0
+                  ? `Create Case & Attach (${manualPendingFiles.length})`
+                  : "Create Case"}
               </button>
             </div>
           </form>
@@ -1570,10 +1954,39 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
       <CloudDrivePicker
         isOpen={cloudTargetField !== null}
         onClose={() => setCloudTargetField(null)}
-        contextLabel="Clinical Case Sorter"
-        supportedAiActions={["none", "sort_cases"]}
+        defaultProvider={cloudDefaultProvider}
+        contextLabel={
+          cloudTargetField === "case_folder" && activeCase
+            ? `Case Folder: ${activeCase.title}`
+            : "Clinical Case Sorter"
+        }
+        supportedAiActions={
+          cloudTargetField === "case_folder" ? ["none"] : ["none", "sort_cases"]
+        }
         defaultAiAction="none"
-        onSelectFile={(file) => {
+        onSelectFile={async (file) => {
+          if (cloudTargetField === "case_folder" && activeCase && onAddUpload) {
+            const rawText = file.content || file.previewText || "";
+            if (file.rawFile) {
+              await handleCaseFolderFilesForTarget(activeCase, [file.rawFile]);
+            } else {
+              onAddUpload({
+                courseId: activeCase.courseId || "biomedical",
+                kind: "case_notes",
+                termPeriod: activeCase.termPeriod || "term1",
+                caseId: activeCase.id,
+                title: file.title || file.fileName || "Cloud Note",
+                content: rawText.slice(0, 24000),
+                fileName: file.fileName,
+                mimeType: file.mimeType,
+                sizeBytes: file.sizeBytes,
+                numPages: file.numPages,
+                bookmarks: file.bookmarks?.slice(0, 120),
+              });
+              showToastMessage(`Imported "${file.title}" into ${activeCase.title}!`);
+            }
+            return;
+          }
           const formatted = `=== ${file.fileName || file.title} ===\n${file.content.slice(
             0,
             12000
@@ -1589,6 +2002,33 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
           }
         }}
         onSelectFiles={async (pickedFiles, aiAction) => {
+          if (cloudTargetField === "case_folder" && activeCase && onAddUpload) {
+            const rawFiles = pickedFiles.map((f) => f.rawFile).filter((rf): rf is File => Boolean(rf));
+            if (rawFiles.length > 0) {
+              await handleCaseFolderFilesForTarget(activeCase, rawFiles);
+            }
+            for (const f of pickedFiles) {
+              if (!f.rawFile) {
+                onAddUpload({
+                  courseId: activeCase.courseId || "biomedical",
+                  kind: "case_notes",
+                  termPeriod: activeCase.termPeriod || "term1",
+                  caseId: activeCase.id,
+                  title: f.title || f.fileName || "Cloud Note",
+                  content: (f.content || f.previewText || "").slice(0, 24000),
+                  fileName: f.fileName,
+                  mimeType: f.mimeType,
+                  sizeBytes: f.sizeBytes,
+                  numPages: f.numPages,
+                  bookmarks: f.bookmarks?.slice(0, 120),
+                });
+              }
+            }
+            if (rawFiles.length === 0) {
+              showToastMessage(`Imported ${pickedFiles.length} cloud file(s) into ${activeCase.title}!`);
+            }
+            return;
+          }
           const texts = pickedFiles.map(
             (f) => `=== ${f.fileName || f.title} ===\n${f.content.slice(0, 10000)}`
           );
@@ -1693,6 +2133,18 @@ export const CaseOrganizer: React.FC<CaseOrganizerProps> = ({
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="max-w-[280px] truncate">{plannerToast}</span>
+          {lastUploadedMcqBankTitle && onOpenMcqBank && activeCase && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenMcqBank(lastUploadedMcqBankTitle, activeCase.courseId);
+                setPlannerToast(null);
+              }}
+              className="px-2 py-1 rounded-lg bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 cursor-pointer shrink-0"
+            >
+              Practice Q-Bank →
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setPlannerToast(null)}

@@ -54,9 +54,13 @@ const DEFAULT_MAX_PDF_PAGES = 2500;
 const MAX_OUTLINE_ENTRIES = 2000;
 const MAX_OUTLINE_DEPTH = 4;
 
+let sharedVaultDbPromise: Promise<IDBDatabase> | null = null;
+
 function openVaultDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (sharedVaultDbPromise) return sharedVaultDbPromise;
+  sharedVaultDbPromise = new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
+      sharedVaultDbPromise = null;
       reject(new Error("IndexedDB not available"));
       return;
     }
@@ -69,22 +73,42 @@ function openVaultDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => {
       const db = req.result;
-      // If another tab upgrades the DB, release our connection instead of blocking it.
-      db.onversionchange = () => db.close();
+      const reset = () => {
+        if (sharedVaultDbPromise) sharedVaultDbPromise = null;
+      };
+      // If another tab upgrades or closes the DB, release cleanly and clear the cache.
+      db.onversionchange = () => {
+        reset();
+        db.close();
+      };
+      db.onclose = reset;
       resolve(db);
     };
-    req.onerror = () => reject(req.error || new Error("Failed to open IndexedDB"));
-    req.onblocked = () => reject(new Error("IndexedDB is blocked by another open tab"));
+    req.onerror = () => {
+      sharedVaultDbPromise = null;
+      reject(req.error || new Error("Failed to open IndexedDB"));
+    };
+    req.onblocked = () => {
+      sharedVaultDbPromise = null;
+      reject(new Error("IndexedDB is blocked by another open tab"));
+    };
   });
+  return sharedVaultDbPromise;
 }
 
-/** Opens the DB, runs fn, and ALWAYS closes the connection (even when fn throws). */
+/** Runs fn using the shared IndexedDB connection, retrying once if the connection closed mid-call. */
 async function withVaultDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
-  const db = await openVaultDb();
   try {
+    const db = await openVaultDb();
     return await fn(db);
-  } finally {
-    db.close();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes("closing") || msg.toLowerCase().includes("closed")) {
+      sharedVaultDbPromise = null;
+      const freshDb = await openVaultDb();
+      return await fn(freshDb);
+    }
+    throw err;
   }
 }
 
@@ -176,6 +200,24 @@ export async function getVaultFilePayload(
   }
 }
 
+export async function getStoredVaultIds(): Promise<Set<string>> {
+  try {
+    return await withVaultDb(
+      (db) =>
+        new Promise<Set<string>>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).getAllKeys();
+          req.onsuccess = () =>
+            resolve(new Set((req.result || []).map((k) => String(k))));
+          req.onerror = () => reject(req.error);
+          tx.onabort = () => reject(tx.error || new Error("Keys read aborted"));
+        })
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 export async function deleteVaultFilePayload(id: string): Promise<void> {
   try {
     await withVaultDb(
@@ -190,6 +232,32 @@ export async function deleteVaultFilePayload(id: string): Promise<void> {
     );
   } catch {
     // ignore cleanup failures
+  }
+}
+
+export async function pruneOrphanedVaultPayloads(
+  referencedIds: Set<string>
+): Promise<number> {
+  try {
+    const existing = await getStoredVaultIds();
+    const orphanIds = Array.from(existing).filter(
+      (id) => !referencedIds.has(id) && !id.startsWith("grays-")
+    );
+    if (orphanIds.length === 0) return 0;
+    await withVaultDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          const store = tx.objectStore(STORE_NAME);
+          for (const oid of orphanIds) store.delete(oid);
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error || new Error("Prune aborted"));
+          tx.onerror = () => reject(tx.error);
+        })
+    );
+    return orphanIds.length;
+  } catch {
+    return 0;
   }
 }
 

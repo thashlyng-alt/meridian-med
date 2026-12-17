@@ -86,7 +86,8 @@ export type CourseResourceKind =
   | "lecture_notes"
   | "learning_objectives"
   | "resource"
-  | "case_notes";
+  | "case_notes"
+  | "mcq_bank";
 
 export type TutorPersona =
   | "study_buddy"

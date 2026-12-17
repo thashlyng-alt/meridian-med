@@ -1350,7 +1350,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           return;
         }
 
-        const parsed = await extractAnyFile(file, { maxPdfPages: 50 });
+        const parsed = await extractAnyFile(file, { maxPdfPages: 2500 });
         const extractedText = (parsed.fullText || parsed.previewText).trim();
         setAttachment({
           name: file.name,
@@ -1358,11 +1358,20 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           data: extractedText.slice(0, 24000),
         });
         if (saveDroppedToSources && extractedText) {
+          const vid = `nb-drop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const stored = await saveVaultFilePayload(
+            vid,
+            file,
+            parsed.fullText || extractedText,
+            parsed.pageTexts
+          );
           onAddSource({
             title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
             kind: "lecture_notes",
             systemTag: "all",
-            content: extractedText.slice(0, 25000),
+            vaultId: stored ? vid : undefined,
+            pageCount: parsed.numPages,
+            content: extractedText.slice(0, stored ? 8000 : 24000),
             selected: true,
           });
           showToast(`Attached "${file.name}" & saved to active Sources`);
@@ -1393,16 +1402,25 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
           reader.readAsDataURL(file);
           continue;
         }
-        const parsed = await extractAnyFile(file, { maxPdfPages: 50 });
+        const parsed = await extractAnyFile(file, { maxPdfPages: 2500 });
         const txt = (parsed.fullText || parsed.previewText).trim();
         if (txt) {
           combinedSummaries.push(`[${file.name}]\n${txt.slice(0, 6000)}`);
           if (saveDroppedToSources) {
+            const vid = `nb-drop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            const stored = await saveVaultFilePayload(
+              vid,
+              file,
+              parsed.fullText || txt,
+              parsed.pageTexts
+            );
             onAddSource({
               title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
               kind: "lecture_notes",
               systemTag: "all",
-              content: txt.slice(0, 25000),
+              vaultId: stored ? vid : undefined,
+              pageCount: parsed.numPages,
+              content: txt.slice(0, stored ? 8000 : 24000),
               selected: true,
             });
             addedCount += 1;
@@ -1448,13 +1466,22 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
 
   const ingestSourceFile = async (
     file: File
-  ): Promise<{ title: string; text: string } | null> => {
-    const parsed = await extractAnyFile(file, { maxPdfPages: 60 });
+  ): Promise<{ title: string; text: string; vaultId?: string; pageCount?: number } | null> => {
+    const parsed = await extractAnyFile(file, { maxPdfPages: 2500 });
     const text = (parsed.fullText || parsed.previewText).trim();
     if (!text) return null;
+    const vid = `nb-src-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const stored = await saveVaultFilePayload(
+      vid,
+      file,
+      parsed.fullText || text,
+      parsed.pageTexts
+    );
     return {
       title: parsed.title || file.name.replace(/\.[^/.]+$/, ""),
-      text: text.slice(0, 25000),
+      text: text.slice(0, stored ? 8000 : 24000),
+      vaultId: stored ? vid : undefined,
+      pageCount: parsed.numPages,
     };
   };
 
@@ -1472,6 +1499,8 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               title: parsed.title,
               kind: "lecture_notes",
               systemTag: "all",
+              vaultId: parsed.vaultId,
+              pageCount: parsed.pageCount,
               content: parsed.text.trim(),
               selected: true,
             });
@@ -5009,7 +5038,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
             systemTag: "all",
             vaultId: stored ? vid : undefined,
             pageCount: file.numPages,
-            content: file.content,
+            content: file.content.slice(0, stored ? 8000 : 24000),
             selected: true,
           });
         }}
@@ -5030,13 +5059,14 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               file.content,
               file.pageTexts
             );
+            const leanText = file.content.slice(0, stored ? 8000 : 24000);
             onAddSource({
               title: file.title,
               kind: file.kind as any,
               systemTag: "all",
               vaultId: stored ? vid : undefined,
               pageCount: file.numPages,
-              content: file.content,
+              content: leanText,
               selected: true,
             });
             addedNow.push({
@@ -5046,7 +5076,7 @@ export const NotebookWorkspace: React.FC<NotebookWorkspaceProps> = ({
               systemTag: "all",
               vaultId: stored ? vid : undefined,
               pageCount: file.numPages,
-              content: file.content,
+              content: leanText,
               selected: true,
               addedAt: Date.now(),
             });

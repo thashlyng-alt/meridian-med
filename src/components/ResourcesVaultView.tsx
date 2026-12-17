@@ -42,6 +42,9 @@ import {
   Zap,
 } from "lucide-react";
 import type {
+  CourseId,
+  CustomUWorldBank,
+  CustomUWorldQuestion,
   ExamMilestone,
   ExamTrack,
   FlashcardDraftInput,
@@ -54,6 +57,8 @@ import type {
   UserProfile,
   WeakSpotTopic,
 } from "../types";
+import { getCourseMeta } from "../data/seedData";
+import { parseClaudeMcqBank } from "../utils/mcqBankParser";
 import { FileDropzone } from "./FileDropzone";
 import {
   SimpleResourceUploader,
@@ -71,8 +76,10 @@ import {
   deleteVaultFilePayload,
   extractAnyFile,
   formatBytes,
+  getStoredVaultIds,
   getVaultFilePayload,
   getVaultStorageEstimate,
+  pruneOrphanedVaultPayloads,
   renderPdfPagesForOcr,
   saveVaultFilePayload,
   type PageTextChunk,
@@ -96,6 +103,9 @@ interface ResourcesVaultViewProps {
   items: ResourceVaultItem[];
   tailoredExams: TailoredExamPaper[];
   exams?: ExamMilestone[];
+  customUWorldBanks?: CustomUWorldBank[];
+  onSaveCustomUWorldBanks?: (banks: CustomUWorldBank[]) => void;
+  onOpenMcqBank?: (bankTitle: string, courseId?: CourseId) => void;
   onSaveItems: (next: ResourceVaultItem[]) => void;
   onSaveTailoredExams: (next: TailoredExamPaper[]) => void;
   onAddSourceToNotebook: (src: Omit<NotebookSource, "id" | "addedAt">) => void;
@@ -152,6 +162,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   items,
   tailoredExams,
   exams = [],
+  customUWorldBanks = [],
+  onSaveCustomUWorldBanks,
+  onOpenMcqBank,
   onSaveItems,
   onSaveTailoredExams,
   onAddSourceToNotebook,
@@ -165,6 +178,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<VaultSubTab>("resources");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [lastImportedBank, setLastImportedBank] = useState<{ title: string; courseId?: CourseId } | null>(null);
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
 
   // Upload Settings & Smart Ingest
@@ -175,7 +189,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   );
   const [uploadYear, setUploadYear] = useState<string>("2025");
   const [uploadPaperType, setUploadPaperType] = useState<string>("MCQ & SAQ");
-  const [smartIngestEnabled, setSmartIngestEnabled] = useState<boolean>(true);
+  const [smartIngestEnabled, setSmartIngestEnabled] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState<string>("");
 
@@ -189,12 +203,15 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
   // Device Storage & Knowledge Capsule State
   const [storageInfo, setStorageInfo] = useState<StorageEstimateInfo | null>(null);
+  const [localVaultIds, setLocalVaultIds] = useState<Set<string> | null>(null);
+  const [cleaningCache, setCleaningCache] = useState(false);
   const [showStorageGuide, setShowStorageGuide] = useState(false);
   const [compactingId, setCompactingId] = useState<string | null>(null);
   const [ocrLoadingId, setOcrLoadingId] = useState<string | null>(null);
 
   const refreshStorageEstimate = () => {
     void getVaultStorageEstimate().then(setStorageInfo);
+    void getStoredVaultIds().then(setLocalVaultIds);
   };
 
   useEffect(() => {
@@ -359,19 +376,23 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     setIsUploading(true);
     const chosenCat = defaultCategoryOverride ?? uploadCategory;
     const newItems: ResourceVaultItem[] = [];
+    const seenSignatures = new Set(
+      items
+        .filter((ex) => ex.fileName && ex.sizeBytes > 0)
+        .map((ex) => `${ex.fileName.toLowerCase()}::${ex.sizeBytes}`)
+    );
     let skippedDupes = 0;
+    let failedStorageCount = 0;
 
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const duplicateExists = items.some(
-          (ex) =>
-            ex.fileName.toLowerCase() === file.name.toLowerCase() &&
-            ex.sizeBytes === file.size
-        );
-        if (duplicateExists) {
+        const sig = `${file.name.toLowerCase()}::${file.size}`;
+        if (seenSignatures.has(sig)) {
           skippedDupes += 1;
+          continue;
         }
+        seenSignatures.add(sig);
 
         setUploadProgressText(`Processing ${file.name} (${i + 1}/${files.length})...`);
         const extracted = await extractAnyFile(file, {
@@ -388,6 +409,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           extracted.fullText,
           extracted.pageTexts
         );
+        if (!storedOk) failedStorageCount += 1;
 
         let finalTitle = extracted.title;
         let finalCat = chosenCat;
@@ -432,7 +454,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
         newItems.push({
           id,
-          vaultId: id,
+          vaultId: storedOk ? id : undefined,
           title: finalTitle,
           fileName: file.name,
           mimeType: extracted.mimeType,
@@ -446,7 +468,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               : undefined,
           numPages: extracted.numPages,
           bookmarks: storedOk ? extracted.bookmarks?.slice(0, 120) : extracted.bookmarks,
-          previewText: storedOk ? extracted.previewText.slice(0, 1800) : extracted.previewText,
+          previewText: storedOk
+            ? extracted.previewText.slice(0, 2000)
+            : extracted.previewText.slice(0, 10000),
           aiSummary: aiSynopsis,
           hasIndexedDbBlob: storedOk,
           isScannedPdf: extracted.isScannedPdf,
@@ -454,7 +478,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         });
       }
 
-      onSaveItems([...newItems, ...items]);
+      if (newItems.length > 0) {
+        onSaveItems([...newItems, ...items]);
+      }
 
       // Auto-sync uploaded lecture notes & guidelines into active Notebook AI sources with shared vaultId
       let syncedCount = 0;
@@ -465,28 +491,37 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           item.category === "clinical_guideline" ||
           item.category === "past_paper_summary"
         ) {
-          const payload = await getVaultFilePayload(getEffectiveVaultId(item));
+          const payload = item.hasIndexedDbBlob
+            ? await getVaultFilePayload(getEffectiveVaultId(item))
+            : null;
           const textBody = payload?.fullText || item.previewText;
           if (textBody && textBody.trim().length > 20) {
             onAddSourceToNotebook({
               title: item.title.slice(0, 80),
               kind: "lecture_notes",
               systemTag: "all",
-              vaultId: getEffectiveVaultId(item),
+              vaultId: item.hasIndexedDbBlob ? getEffectiveVaultId(item) : undefined,
               pageCount: item.numPages,
               selected: true,
-              content: textBody.slice(0, 24000),
+              content: textBody.slice(0, item.hasIndexedDbBlob ? 8000 : 24000),
             });
             syncedCount += 1;
           }
         }
       }
 
-      showToast(
-        newItems.length === 1
-          ? `Uploaded "${newItems[0].title}" to Vault${syncedCount > 0 ? " & synced to Notebook AI" : ""}${skippedDupes > 0 ? " (duplicate filename noted)" : ""}`
-          : `Uploaded ${newItems.length} files to Vault${syncedCount > 0 ? ` (${syncedCount} synced to Notebook AI)` : ""}`
-      );
+      refreshStorageEstimate();
+      if (newItems.length === 0 && skippedDupes > 0) {
+        showToast(
+          `Skipped ${skippedDupes} duplicate file${skippedDupes === 1 ? "" : "s"} already in Library.`
+        );
+      } else {
+        showToast(
+          newItems.length === 1
+            ? `Uploaded "${newItems[0].title}" to Vault${syncedCount > 0 ? " & synced to Notebook AI" : ""}${skippedDupes > 0 ? ` · Skipped ${skippedDupes} duplicate` : ""}${failedStorageCount > 0 ? " · Low disk space for raw PDF" : ""}`
+            : `Uploaded ${newItems.length} files to Vault${syncedCount > 0 ? ` (${syncedCount} synced to Notebook AI)` : ""}${skippedDupes > 0 ? ` · Skipped ${skippedDupes} duplicate(s)` : ""}${failedStorageCount > 0 ? " · Low disk space for raw PDF" : ""}`
+        );
+      }
     } catch {
       showToast("Error reading one of the files.");
     } finally {
@@ -507,9 +542,27 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
     if (stagedFiles.length === 0) return;
     setIsUploading(true);
     const newItems: ResourceVaultItem[] = [];
+    const seenSignatures = new Set(
+      items
+        .filter((ex) => ex.fileName && ex.sizeBytes > 0)
+        .map((ex) => `${ex.fileName.toLowerCase()}::${ex.sizeBytes}`)
+    );
+    const seenTitles = new Set(items.map((ex) => ex.title.toLowerCase().trim()));
+    let skippedDupes = 0;
+    let failedStorageCount = 0;
+
     try {
       for (let i = 0; i < stagedFiles.length; i++) {
         const sf = stagedFiles[i];
+        const sig = `${sf.fileName.toLowerCase()}::${sf.sizeBytes}`;
+        const normTitle = sf.title.toLowerCase().trim();
+        if (seenSignatures.has(sig) || seenTitles.has(normTitle)) {
+          skippedDupes += 1;
+          continue;
+        }
+        seenSignatures.add(sig);
+        seenTitles.add(normTitle);
+
         const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const storedOk = await saveVaultFilePayload(
           id,
@@ -517,6 +570,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           sf.fullText,
           sf.pageTexts
         );
+        if (!storedOk) failedStorageCount += 1;
+
         let finalTitle = sf.title;
         let finalCat =
           subTab === "past_papers"
@@ -554,7 +609,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
 
         newItems.push({
           id,
-          vaultId: id,
+          vaultId: storedOk ? id : undefined,
           title: finalTitle,
           fileName: sf.fileName,
           mimeType: sf.mimeType,
@@ -568,7 +623,9 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               : undefined,
           numPages: sf.numPages,
           bookmarks: storedOk ? sf.bookmarks?.slice(0, 120) : sf.bookmarks,
-          previewText: storedOk ? sf.previewText.slice(0, 1800) : sf.previewText,
+          previewText: storedOk
+            ? sf.previewText.slice(0, 2000)
+            : sf.previewText.slice(0, 10000),
           aiSummary: aiSynopsis,
           hasIndexedDbBlob: storedOk,
           isScannedPdf: sf.isScannedPdf,
@@ -576,35 +633,120 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         });
       }
 
-      onSaveItems([...newItems, ...items]);
+      if (newItems.length > 0) {
+        onSaveItems([...newItems, ...items]);
+      }
 
       let syncedCount = 0;
       if (opts.syncToNotebook) {
         for (const item of newItems) {
-          const payload = await getVaultFilePayload(getEffectiveVaultId(item));
+          const payload = item.hasIndexedDbBlob
+            ? await getVaultFilePayload(getEffectiveVaultId(item))
+            : null;
           const textBody = payload?.fullText || item.previewText;
           if (textBody && textBody.trim().length > 20) {
             onAddSourceToNotebook({
               title: item.title.slice(0, 80),
               kind: "lecture_notes",
               systemTag: "all",
-              vaultId: getEffectiveVaultId(item),
+              vaultId: item.hasIndexedDbBlob ? getEffectiveVaultId(item) : undefined,
               pageCount: item.numPages,
               selected: true,
-              content: textBody.slice(0, 24000),
+              content: textBody.slice(0, item.hasIndexedDbBlob ? 8000 : 24000),
             });
             syncedCount += 1;
           }
         }
       }
 
-      showToast(
-        newItems.length === 1
-          ? `Saved "${newItems[0].title}"${syncedCount > 0 ? " & synced to Notebook" : ""}`
-          : `Saved ${newItems.length} files${syncedCount > 0 ? " & synced to Notebook" : ""}`
-      );
+      refreshStorageEstimate();
+      if (newItems.length === 0 && skippedDupes > 0) {
+        showToast(
+          `Skipped ${skippedDupes} duplicate file${skippedDupes === 1 ? "" : "s"} already in Library.`
+        );
+      } else {
+        showToast(
+          newItems.length === 1
+            ? `Saved "${newItems[0].title}"${syncedCount > 0 ? " & synced to Notebook" : ""}${skippedDupes > 0 ? ` · Skipped ${skippedDupes} duplicate` : ""}${failedStorageCount > 0 ? " · Low disk space for raw PDF" : ""}`
+            : `Saved ${newItems.length} files${syncedCount > 0 ? " & synced to Notebook" : ""}${skippedDupes > 0 ? ` · Skipped ${skippedDupes} duplicate(s)` : ""}${failedStorageCount > 0 ? " · Low disk space for raw PDF" : ""}`
+        );
+      }
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleSaveMcqBanksFromUploader = async (
+    files: ExtractedSimpleFile[],
+    manual: { title: string; content: string } | null,
+    courseId: CourseId
+  ) => {
+    if (!onSaveCustomUWorldBanks) return;
+    const updated = [...customUWorldBanks];
+    let totalQuestions = 0;
+    let firstTitle: string | null = null;
+    const courseLabel = getCourseMeta(courseId, profile).shortTitle;
+
+    for (const sf of files) {
+      const rawText = (await sf.file.text().catch(() => "")) || sf.fullText || sf.previewText;
+      const parsed = parseClaudeMcqBank(rawText, sf.fileName || sf.title);
+      if (parsed.questions.length > 0) {
+        const nextBank: CustomUWorldBank = {
+          title: parsed.title || sf.title,
+          system: courseLabel,
+          courseId,
+          createdAt: Date.now(),
+          questions: parsed.questions.map((q): CustomUWorldQuestion => ({
+            id: q.id,
+            system: courseLabel,
+            vignette: q.vignette,
+            question: q.question,
+            options: q.options,
+            explanation: q.explanation,
+            educationalObjective: q.educationalObjective,
+          })),
+        };
+        const idx = updated.findIndex((b) => b.title === nextBank.title);
+        if (idx >= 0) updated[idx] = nextBank;
+        else updated.unshift(nextBank);
+        if (!firstTitle) firstTitle = nextBank.title;
+        totalQuestions += parsed.questions.length;
+      }
+    }
+
+    if (manual && manual.content.trim()) {
+      const parsed = parseClaudeMcqBank(manual.content, manual.title);
+      if (parsed.questions.length > 0) {
+        const nextBank: CustomUWorldBank = {
+          title: manual.title || parsed.title,
+          system: courseLabel,
+          courseId,
+          createdAt: Date.now(),
+          questions: parsed.questions.map((q): CustomUWorldQuestion => ({
+            id: q.id,
+            system: courseLabel,
+            vignette: q.vignette,
+            question: q.question,
+            options: q.options,
+            explanation: q.explanation,
+            educationalObjective: q.educationalObjective,
+          })),
+        };
+        const idx = updated.findIndex((b) => b.title === nextBank.title);
+        if (idx >= 0) updated[idx] = nextBank;
+        else updated.unshift(nextBank);
+        if (!firstTitle) firstTitle = nextBank.title;
+        totalQuestions += parsed.questions.length;
+      }
+    }
+
+    if (totalQuestions > 0) {
+      onSaveCustomUWorldBanks(updated);
+      setLastImportedBank(firstTitle ? { title: firstTitle, courseId } : null);
+      showToast(`Imported ${totalQuestions} MCQs into ${courseLabel} Practice Q-Bank!`);
+    } else {
+      setLastImportedBank(null);
+      showToast("No structured MCQ questions found in that file or pasted text.");
     }
   };
 
@@ -1609,9 +1751,23 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full bg-[var(--bg-canvas)] text-[var(--text-primary)] overflow-hidden relative">
       {toastMsg && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2">
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg flex items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
+          {lastImportedBank && onOpenMcqBank && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = lastImportedBank;
+                setToastMsg(null);
+                setLastImportedBank(null);
+                onOpenMcqBank(target.title, target.courseId);
+              }}
+              className="px-2 py-0.5 rounded-md bg-white/20 hover:bg-white/30 text-white font-semibold whitespace-nowrap cursor-pointer"
+            >
+              Practice Q-Bank →
+            </button>
+          )}
         </div>
       )}
 
@@ -1696,18 +1852,47 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                     {storageInfo ? `${formatBytes(storageInfo.usageBytes)} used` : "Offline ready"}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowStorageGuide((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
-                >
-                  <span>{showStorageGuide ? "Hide storage info" : "Storage & IP info"}</span>
-                  {showStorageGuide ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={cleaningCache}
+                    onClick={() => {
+                      setCleaningCache(true);
+                      const keepIds = new Set<string>();
+                      items.forEach((it) => {
+                        keepIds.add(it.id);
+                        if (it.vaultId) keepIds.add(it.vaultId);
+                      });
+                      void pruneOrphanedVaultPayloads(keepIds)
+                        .then((removed) => {
+                          refreshStorageEstimate();
+                          showToast(
+                            removed > 0
+                              ? `Cleaned ${removed} orphaned local cache file${removed === 1 ? "" : "s"}.`
+                              : "Local file cache is already clean."
+                          );
+                        })
+                        .finally(() => setCleaningCache(false));
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--color-accent)] cursor-pointer disabled:opacity-50"
+                    title="Remove leftover offline file copies no longer referenced by your library"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{cleaningCache ? "Cleaning..." : "Clean cache"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowStorageGuide((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] hover:underline cursor-pointer"
+                  >
+                    <span>{showStorageGuide ? "Hide storage info" : "Storage & IP info"}</span>
+                    {showStorageGuide ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {showStorageGuide && (
@@ -1743,17 +1928,21 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             <SimpleResourceUploader
               title={
                 subTab === "past_papers"
-                  ? "Add Past Papers"
-                  : "Add Study Resources"
+                  ? "Add Past Papers & MCQ Banks"
+                  : "Add Study Resources & MCQ Banks"
               }
               subtitle={
                 subTab === "past_papers"
-                  ? "Drop exam PDFs or paste questions — auto-tagged for Exam Studio."
-                  : "Drop lecture PDFs, slides, Word docs, or notes — saved locally and ready for Study Chat."
+                  ? "Drop exam PDFs or interactive MCQ banks (.html/.json/.txt) — organized for Practice Q-Bank & Exam Studio."
+                  : "Drop lecture PDFs, slides, Word docs, or MCQ banks (.html/.json/.txt) — saved locally for Study Chat & Practice Q-Bank."
               }
               defaultCategory={subTab === "past_papers" ? "past_paper" : "lecture_notes"}
               primaryButtonLabel={subTab === "past_papers" ? "Save Past Paper" : "Save to Library"}
+              profile={profile}
               onSaveFiles={handleSimpleUploadFiles}
+              onSaveMcqBankFiles={
+                onSaveCustomUWorldBanks ? handleSaveMcqBanksFromUploader : undefined
+              }
               onSaveManualText={handleSimpleManualSave}
               onOpenCloudProvider={(p) => {
                 setCloudProviderDefault(p);
@@ -1947,6 +2136,72 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               </div>
             </div>
 
+            {customUWorldBanks.length > 0 && (
+              <div className="rounded-2xl border border-[var(--color-accent)]/30 bg-[var(--bg-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    toggleFolderOpen("__mcq_qbanks__", Boolean(openFolders["__mcq_qbanks__"]))
+                  }
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/70 transition-colors cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {openFolders["__mcq_qbanks__"] ? (
+                      <FolderOpen className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                    ) : (
+                      <Folder className="w-4 h-4 text-[var(--color-accent)] shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <span className="font-display text-sm font-semibold text-[var(--text-primary)] truncate block">
+                        Interactive MCQ Q-Banks (Ready to Practice)
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                        {customUWorldBanks.length} bank{customUWorldBanks.length === 1 ? "" : "s"} · Practice in Exams &amp; Quizzes → Practice Q-Bank
+                      </span>
+                    </div>
+                  </div>
+                  {openFolders["__mcq_qbanks__"] ? (
+                    <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+                  )}
+                </button>
+                {openFolders["__mcq_qbanks__"] && (
+                  <div className="p-4 pt-3 border-t border-[var(--border-dim)] bg-[var(--bg-canvas)]/45 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {customUWorldBanks.map((bank) => (
+                      <div
+                        key={bank.title}
+                        className="p-3.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                            {bank.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-muted)] tabular-nums mt-0.5">
+                            {bank.questions.length} MCQs
+                            {bank.courseId
+                              ? ` · ${getCourseMeta(bank.courseId, profile).shortTitle}`
+                              : bank.system
+                              ? ` · ${bank.system}`
+                              : ""}
+                          </p>
+                        </div>
+                        {onOpenMcqBank && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenMcqBank(bank.title, bank.courseId)}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-semibold hover:brightness-110 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Practice →
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {folderGroups.length === 0 ? (
               <div className="p-8 rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] text-center text-xs text-[var(--text-muted)]">
                 No files match your filter yet. Upload lecture notes or past papers above.
@@ -2006,6 +2261,11 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
                         <p className="text-[11px] text-[var(--text-muted)]">
                           {item.fileName} · {formatBytes(item.sizeBytes)}
                           {item.numPages ? ` · ${item.numPages} pages` : ""}
+                          {item.hasIndexedDbBlob && localVaultIds
+                            ? localVaultIds.has(item.vaultId || item.id)
+                              ? " · Offline ready"
+                              : " · Cloud synced (re-import on this device for full PDF)"
+                            : ""}
                         </p>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
@@ -3205,6 +3465,17 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
         defaultProvider={cloudProviderDefault}
         maxPdfPages={2500}
         onSelectFile={async (file: CloudPickedFile) => {
+          const dup = items.some(
+            (ex) =>
+              (file.fileName &&
+                ex.fileName.toLowerCase() === file.fileName.toLowerCase() &&
+                (!file.sizeBytes || ex.sizeBytes === file.sizeBytes)) ||
+              ex.title.toLowerCase().trim() === file.title.toLowerCase().trim()
+          );
+          if (dup) {
+            showToast(`"${file.title}" is already in your Library.`);
+            return;
+          }
           const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
           const blob =
             file.rawFile ||
@@ -3217,7 +3488,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           );
           const created: ResourceVaultItem = {
             id,
-            vaultId: id,
+            vaultId: storedOk ? id : undefined,
             title: file.title,
             fileName: file.fileName || `${file.title}.pdf`,
             mimeType: file.mimeType || "application/pdf",
@@ -3225,8 +3496,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             category: uploadCategory,
             subjectTag: uploadSubject,
             numPages: file.numPages,
-            bookmarks: file.bookmarks,
-            previewText: storedOk ? file.content.slice(0, 1800) : file.content.slice(0, 14000),
+            bookmarks: storedOk ? file.bookmarks?.slice(0, 120) : file.bookmarks,
+            previewText: storedOk ? file.content.slice(0, 2000) : file.content.slice(0, 10000),
             hasIndexedDbBlob: storedOk,
             googleDriveFileId: file.driveFileId,
             googleDriveWebLink: file.webViewLink,
@@ -3237,11 +3508,12 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             title: created.title.slice(0, 80),
             kind: "lecture_notes",
             systemTag: "all",
-            vaultId: id,
+            vaultId: storedOk ? id : undefined,
             pageCount: created.numPages,
             selected: true,
-            content: file.content.slice(0, 24000),
+            content: file.content.slice(0, storedOk ? 8000 : 24000),
           });
+          refreshStorageEstimate();
           showToast(`Imported "${created.title}" from Cloud Drive!`);
         }}
         onSelectFiles={async (
@@ -3249,7 +3521,27 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
           aiAction: CloudAiAction
         ) => {
           const createdItems: ResourceVaultItem[] = [];
+          const seenSigs = new Set(
+            items
+              .filter((ex) => ex.fileName && ex.sizeBytes > 0)
+              .map((ex) => `${ex.fileName.toLowerCase()}::${ex.sizeBytes}`)
+          );
+          const seenTitles = new Set(items.map((ex) => ex.title.toLowerCase().trim()));
+          let skippedDupes = 0;
+
           for (const file of pickedFiles) {
+            const sig =
+              file.fileName && file.sizeBytes
+                ? `${file.fileName.toLowerCase()}::${file.sizeBytes}`
+                : "";
+            const normTitle = file.title.toLowerCase().trim();
+            if ((sig && seenSigs.has(sig)) || seenTitles.has(normTitle)) {
+              skippedDupes += 1;
+              continue;
+            }
+            if (sig) seenSigs.add(sig);
+            seenTitles.add(normTitle);
+
             const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
             const blob =
               file.rawFile ||
@@ -3262,7 +3554,7 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
             );
             const created: ResourceVaultItem = {
               id,
-              vaultId: id,
+              vaultId: storedOk ? id : undefined,
               title: file.title,
               fileName: file.fileName || `${file.title}.pdf`,
               mimeType: file.mimeType || "application/pdf",
@@ -3270,8 +3562,8 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               category: uploadCategory,
               subjectTag: uploadSubject,
               numPages: file.numPages,
-              bookmarks: file.bookmarks,
-              previewText: storedOk ? file.content.slice(0, 1800) : file.content.slice(0, 14000),
+              bookmarks: storedOk ? file.bookmarks?.slice(0, 120) : file.bookmarks,
+              previewText: storedOk ? file.content.slice(0, 2000) : file.content.slice(0, 10000),
               hasIndexedDbBlob: storedOk,
               googleDriveFileId: file.driveFileId,
               googleDriveWebLink: file.webViewLink,
@@ -3282,14 +3574,21 @@ export const ResourcesVaultView: React.FC<ResourcesVaultViewProps> = ({
               title: created.title.slice(0, 80),
               kind: "lecture_notes",
               systemTag: "all",
-              vaultId: id,
+              vaultId: storedOk ? id : undefined,
               pageCount: created.numPages,
               selected: true,
-              content: file.content.slice(0, 24000),
+              content: file.content.slice(0, storedOk ? 8000 : 24000),
             });
           }
-          onSaveItems([...createdItems, ...items]);
-          showToast(`Imported ${createdItems.length} file(s) from Cloud Drive!`);
+          if (createdItems.length > 0) {
+            onSaveItems([...createdItems, ...items]);
+            refreshStorageEstimate();
+            showToast(
+              `Imported ${createdItems.length} file(s) from Cloud Drive${skippedDupes > 0 ? ` (${skippedDupes} duplicate skipped)` : ""}!`
+            );
+          } else if (skippedDupes > 0) {
+            showToast(`All ${skippedDupes} selected file(s) are already in Library.`);
+          }
 
           if (createdItems[0] && aiAction === "study_guide") {
             await handleGenerateAiSummary(createdItems[0]);

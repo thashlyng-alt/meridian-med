@@ -50,6 +50,22 @@ export interface ExtractedSimpleFile {
   isScannedPdf?: boolean;
   suggestedCategory: ResourceCategory;
   suggestedSubject: string;
+  mcqBankDetected?: boolean;
+}
+
+export function looksLikeMcqBankFile(fileName: string, text: string): boolean {
+  const lowName = fileName.toLowerCase();
+  if (/\.(html|htm|json)$/i.test(lowName)) return true;
+  if (/(?:^|[\s_-])(mcq|qbank|q-bank|question[\s_-]*bank|questions)(?:$|[\s_.-])/i.test(lowName)) {
+    return true;
+  }
+  const sample = text.slice(0, 4000);
+  if (/"options"\s*:\s*\[/i.test(sample) && (/"correctIndex"/i.test(sample) || /"answer"/i.test(sample))) {
+    return true;
+  }
+  const qMatches = sample.match(/(?:^|\n)\s*(?:question|q)\s*#?\d+[.:)\s]/gim);
+  const optMatches = sample.match(/(?:^|\n)\s*[A-E][).:\s]\s+\S+/gm);
+  return Boolean(qMatches && qMatches.length >= 2 && optMatches && optMatches.length >= 4);
 }
 
 export function inferResourceCategoryFromText(
@@ -84,6 +100,8 @@ export function inferSubjectTagFromText(fileName: string, text: string): string 
   return "Basic Sciences (Integrated)";
 }
 
+export type SimpleMaterialKind = ResourceCategory | "mcq_bank";
+
 interface SimpleResourceUploaderProps {
   title?: string;
   subtitle?: string;
@@ -92,6 +110,7 @@ interface SimpleResourceUploaderProps {
   defaultSubject?: string;
   acceptImages?: boolean;
   primaryButtonLabel?: string;
+  profile?: UserProfile;
   onSaveFiles: (
     files: ExtractedSimpleFile[],
     options: {
@@ -100,6 +119,11 @@ interface SimpleResourceUploaderProps {
       syncToNotebook: boolean;
       autoSmartTag: boolean;
     }
+  ) => Promise<void> | void;
+  onSaveMcqBankFiles?: (
+    files: ExtractedSimpleFile[],
+    manual: { title: string; content: string } | null,
+    courseId: CourseId
   ) => Promise<void> | void;
   onSaveManualText?: (entry: {
     title: string;
@@ -113,22 +137,25 @@ interface SimpleResourceUploaderProps {
   secondaryHeaderActions?: React.ReactNode;
 }
 
-const SIMPLE_CATEGORY_CHOICES: Array<{ id: ResourceCategory; label: string }> = [
+const SIMPLE_CATEGORY_CHOICES: Array<{ id: SimpleMaterialKind; label: string }> = [
   { id: "lecture_notes", label: "Lecture Notes / Slides" },
   { id: "past_paper", label: "Past Paper" },
   { id: "past_paper_summary", label: "Exam Summary" },
+  { id: "mcq_bank", label: "Interactive MCQ Bank (.html / .json / .txt)" },
   { id: "clinical_guideline", label: "Clinical Guideline" },
   { id: "ashraaf_basic_science", label: "Basic Science / Study Pack" },
 ];
 
 export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
   title = "Add Study Materials",
-  subtitle = "Drop PDFs, lecture slides, Word docs, or past papers — automatically organized without body-system clutter.",
+  subtitle = "Drop PDFs, lecture slides, Word docs, past papers, or MCQ banks (.html/.json/.txt) — automatically organized.",
   compact = false,
   defaultCategory = "lecture_notes",
   defaultSubject = "Basic Sciences (Integrated)",
   primaryButtonLabel = "Save to Library",
+  profile,
   onSaveFiles,
+  onSaveMcqBankFiles,
   onSaveManualText,
   onOpenCloudDrive,
   onOpenCloudProvider,
@@ -144,21 +171,45 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
 
   const [manualTitle, setManualTitle] = useState("");
   const [manualContent, setManualContent] = useState("");
-  const [categoryOverride, setCategoryOverride] = useState<ResourceCategory | "auto">("auto");
+  const [categoryOverride, setCategoryOverride] = useState<SimpleMaterialKind | "auto">("auto");
   const [subjectOverride, setSubjectOverride] = useState<string>("auto");
+  const [mcqCourseId, setMcqCourseId] = useState<CourseId>("biomedical");
   const [syncToNotebook, setSyncToNotebook] = useState(true);
-  const [autoSmartTag, setAutoSmartTag] = useState(true);
+  const [autoSmartTag, setAutoSmartTag] = useState(false);
+  const courses = useMemo(() => (profile ? getAllCourses(profile) : []), [profile]);
 
   const handleFilesSelected = async (files: File[]) => {
     if (files.length === 0) return;
+    const existingKeys = new Set(
+      stagedFiles.map((sf) => `${sf.fileName.toLowerCase()}::${sf.sizeBytes}`)
+    );
+    const uniqueFiles: File[] = [];
+    let skipped = 0;
+    for (const f of files) {
+      const sig = `${f.name.toLowerCase()}::${f.size}`;
+      if (existingKeys.has(sig)) {
+        skipped += 1;
+        continue;
+      }
+      existingKeys.add(sig);
+      uniqueFiles.push(f);
+    }
+    if (uniqueFiles.length === 0) {
+      setProgressLabel(
+        skipped > 0 ? `Skipped ${skipped} duplicate file${skipped === 1 ? "" : "s"} already queued.` : ""
+      );
+      window.setTimeout(() => setProgressLabel(""), 2600);
+      return;
+    }
+
     setExtracting(true);
     try {
       const next: ExtractedSimpleFile[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
+      for (let i = 0; i < uniqueFiles.length; i++) {
+        const f = uniqueFiles[i];
         setProgressLabel(
-          files.length > 1
-            ? `Reading ${f.name} (${i + 1}/${files.length})...`
+          uniqueFiles.length > 1
+            ? `Reading ${f.name} (${i + 1}/${uniqueFiles.length})...`
             : `Reading ${f.name}...`
         );
         const parsed = await extractAnyFile(f, {
@@ -174,6 +225,7 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
           defaultCategory
         );
         const suggestedSubject = inferSubjectTagFromText(f.name, textSample);
+        const mcqBankDetected = Boolean(onSaveMcqBankFiles && looksLikeMcqBankFile(f.name, textSample));
 
         next.push({
           localId: `sf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -190,14 +242,25 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
           isScannedPdf: parsed.isScannedPdf,
           suggestedCategory,
           suggestedSubject,
+          mcqBankDetected,
         });
       }
       setStagedFiles((prev) => [...prev, ...next]);
     } finally {
       setExtracting(false);
-      setProgressLabel("");
+      setProgressLabel(
+        skipped > 0 ? `Skipped ${skipped} duplicate file${skipped === 1 ? "" : "s"}.` : ""
+      );
+      if (skipped > 0) {
+        window.setTimeout(() => setProgressLabel(""), 2600);
+      }
     }
   };
+
+  const hasMcqStagedOrSelected =
+    Boolean(onSaveMcqBankFiles) &&
+    (categoryOverride === "mcq_bank" ||
+      (categoryOverride === "auto" && stagedFiles.some((sf) => sf.mcqBankDetected)));
 
   const handleSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -205,36 +268,55 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
     setSaving(true);
     try {
       if (stagedFiles.length > 0) {
-        await onSaveFiles(stagedFiles, {
-          category:
-            categoryOverride === "auto"
-              ? stagedFiles[0].suggestedCategory || defaultCategory
-              : categoryOverride,
-          subject:
-            subjectOverride === "auto"
-              ? stagedFiles[0].suggestedSubject || defaultSubject
-              : subjectOverride,
-          syncToNotebook,
-          autoSmartTag,
-        });
+        const mcqFiles = onSaveMcqBankFiles
+          ? stagedFiles.filter(
+              (sf) =>
+                categoryOverride === "mcq_bank" ||
+                (categoryOverride === "auto" && sf.mcqBankDetected)
+            )
+          : [];
+        const docFiles = stagedFiles.filter((sf) => !mcqFiles.includes(sf));
+
+        if (mcqFiles.length > 0 && onSaveMcqBankFiles) {
+          await onSaveMcqBankFiles(mcqFiles, null, mcqCourseId);
+        }
+        if (docFiles.length > 0) {
+          const resolvedCat: ResourceCategory =
+            categoryOverride === "auto" || categoryOverride === "mcq_bank"
+              ? docFiles[0].suggestedCategory || defaultCategory
+              : categoryOverride;
+          await onSaveFiles(docFiles, {
+            category: resolvedCat,
+            subject:
+              subjectOverride === "auto"
+                ? docFiles[0].suggestedSubject || defaultSubject
+                : subjectOverride,
+            syncToNotebook,
+            autoSmartTag,
+          });
+        }
         setStagedFiles([]);
-      } else if (showPasteBox && manualContent.trim() && onSaveManualText) {
+      } else if (showPasteBox && manualContent.trim()) {
         const cleanTitle =
           manualTitle.trim() ||
           manualContent.trim().split("\n")[0].slice(0, 60) ||
           "Pasted Study Note";
-        await onSaveManualText({
-          title: cleanTitle,
-          content: manualContent.trim(),
-          category:
-            categoryOverride === "auto"
-              ? inferResourceCategoryFromText(cleanTitle, manualContent, defaultCategory)
-              : categoryOverride,
-          subject:
-            subjectOverride === "auto"
-              ? inferSubjectTagFromText(cleanTitle, manualContent)
-              : subjectOverride,
-        });
+        if (categoryOverride === "mcq_bank" && onSaveMcqBankFiles) {
+          await onSaveMcqBankFiles([], { title: cleanTitle, content: manualContent.trim() }, mcqCourseId);
+        } else if (onSaveManualText) {
+          await onSaveManualText({
+            title: cleanTitle,
+            content: manualContent.trim(),
+            category:
+              categoryOverride === "auto" || categoryOverride === "mcq_bank"
+                ? inferResourceCategoryFromText(cleanTitle, manualContent, defaultCategory)
+                : categoryOverride,
+            subject:
+              subjectOverride === "auto"
+                ? inferSubjectTagFromText(cleanTitle, manualContent)
+                : subjectOverride,
+          });
+        }
         setManualTitle("");
         setManualContent("");
         setShowPasteBox(false);
@@ -381,8 +463,10 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
                   <p className="text-[10.5px] text-[var(--text-muted)] tabular-nums truncate">
                     {sf.numPages ? `${sf.numPages} pages · ` : ""}
                     {formatBytes(sf.sizeBytes)} ·{" "}
-                    {SIMPLE_CATEGORY_CHOICES.find((c) => c.id === sf.suggestedCategory)?.label ||
-                      "Lecture Notes"}
+                    {categoryOverride === "mcq_bank" || (categoryOverride === "auto" && sf.mcqBankDetected)
+                      ? "MCQ Q-Bank (Ready to Practice)"
+                      : SIMPLE_CATEGORY_CHOICES.find((c) => c.id === sf.suggestedCategory)?.label ||
+                        "Lecture Notes"}
                   </p>
                 </div>
                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -401,6 +485,25 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
               </div>
             ))}
           </div>
+          {hasMcqStagedOrSelected && courses.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[var(--color-accent)]/35 bg-[var(--color-accent-soft)] text-xs">
+              <span className="font-medium text-[var(--color-accent)]">
+                MCQ Bank detected — link to course for Practice Q-Bank:
+              </span>
+              <select
+                aria-label="Course for imported MCQ bank"
+                value={mcqCourseId}
+                onChange={(e) => setMcqCourseId(e.target.value as CourseId)}
+                className="px-2 py-1 rounded-md border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)]"
+              >
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.shortTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
 
@@ -435,6 +538,8 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
                 ? "Saving..."
                 : stagedFiles.length > 1
                 ? `${primaryButtonLabel} (${stagedFiles.length})`
+                : hasMcqStagedOrSelected && categoryOverride === "mcq_bank"
+                ? "Import MCQ Bank"
                 : primaryButtonLabel}
             </span>
           </button>
@@ -451,12 +556,14 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
               <select
                 value={categoryOverride}
                 onChange={(e) =>
-                  setCategoryOverride(e.target.value as ResourceCategory | "auto")
+                  setCategoryOverride(e.target.value as SimpleMaterialKind | "auto")
                 }
                 className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)]"
               >
                 <option value="auto">Auto-detect from file</option>
-                {SIMPLE_CATEGORY_CHOICES.map((c) => (
+                {SIMPLE_CATEGORY_CHOICES.filter(
+                  (c) => c.id !== "mcq_bank" || Boolean(onSaveMcqBankFiles)
+                ).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
                   </option>
@@ -496,7 +603,7 @@ export const SimpleResourceUploader: React.FC<SimpleResourceUploaderProps> = ({
                 onChange={(e) => setAutoSmartTag(e.target.checked)}
                 className="accent-[var(--color-accent)]"
               />
-              <span>Clean title &amp; auto-summary</span>
+              <span>AI Smart Tag &amp; auto-summary (uses AI)</span>
             </label>
           </div>
           {extraOptionsSlot}
@@ -590,11 +697,27 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
 
   const handleFiles = async (files: File[]) => {
     if (!files.length) return;
+    const existingKeys = new Set(
+      staged.map((sf) => `${sf.fileName.toLowerCase()}::${sf.sizeBytes}`)
+    );
+    const uniqueFiles: File[] = [];
+    for (const f of files) {
+      const sig = `${f.name.toLowerCase()}::${f.size}`;
+      if (existingKeys.has(sig)) continue;
+      existingKeys.add(sig);
+      uniqueFiles.push(f);
+    }
+    if (uniqueFiles.length === 0) {
+      setStatusMsg("Skipped duplicate file(s) already staged.");
+      window.setTimeout(() => setStatusMsg(""), 2400);
+      return;
+    }
+
     setExtracting(true);
     try {
       const parsedList: ExtractedSimpleFile[] = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
+      for (let i = 0; i < uniqueFiles.length; i++) {
+        const f = uniqueFiles[i];
         setStatusMsg(`Reading ${f.name}...`);
         const parsed = await extractAnyFile(f, {
           maxPdfPages: 2500,
@@ -602,6 +725,7 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
             setStatusMsg(`Reading ${f.name}: ${d}/${t} pages...`),
         });
         const textSample = parsed.fullText || parsed.previewText || "";
+        const mcqBankDetected = Boolean(onSaveMcqBank && looksLikeMcqBankFile(f.name, textSample));
         parsedList.push({
           localId: `qu-${Date.now()}-${i}`,
           file: f,
@@ -617,9 +741,13 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
           isScannedPdf: parsed.isScannedPdf,
           suggestedCategory: inferResourceCategoryFromText(f.name, textSample),
           suggestedSubject: getCourseMeta(courseId, profile).shortTitle,
+          mcqBankDetected,
         });
       }
       setStaged((prev) => [...prev, ...parsedList]);
+      if (parsedList.some((p) => p.mcqBankDetected) && destination === "course" && kind !== "mcq_bank") {
+        setKind("mcq_bank");
+      }
     } finally {
       setExtracting(false);
       setStatusMsg("");
@@ -1025,29 +1153,48 @@ export const QuickUploadModal: React.FC<QuickUploadModalProps> = ({
           )}
 
           {staged.length > 0 && (
-            <div className="space-y-1 max-h-36 overflow-y-auto">
-              {staged.map((item) => (
-                <div
-                  key={item.localId}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
-                >
-                  <span className="truncate font-medium text-[var(--text-primary)]">
-                    {item.title}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums">
-                    <span>{item.numPages ? `${item.numPages}p` : formatBytes(item.sizeBytes)}</span>
+            <div className="space-y-1.5">
+              {onSaveMcqBank &&
+                destination !== "mcq" &&
+                !(destination === "course" && kind === "mcq_bank") &&
+                staged.some((item) => item.mcqBankDetected) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-[11px]">
+                    <span className="font-medium text-[var(--color-accent)]">
+                      MCQ Bank file detected — import straight into Practice Q-Bank?
+                    </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setStaged((p) => p.filter((x) => x.localId !== item.localId))
-                      }
-                      className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                      onClick={() => setDestination("mcq")}
+                      className="px-2 py-0.5 rounded-md bg-[var(--color-accent)] text-white font-semibold hover:brightness-110 cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      Switch to Import MCQ Bank
                     </button>
                   </div>
-                </div>
-              ))}
+                )}
+              <div className="space-y-1 max-h-36 overflow-y-auto">
+                {staged.map((item) => (
+                  <div
+                    key={item.localId}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-elevated)] text-xs"
+                  >
+                    <span className="truncate font-medium text-[var(--text-primary)]">
+                      {item.title}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums">
+                      <span>{item.numPages ? `${item.numPages}p` : formatBytes(item.sizeBytes)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStaged((p) => p.filter((x) => x.localId !== item.localId))
+                        }
+                        className="text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

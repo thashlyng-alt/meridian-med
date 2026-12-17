@@ -390,6 +390,7 @@ export const COURSE_RESOURCE_KINDS: Array<{
   { id: "learning_objectives", label: "Learning Objectives (LOs)", short: "Learning Objectives" },
   { id: "resource", label: "Guidelines & Readings", short: "Resources" },
   { id: "case_notes", label: "Case Briefs & Tutorials", short: "Case Notes" },
+  { id: "mcq_bank", label: "MCQ Bank (.html / .txt / .json)", short: "MCQ Bank" },
 ];
 
 export const COURSE_META: Record<

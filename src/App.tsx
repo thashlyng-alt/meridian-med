@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -13,6 +13,7 @@ import {
   HelpCircle,
   Hospital,
   Layers,
+  Loader2,
   Menu,
   Moon,
   Palette,
@@ -47,6 +48,7 @@ import type {
   ChatMessage,
   ClinicalCase,
   CourseId,
+  CourseResourceKind,
   CourseUpload,
   ExamMilestone,
   ExamTrack,
@@ -77,8 +79,7 @@ import type {
   AiQuotaSnapshot,
   TokenUsageSnapshot,
 } from "./types";
-import { StudyLabView, type StudyLabTab } from "./components/StudyLabView";
-import { OfflineHubView } from "./components/OfflineHubView";
+import type { StudyLabTab } from "./components/StudyLabView";
 import { useTheme } from "./ThemeContext";
 
 import {
@@ -99,36 +100,25 @@ import { parseClaudeMcqBank } from "./utils/mcqBankParser";
 import { buildOfflineDeckFromNotes } from "./utils/offlineStudyEngine";
 import {
   deleteVaultFilePayload,
+  pruneOrphanedVaultPayloads,
   retrieveRelevantVaultContext,
 } from "./utils/fileVault";
 import { NotebookWorkspace, type SavedStudioEntry } from "./components/NotebookWorkspace";
-import { CaseOrganizer } from "./components/CaseOrganizer";
-import { CoursesHub } from "./components/CoursesHub";
-import { AnatomyAtlas3D } from "./components/AnatomyAtlas3D";
-import { StudyPlanner } from "./components/StudyPlanner";
-import { ActiveRecallStudio } from "./components/ActiveRecallStudio";
-import { OsceSimulatorView, type OsceAttempt } from "./components/OsceSimulatorView";
-import { ClinicalDiagnosticsLab } from "./components/ClinicalDiagnosticsLab";
 import {
   DEFAULT_BEDSIDE_BOARD,
   INITIAL_WARD_ENCOUNTERS,
   INITIAL_WARD_PROCEDURES,
   INITIAL_WARD_SHIFTS,
-  WardLogView,
   type BedsidePatientCard,
   type PatientEncounter,
   type ProcedureItem,
   type SavedResearchItem,
   type ShiftEntry,
-} from "./components/WardLogView";
-import { ResourcesVaultView } from "./components/ResourcesVaultView";
-import { ProfileCustomizerModal } from "./components/ProfileCustomizerModal";
-import { ThemeModal } from "./components/ThemeModal";
+} from "./data/wardSeedData";
+import { type OsceAttempt } from "./components/OsceSimulatorView";
 import { OfflineIndicator, PWAInstallButton } from "./components/PWAControls";
 import { SyncButton } from "./components/SyncButton";
-import { ClinicalToolkitModal, type CustomGuidelineItem } from "./components/ClinicalToolkitModal";
-import { CommandPaletteModal } from "./components/CommandPaletteModal";
-import { ReadinessBriefingModal } from "./components/ReadinessBriefingModal";
+import { type CustomGuidelineItem } from "./components/ClinicalToolkitModal";
 import {
   QuickUploadModal,
   saveVaultFilePayload,
@@ -141,15 +131,85 @@ import {
   type CloudPickedFile,
   type CloudProviderId,
 } from "./components/CloudDrivePicker";
-import { PathwayCanvasView } from "./components/PathwayCanvasView";
-import { ScribeLabView, type ScribeNote } from "./components/ScribeLabView";
-import { TimetableOptimizerView, type TimetableSlot } from "./components/TimetableOptimizerView";
+import { type ScribeNote } from "./components/ScribeLabView";
+import { type TimetableSlot } from "./components/TimetableOptimizerView";
 import { FocusTimerProvider, useFocusTimer } from "./FocusTimerContext";
 import { FloatingFocusTimer } from "./components/FloatingFocusTimer";
-import { FloatingVideoMiniPlayer } from "./components/FloatingVideoMiniPlayer";
-import { FeatureDiscoveryTourModal } from "./components/FeatureDiscoveryTourModal";
 import { ViewErrorBoundary } from "./components/ViewErrorBoundary";
 import { registerSyncKeys, useCloudSync } from "./hooks/useCloudSync";
+
+const StudyLabView = lazy(() =>
+  import("./components/StudyLabView").then((m) => ({ default: m.StudyLabView }))
+);
+const OfflineHubView = lazy(() =>
+  import("./components/OfflineHubView").then((m) => ({ default: m.OfflineHubView }))
+);
+const CaseOrganizer = lazy(() =>
+  import("./components/CaseOrganizer").then((m) => ({ default: m.CaseOrganizer }))
+);
+const CoursesHub = lazy(() =>
+  import("./components/CoursesHub").then((m) => ({ default: m.CoursesHub }))
+);
+const AnatomyAtlas3D = lazy(() =>
+  import("./components/AnatomyAtlas3D").then((m) => ({ default: m.AnatomyAtlas3D }))
+);
+const StudyPlanner = lazy(() =>
+  import("./components/StudyPlanner").then((m) => ({ default: m.StudyPlanner }))
+);
+const ActiveRecallStudio = lazy(() =>
+  import("./components/ActiveRecallStudio").then((m) => ({ default: m.ActiveRecallStudio }))
+);
+const OsceSimulatorView = lazy(() =>
+  import("./components/OsceSimulatorView").then((m) => ({ default: m.OsceSimulatorView }))
+);
+const ClinicalDiagnosticsLab = lazy(() =>
+  import("./components/ClinicalDiagnosticsLab").then((m) => ({ default: m.ClinicalDiagnosticsLab }))
+);
+const WardLogView = lazy(() =>
+  import("./components/WardLogView").then((m) => ({ default: m.WardLogView }))
+);
+const ResourcesVaultView = lazy(() =>
+  import("./components/ResourcesVaultView").then((m) => ({ default: m.ResourcesVaultView }))
+);
+const PathwayCanvasView = lazy(() =>
+  import("./components/PathwayCanvasView").then((m) => ({ default: m.PathwayCanvasView }))
+);
+const ScribeLabView = lazy(() =>
+  import("./components/ScribeLabView").then((m) => ({ default: m.ScribeLabView }))
+);
+const TimetableOptimizerView = lazy(() =>
+  import("./components/TimetableOptimizerView").then((m) => ({ default: m.TimetableOptimizerView }))
+);
+const ProfileCustomizerModal = lazy(() =>
+  import("./components/ProfileCustomizerModal").then((m) => ({ default: m.ProfileCustomizerModal }))
+);
+const ThemeModal = lazy(() =>
+  import("./components/ThemeModal").then((m) => ({ default: m.ThemeModal }))
+);
+const ClinicalToolkitModal = lazy(() =>
+  import("./components/ClinicalToolkitModal").then((m) => ({ default: m.ClinicalToolkitModal }))
+);
+const CommandPaletteModal = lazy(() =>
+  import("./components/CommandPaletteModal").then((m) => ({ default: m.CommandPaletteModal }))
+);
+const ReadinessBriefingModal = lazy(() =>
+  import("./components/ReadinessBriefingModal").then((m) => ({ default: m.ReadinessBriefingModal }))
+);
+const FloatingVideoMiniPlayer = lazy(() =>
+  import("./components/FloatingVideoMiniPlayer").then((m) => ({ default: m.FloatingVideoMiniPlayer }))
+);
+const FeatureDiscoveryTourModal = lazy(() =>
+  import("./components/FeatureDiscoveryTourModal").then((m) => ({ default: m.FeatureDiscoveryTourModal }))
+);
+
+const ViewLoadingFallback: React.FC<{ label?: string }> = ({ label }) => (
+  <div className="flex-1 flex items-center justify-center p-8 text-xs text-[var(--text-muted)]">
+    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-[var(--border-dim)] bg-[var(--bg-surface)] shadow-xs">
+      <Loader2 className="w-4 h-4 animate-spin text-[var(--color-accent)] shrink-0" />
+      <span>Loading {label || "workspace"}...</span>
+    </div>
+  </div>
+);
 
 const TopBarFocusBadge: React.FC<{ onOpenFocusStats: () => void }> = ({
   onOpenFocusStats,
@@ -308,11 +368,11 @@ function saveToStorage(key: string, value: unknown): void {
         const compacted = value.map((item) => {
           if (item && typeof item === "object") {
             const copy = { ...(item as Record<string, unknown>) };
-            if (typeof copy.previewText === "string" && copy.previewText.length > 4000) {
-              copy.previewText = copy.previewText.slice(0, 4000);
+            if (typeof copy.previewText === "string" && copy.previewText.length > 2500) {
+              copy.previewText = copy.previewText.slice(0, 2500);
             }
-            if (typeof copy.content === "string" && copy.content.length > 16000) {
-              copy.content = copy.content.slice(0, 16000);
+            if (typeof copy.content === "string" && copy.content.length > 10000) {
+              copy.content = copy.content.slice(0, 10000);
             }
             return copy;
           }
@@ -324,6 +384,26 @@ function saveToStorage(key: string, value: unknown): void {
       /* ignore remaining storage quota errors; IndexedDB & cloud sync keep full payloads */
     }
   }
+}
+
+const pendingStorageWrites = new Map<string, { value: unknown; timer: number }>();
+
+function flushScheduledStorage(): void {
+  pendingStorageWrites.forEach((entry, key) => {
+    window.clearTimeout(entry.timer);
+    saveToStorage(key, entry.value);
+  });
+  pendingStorageWrites.clear();
+}
+
+function scheduleSaveToStorage(key: string, value: unknown, delayMs = 450): void {
+  const existing = pendingStorageWrites.get(key);
+  if (existing) window.clearTimeout(existing.timer);
+  const timer = window.setTimeout(() => {
+    pendingStorageWrites.delete(key);
+    saveToStorage(key, value);
+  }, delayMs);
+  pendingStorageWrites.set(key, { value, timer });
 }
 
 function normalizeTrack(value: unknown): ExamTrack {
@@ -1011,15 +1091,11 @@ export default function App() {
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem("meridian_med_scribe_notes_v1", JSON.stringify(scribeNotes));
-    } catch {}
+    scheduleSaveToStorage("meridian_med_scribe_notes_v1", scribeNotes, 500);
   }, [scribeNotes]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem("meridian_med_timetable_v1", JSON.stringify(timetableSlots));
-    } catch {}
+    scheduleSaveToStorage("meridian_med_timetable_v1", timetableSlots, 450);
   }, [timetableSlots]);
   const [wardProcedures, setWardProcedures] = useState<ProcedureItem[]>(() =>
     loadFromStorage(STORAGE_KEYS.wardProcedures, INITIAL_WARD_PROCEDURES)
@@ -1348,116 +1424,131 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.quizzes, quizzes);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushScheduledStorage();
+    };
+    const onUnload = () => flushScheduledStorage();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("beforeunload", onUnload);
+      flushScheduledStorage();
+    };
+  }, []);
+
+  useEffect(() => {
+    scheduleSaveToStorage(STORAGE_KEYS.quizzes, quizzes, 450);
   }, [quizzes]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.studyStats, studyStats);
+    scheduleSaveToStorage(STORAGE_KEYS.studyStats, studyStats, 450);
   }, [studyStats]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.askLaterQueue, askLaterQueue);
+    scheduleSaveToStorage(STORAGE_KEYS.askLaterQueue, askLaterQueue, 450);
   }, [askLaterQueue]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.teachBackHistory, teachBackHistory);
+    scheduleSaveToStorage(STORAGE_KEYS.teachBackHistory, teachBackHistory, 450);
   }, [teachBackHistory]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.savedMnemonics, savedMnemonics);
+    scheduleSaveToStorage(STORAGE_KEYS.savedMnemonics, savedMnemonics, 450);
   }, [savedMnemonics]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.turboPacks, turboPacks);
+    scheduleSaveToStorage(STORAGE_KEYS.turboPacks, turboPacks, 450);
   }, [turboPacks]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.smartStudySets, smartStudySets);
+    scheduleSaveToStorage(STORAGE_KEYS.smartStudySets, smartStudySets, 450);
   }, [smartStudySets]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.customUWorldBanks, customUWorldBanks);
+    scheduleSaveToStorage(STORAGE_KEYS.customUWorldBanks, customUWorldBanks, 450);
   }, [customUWorldBanks]);
 
-
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.profile, profile);
+    scheduleSaveToStorage(STORAGE_KEYS.profile, profile, 350);
   }, [profile]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.cases, cases);
+    scheduleSaveToStorage(STORAGE_KEYS.cases, cases, 450);
   }, [cases]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.courseUploads, courseUploads);
+    scheduleSaveToStorage(STORAGE_KEYS.courseUploads, courseUploads, 450);
   }, [courseUploads]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.sessions, syncedSessions);
+    scheduleSaveToStorage(STORAGE_KEYS.sessions, syncedSessions, 750);
   }, [syncedSessions]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.sources, sources);
+    scheduleSaveToStorage(STORAGE_KEYS.sources, sources, 450);
   }, [sources]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.tasks, tasks);
+    scheduleSaveToStorage(STORAGE_KEYS.tasks, tasks, 350);
   }, [tasks]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.exams, exams);
+    scheduleSaveToStorage(STORAGE_KEYS.exams, exams, 350);
   }, [exams]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.decks, decks);
+    scheduleSaveToStorage(STORAGE_KEYS.decks, decks, 450);
   }, [decks]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.weakSpots, weakSpots);
+    scheduleSaveToStorage(STORAGE_KEYS.weakSpots, weakSpots, 400);
   }, [weakSpots]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.track, track);
+    scheduleSaveToStorage(STORAGE_KEYS.track, track, 300);
   }, [track]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.wardProcedures, wardProcedures);
+    scheduleSaveToStorage(STORAGE_KEYS.wardProcedures, wardProcedures, 400);
   }, [wardProcedures]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.wardEncounters, wardEncounters);
+    scheduleSaveToStorage(STORAGE_KEYS.wardEncounters, wardEncounters, 400);
   }, [wardEncounters]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.wardShifts, wardShifts);
+    scheduleSaveToStorage(STORAGE_KEYS.wardShifts, wardShifts, 400);
   }, [wardShifts]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.wardSavedArticles, wardSavedArticles);
+    scheduleSaveToStorage(STORAGE_KEYS.wardSavedArticles, wardSavedArticles, 400);
   }, [wardSavedArticles]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.resourceVault, resourceVault);
+    scheduleSaveToStorage(STORAGE_KEYS.resourceVault, resourceVault, 450);
   }, [resourceVault]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.tailoredExams, tailoredExams);
+    scheduleSaveToStorage(STORAGE_KEYS.tailoredExams, tailoredExams, 450);
   }, [tailoredExams]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.osceAttempts, osceAttempts);
+    scheduleSaveToStorage(STORAGE_KEYS.osceAttempts, osceAttempts, 400);
   }, [osceAttempts]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.wardBedsideBoard, wardBedsideBoard);
+    scheduleSaveToStorage(STORAGE_KEYS.wardBedsideBoard, wardBedsideBoard, 400);
   }, [wardBedsideBoard]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.studioLibrary, studioLibrary.slice(0, 25));
+    scheduleSaveToStorage(STORAGE_KEYS.studioLibrary, studioLibrary.slice(0, 25), 450);
   }, [studioLibrary]);
 
   useEffect(() => {
-    saveToStorage(STORAGE_KEYS.customGuidelines, customGuidelines);
+    scheduleSaveToStorage(STORAGE_KEYS.customGuidelines, customGuidelines, 400);
   }, [customGuidelines]);
 
   const sync = useCloudSync([
@@ -1703,6 +1794,7 @@ export default function App() {
 
   const handleAddSource = (src: Omit<NotebookSource, "id" | "addedAt">) => {
     const normTitle = src.title.toLowerCase().trim();
+    const leanContent = src.content.slice(0, src.vaultId ? 8000 : 24000);
     setSources((prev) => {
       const existing = prev.find((s) => s.title.toLowerCase().trim() === normTitle);
       if (existing) {
@@ -1711,7 +1803,7 @@ export default function App() {
             ? {
                 ...s,
                 content:
-                  src.content.length > s.content.length ? src.content : s.content,
+                  leanContent.length > s.content.length ? leanContent : s.content,
                 vaultId: src.vaultId || s.vaultId,
                 pageCount: src.pageCount ?? s.pageCount,
                 selected: true,
@@ -1719,7 +1811,15 @@ export default function App() {
             : s
         );
       }
-      return [{ ...src, id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, addedAt: Date.now() }, ...prev];
+      return [
+        {
+          ...src,
+          content: leanContent,
+          id: `src-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          addedAt: Date.now(),
+        },
+        ...prev,
+      ];
     });
   };
 
@@ -1826,47 +1926,69 @@ export default function App() {
           .slice(0, 4)
           .map((c) => c.title);
 
-        const response = await fetch("/api/ai/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: streamController.signal,
-          body: JSON.stringify({
-            messages: currentHistory.map((m) => ({
-              role: m.role,
-              content: m.content,
-              attachment: m.attachment
+        const chatPayload = JSON.stringify({
+          messages: currentHistory.map((m, idx) => ({
+            role: m.role,
+            content: m.content,
+            attachment:
+              m.attachment && idx >= currentHistory.length - 2
                 ? {
                     name: m.attachment.name,
                     mimeType: m.attachment.mimeType,
                     data: m.attachment.data,
                   }
                 : undefined,
-            })),
-            mode: effectiveMode,
-            track,
-            thinkingDepth,
-            sources: activeSources,
-            systemFocus: systemFocus === "all" ? undefined : systemFocus,
-            profile,
-            weakSpots: weakSpots
-              .filter((w) => !w.resolved)
-              .sort((a, b) => b.missCount - a.missCount)
-              .slice(0, 6),
-            appContext: {
-              activeView,
-              dueCardCount,
-              dueDecks,
-              pendingTaskCount,
-              openCaseObjectiveCount,
-              topOpenCases,
-              upcomingExams: exams.slice(0, 4).map((e) => ({ name: e.name, date: e.date })),
-              vaultCount: resourceVault.length,
-              quizzesCount: quizzes.length,
-              customBankCount: customUWorldBanks.length,
-              streakDays: studyStats.currentStreakDays,
-            },
-          }),
+          })),
+          mode: effectiveMode,
+          track,
+          thinkingDepth,
+          sources: activeSources,
+          systemFocus: systemFocus === "all" ? undefined : systemFocus,
+          profile,
+          weakSpots: weakSpots
+            .filter((w) => !w.resolved)
+            .sort((a, b) => b.missCount - a.missCount)
+            .slice(0, 6),
+          appContext: {
+            activeView,
+            dueCardCount,
+            dueDecks,
+            pendingTaskCount,
+            openCaseObjectiveCount,
+            topOpenCases,
+            upcomingExams: exams.slice(0, 4).map((e) => ({ name: e.name, date: e.date })),
+            vaultCount: resourceVault.length,
+            quizzesCount: quizzes.length,
+            customBankCount: customUWorldBanks.length,
+            streakDays: studyStats.currentStreakDays,
+          },
         });
+
+        const postChat = () =>
+          fetch("/api/ai/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: streamController.signal,
+            body: chatPayload,
+          });
+
+        let response: Response;
+        try {
+          response = await postChat();
+        } catch (firstNetErr) {
+          if (streamController.signal.aborted) throw firstNetErr;
+          if (typeof navigator !== "undefined" && !navigator.onLine) {
+            throw new Error("You appear to be offline. Reconnect to the internet and tap Retry.");
+          }
+          await new Promise((r) => window.setTimeout(r, 750));
+          try {
+            response = await postChat();
+          } catch {
+            throw new Error(
+              "Could not reach the Study Chat server (the connection dipped or the server is still waking up). Please wait a few seconds and tap Retry."
+            );
+          }
+        }
 
         if (!response.ok || !response.body) {
           const errPayload = await response.json().catch(() => null);
@@ -2335,14 +2457,46 @@ export default function App() {
 
   const handleAddCourseUploadUnified = (u: Omit<CourseUpload, "id" | "addedAt">) => {
     const now = Date.now();
-    const safeContent = u.content.slice(0, 40000);
+    // Keep inline content compact when IndexedDB holds the full extracted text + PDF
+    const safeContent = u.content.slice(0, u.vaultId ? 6000 : 24000);
+    const normTitle = u.title.toLowerCase().trim();
+    const normFileName = u.fileName?.toLowerCase().trim();
+
+    let deduplicated = false;
     const created: CourseUpload = {
       ...u,
       content: safeContent,
       id: `cu-${now}-${Math.random().toString(36).slice(2, 6)}`,
       addedAt: now,
     };
-    setCourseUploads((prev) => [created, ...prev]);
+
+    setCourseUploads((prev) => {
+      const existing = prev.find(
+        (c) =>
+          c.courseId === u.courseId &&
+          ((normFileName &&
+            c.fileName?.toLowerCase().trim() === normFileName &&
+            (!u.sizeBytes || !c.sizeBytes || c.sizeBytes === u.sizeBytes)) ||
+            (c.title.toLowerCase().trim() === normTitle && c.termPeriod === u.termPeriod))
+      );
+      if (existing) {
+        deduplicated = true;
+        return prev.map((c) =>
+          c.id === existing.id
+            ? {
+                ...c,
+                content: safeContent.length > c.content.length ? safeContent : c.content,
+                vaultId: u.vaultId || c.vaultId,
+                caseId: u.caseId || c.caseId,
+                numPages: u.numPages ?? c.numPages,
+                bookmarks: u.bookmarks?.length ? u.bookmarks : c.bookmarks,
+                addedAt: now,
+              }
+            : c
+        );
+      }
+      return [created, ...prev];
+    });
 
     // Mirror into Notebook Sources (active) and Resources Vault sharing vaultId so massive payloads stay in IndexedDB
     if (safeContent.trim().length > 20 || u.vaultId) {
@@ -2353,11 +2507,17 @@ export default function App() {
         selected: true,
         vaultId: u.vaultId,
         pageCount: u.numPages,
-        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${safeContent.slice(0, u.vaultId ? 12000 : 32000)}`,
+        content: `[Course Resource: ${u.courseId}${u.kind ? ` · ${u.kind}` : ""}]\nTitle: ${u.title}\n\n${safeContent.slice(0, u.vaultId ? 6000 : 20000)}`,
       });
       setResourceVault((prev) => {
-        const norm = u.title.toLowerCase().trim();
-        if (prev.some((r) => r.title.toLowerCase().trim() === norm)) return prev;
+        const alreadyInVault = prev.some(
+          (r) =>
+            r.title.toLowerCase().trim() === normTitle ||
+            (normFileName &&
+              r.fileName.toLowerCase().trim() === normFileName &&
+              (!u.sizeBytes || !r.sizeBytes || r.sizeBytes === u.sizeBytes))
+        );
+        if (alreadyInVault) return prev;
         const newVaultItem: ResourceVaultItem = {
           id: `rv-${created.id}`,
           vaultId: u.vaultId,
@@ -2367,11 +2527,16 @@ export default function App() {
             `${u.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 48).trim() || "notes"}.md`,
           mimeType: u.mimeType || "text/markdown",
           sizeBytes: u.sizeBytes || new TextEncoder().encode(safeContent).length,
-          category: u.kind === "resource" ? "clinical_guideline" : "lecture_notes",
+          category:
+            u.kind === "resource"
+              ? "clinical_guideline"
+              : u.kind === "mcq_bank"
+              ? "past_paper"
+              : "lecture_notes",
           subjectTag: getCourseMeta(u.courseId, profile).shortTitle || "Basic Sciences (Integrated)",
           numPages: u.numPages,
           bookmarks: u.bookmarks?.slice(0, 80),
-          previewText: safeContent.slice(0, u.vaultId ? 2000 : 12000),
+          previewText: safeContent.slice(0, u.vaultId ? 2000 : 10000),
           aiSummary: safeContent.slice(0, 600),
           hasIndexedDbBlob: Boolean(u.vaultId),
           addedAt: now,
@@ -2379,7 +2544,11 @@ export default function App() {
         return [newVaultItem, ...prev];
       });
     }
-    pushToast(`Saved "${u.title}" to Course Hub & Active Sources`);
+    pushToast(
+      deduplicated
+        ? `Updated "${u.title}" in Course Hub & Active Sources`
+        : `Saved "${u.title}" to Course Hub & Active Sources`
+    );
   };
 
   const handleRenameCourseUploadUnified = (id: string, nextTitleRaw: string) => {
@@ -2500,6 +2669,18 @@ export default function App() {
       remainingCourses.some((c) => c.vaultId === effectiveVaultId);
     if (!stillLinked) {
       void deleteVaultFilePayload(effectiveVaultId);
+      const activeIds = new Set<string>();
+      nextVault.forEach((r) => {
+        activeIds.add(r.id);
+        if (r.vaultId) activeIds.add(r.vaultId);
+      });
+      remainingCourses.forEach((c) => {
+        if (c.vaultId) activeIds.add(c.vaultId);
+      });
+      sources.forEach((s) => {
+        if (s.vaultId) activeIds.add(s.vaultId);
+      });
+      void pruneOrphanedVaultPayloads(activeIds);
     }
   };
 
@@ -2546,6 +2727,8 @@ export default function App() {
             (textBody.length > 20 || item.hasIndexedDbBlob) &&
             !/^\[(?:File Archived|Archived)/i.test(textBody)
           ) {
+            const linkedVaultId =
+              item.vaultId || (item.hasIndexedDbBlob ? item.id : undefined);
             newCourseItems.push({
               id: `cu-rv-${item.id}`,
               courseId: "biomedical",
@@ -2555,8 +2738,8 @@ export default function App() {
                   : "lecture_notes",
               termPeriod: "sem5",
               title: item.title,
-              content: textBody.slice(0, 12000),
-              vaultId: item.vaultId || (item.hasIndexedDbBlob ? item.id : undefined),
+              content: textBody.slice(0, linkedVaultId ? 6000 : 14000),
+              vaultId: linkedVaultId,
               fileName: item.fileName,
               mimeType: item.mimeType,
               sizeBytes: item.sizeBytes,
@@ -2570,6 +2753,81 @@ export default function App() {
       });
     }
   };
+
+  const addVaultItemsUnified = useCallback(
+    (incomingItems: ResourceVaultItem[]): { added: ResourceVaultItem[]; skipped: number } => {
+      if (incomingItems.length === 0) return { added: [], skipped: 0 };
+      const added: ResourceVaultItem[] = [];
+      let skipped = 0;
+
+      setResourceVault((prev) => {
+        const existingTitles = new Set(prev.map((r) => r.title.toLowerCase().trim()));
+        const existingSignatures = new Set(
+          prev
+            .filter((r) => r.fileName && r.sizeBytes > 0)
+            .map((r) => `${r.fileName.toLowerCase().trim()}::${r.sizeBytes}`)
+        );
+        const accepted: ResourceVaultItem[] = [];
+        for (const item of incomingItems) {
+          const sig =
+            item.fileName && item.sizeBytes > 0
+              ? `${item.fileName.toLowerCase().trim()}::${item.sizeBytes}`
+              : "";
+          const normTitle = item.title.toLowerCase().trim();
+          if ((sig && existingSignatures.has(sig)) || existingTitles.has(normTitle)) {
+            skipped += 1;
+            continue;
+          }
+          if (sig) existingSignatures.add(sig);
+          existingTitles.add(normTitle);
+          accepted.push(item);
+          added.push(item);
+        }
+        return accepted.length > 0 ? [...accepted, ...prev] : prev;
+      });
+
+      if (added.length > 0) {
+        setCourseUploads((cuPrev) => {
+          const seenTitles = new Set(cuPrev.map((c) => c.title.toLowerCase().trim()));
+          const newCourseItems: CourseUpload[] = [];
+          for (const item of added) {
+            const norm = item.title.toLowerCase().trim();
+            const textBody = (item.aiSummary || item.previewText || "").trim();
+            if (
+              !seenTitles.has(norm) &&
+              (textBody.length > 20 || item.hasIndexedDbBlob) &&
+              !/^\[(?:File Archived|Archived)/i.test(textBody)
+            ) {
+              const linkedVaultId =
+                item.vaultId || (item.hasIndexedDbBlob ? item.id : undefined);
+              newCourseItems.push({
+                id: `cu-rv-${item.id}`,
+                courseId: "biomedical",
+                kind:
+                  item.category === "clinical_guideline" || item.category === "past_paper"
+                    ? "resource"
+                    : "lecture_notes",
+                termPeriod: "sem5",
+                title: item.title,
+                content: textBody.slice(0, linkedVaultId ? 6000 : 14000),
+                vaultId: linkedVaultId,
+                fileName: item.fileName,
+                mimeType: item.mimeType,
+                sizeBytes: item.sizeBytes,
+                numPages: item.numPages,
+                bookmarks: item.bookmarks,
+                addedAt: item.addedAt || Date.now(),
+              });
+            }
+          }
+          return newCourseItems.length > 0 ? [...newCourseItems, ...cuPrev] : cuPrev;
+        });
+      }
+
+      return { added, skipped };
+    },
+    []
+  );
 
   const handleSyncCoursesToVault = (): number => {
     const seenTitles = new Set(resourceVault.map((r) => r.title.toLowerCase().trim()));
@@ -2991,6 +3249,10 @@ export default function App() {
   };
 
   const handleOpenCaseInNotebook = (c: ClinicalCase) => {
+    const linkedUploads = courseUploads.filter((u) => u.caseId === c.id);
+    if (linkedUploads.length > 0) {
+      handleImportCourseUploadsToSources(linkedUploads);
+    }
     setSystemFocus(c.systemTag);
     setActiveView("notebook");
     const objList = c.learningObjectives
@@ -3664,6 +3926,7 @@ export default function App() {
       track={track}
       profile={profile}
       uploads={courseUploads}
+      customUWorldBanks={customUWorldBanks}
       focusedCaseJump={focusedCaseJump}
       onAddCases={(newCases) =>
         setCases((prev) => [...newCases, ...prev])
@@ -3683,6 +3946,8 @@ export default function App() {
       onAddUpload={handleAddCourseUploadUnified}
       onUpdateUpload={handleUpdateCourseUploadUnified}
       onDeleteUpload={handleDeleteCourseUploadUnified}
+      onSaveCustomUWorldBanks={setCustomUWorldBanks}
+      onOpenMcqBank={handleOpenMcqBankFromCourse}
       onOpenCaseInNotebook={handleOpenCaseInNotebook}
       onAddTasksToPlanner={(newTasks) => {
         const now = Date.now();
@@ -3703,6 +3968,9 @@ export default function App() {
       items={resourceVault}
       tailoredExams={tailoredExams}
       exams={exams}
+      customUWorldBanks={customUWorldBanks}
+      onSaveCustomUWorldBanks={setCustomUWorldBanks}
+      onOpenMcqBank={handleOpenMcqBankFromCourse}
       onSaveItems={handleSaveResourceVaultUnified}
       onSaveTailoredExams={setTailoredExams}
       onAddSourceToNotebook={handleAddSource}
@@ -3994,6 +4262,7 @@ export default function App() {
             onGoHome={() => setActiveView("notebook")}
           >
             <div key={activeView} className="flex-1 flex min-h-0 min-w-0 w-full meridian-view-enter print:block print:h-auto">
+              <Suspense fallback={<ViewLoadingFallback label={VIEW_FRIENDLY_LABELS[activeView]} />}>
           {activeView === "notebook" && activeSession && (
             <NotebookWorkspace
               profile={profile}
@@ -4416,7 +4685,7 @@ export default function App() {
               onClearExternalSeed={() => setPathwaySeed(null)}
             />
           )}
-
+              </Suspense>
             </div>
           </ViewErrorBoundary>
 
@@ -4510,134 +4779,144 @@ export default function App() {
         </div>
       )}
 
-      {showProfileModal && (
-        <ProfileCustomizerModal
-          profile={profile}
-          track={track}
-          darkMode={darkMode}
-          onToggleDarkMode={toggleDarkLight}
-          onOpenThemes={() => setShowThemeModal(true)}
-          onUpdateProfile={setProfile}
-          onUpdateTrack={setTrack}
-          onExportWorkspace={handleExportWorkspace}
-          onImportWorkspace={handleImportWorkspace}
-          onClose={() => setShowProfileModal(false)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showProfileModal && (
+          <ProfileCustomizerModal
+            profile={profile}
+            track={track}
+            darkMode={darkMode}
+            onToggleDarkMode={toggleDarkLight}
+            onOpenThemes={() => setShowThemeModal(true)}
+            onUpdateProfile={setProfile}
+            onUpdateTrack={setTrack}
+            onExportWorkspace={handleExportWorkspace}
+            onImportWorkspace={handleImportWorkspace}
+            onClose={() => setShowProfileModal(false)}
+          />
+        )}
 
-      <ThemeModal
-        isOpen={showThemeModal}
-        onClose={() => setShowThemeModal(false)}
-      />
+        {showThemeModal && (
+          <ThemeModal
+            isOpen={showThemeModal}
+            onClose={() => setShowThemeModal(false)}
+          />
+        )}
 
-      <ClinicalToolkitModal
-        isOpen={toolkitOpen}
-        onClose={() => setToolkitOpen(false)}
-        decks={decks}
-        profile={profile}
-        customGuidelines={customGuidelines}
-        onSaveCustomGuidelines={setCustomGuidelines}
-      />
+        {toolkitOpen && (
+          <ClinicalToolkitModal
+            isOpen={toolkitOpen}
+            onClose={() => setToolkitOpen(false)}
+            decks={decks}
+            profile={profile}
+            customGuidelines={customGuidelines}
+            onSaveCustomGuidelines={setCustomGuidelines}
+          />
+        )}
 
-      <CommandPaletteModal
-        isOpen={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-        navItems={navItems}
-        activeView={activeView}
-        darkMode={darkMode}
-        track={track}
-        onSelectView={(v) => setActiveView(v)}
-        onOpenAnatomySystem={(sys, structureId) => {
-          setAtlasSystem(sys);
-          if (structureId) {
-            setAtlasStructureJump({ structureId, timestamp: Date.now() });
-          }
-          setActiveView("anatomy");
-        }}
-        onOpenStudyLabTab={(tab) => {
-          setStudyLabInitialTab(tab);
-          setActiveView("study_lab");
-        }}
-        onNewNotebookChat={handleNewSession}
-        onToggleDarkMode={toggleDarkLight}
-        onOpenThemes={() => setShowThemeModal(true)}
-        onOpenToolkit={() => setToolkitOpen(true)}
-        onOpenBriefing={() => setBriefingOpen(true)}
-        onOpenProfile={() => setShowProfileModal(true)}
-        onChangeTrack={(t) => setTrack(t)}
-        onOpenWardLexicon={(term) => {
-          setWardJumpTarget({ subTab: "lexicon", search: term, timestamp: Date.now() });
-          setActiveView("ward_log");
-        }}
-        sources={sources}
-        courseUploads={courseUploads}
-        resourceVault={resourceVault}
-        cases={cases}
-        decks={decks}
-        onOpenSourceInNotebook={(item) => {
-          handleAddSource({
-            title: item.title,
-            content: item.content,
-            kind: item.kind,
-            systemTag: "all",
-            selected: true,
-          });
-          setActiveView("notebook");
-        }}
-        onOpenCaseItem={(clinicalCase) => {
-          setFocusedCaseJump({ caseId: clinicalCase.id, timestamp: Date.now() });
-          setActiveView("cases");
-        }}
-        onOpenDeckItem={(deckId) => {
-          setFocusedDeckJump({ deckId, timestamp: Date.now() });
-          setActiveView("recall");
-        }}
-        pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
-        onOpenOfflineQueue={() => setActiveView("offline_backup")}
-        onOpenFormularyDrug={(drugName) => {
-          setWardJumpTarget({ subTab: "drugs", search: drugName, timestamp: Date.now() });
-          setActiveView("ward_log");
-        }}
-        onOpenDiagnosticsPreset={(drugs) => {
-          setDiagnosticsJumpTarget({
-            tab: "rx_advisor",
-            rxSubTab: "interactions",
-            presetDrugs: drugs,
-            timestamp: Date.now(),
-          });
-          setActiveView("diagnostics_lab");
-        }}
-      />
+        {commandPaletteOpen && (
+          <CommandPaletteModal
+            isOpen={commandPaletteOpen}
+            onClose={() => setCommandPaletteOpen(false)}
+            navItems={navItems}
+            activeView={activeView}
+            darkMode={darkMode}
+            track={track}
+            onSelectView={(v) => setActiveView(v)}
+            onOpenAnatomySystem={(sys, structureId) => {
+              setAtlasSystem(sys);
+              if (structureId) {
+                setAtlasStructureJump({ structureId, timestamp: Date.now() });
+              }
+              setActiveView("anatomy");
+            }}
+            onOpenStudyLabTab={(tab) => {
+              setStudyLabInitialTab(tab);
+              setActiveView("study_lab");
+            }}
+            onNewNotebookChat={handleNewSession}
+            onToggleDarkMode={toggleDarkLight}
+            onOpenThemes={() => setShowThemeModal(true)}
+            onOpenToolkit={() => setToolkitOpen(true)}
+            onOpenBriefing={() => setBriefingOpen(true)}
+            onOpenProfile={() => setShowProfileModal(true)}
+            onChangeTrack={(t) => setTrack(t)}
+            onOpenWardLexicon={(term) => {
+              setWardJumpTarget({ subTab: "lexicon", search: term, timestamp: Date.now() });
+              setActiveView("ward_log");
+            }}
+            sources={sources}
+            courseUploads={courseUploads}
+            resourceVault={resourceVault}
+            cases={cases}
+            decks={decks}
+            onOpenSourceInNotebook={(item) => {
+              handleAddSource({
+                title: item.title,
+                content: item.content,
+                kind: item.kind,
+                systemTag: "all",
+                selected: true,
+              });
+              setActiveView("notebook");
+            }}
+            onOpenCaseItem={(clinicalCase) => {
+              setFocusedCaseJump({ caseId: clinicalCase.id, timestamp: Date.now() });
+              setActiveView("cases");
+            }}
+            onOpenDeckItem={(deckId) => {
+              setFocusedDeckJump({ deckId, timestamp: Date.now() });
+              setActiveView("recall");
+            }}
+            pendingQueueCount={askLaterQueue.filter((i) => i.status === "pending").length}
+            onOpenOfflineQueue={() => setActiveView("offline_backup")}
+            onOpenFormularyDrug={(drugName) => {
+              setWardJumpTarget({ subTab: "drugs", search: drugName, timestamp: Date.now() });
+              setActiveView("ward_log");
+            }}
+            onOpenDiagnosticsPreset={(drugs) => {
+              setDiagnosticsJumpTarget({
+                tab: "rx_advisor",
+                rxSubTab: "interactions",
+                presetDrugs: drugs,
+                timestamp: Date.now(),
+              });
+              setActiveView("diagnostics_lab");
+            }}
+          />
+        )}
 
-      <ReadinessBriefingModal
-        isOpen={briefingOpen}
-        onClose={() => setBriefingOpen(false)}
-        profile={profile}
-        decks={decks}
-        tasks={tasks}
-        exams={exams}
-        weakSpots={weakSpots}
-        studyStats={studyStats}
-        onJumpToView={(view, studyLabTab) => {
-          if (studyLabTab) setStudyLabInitialTab(studyLabTab);
-          setActiveView(view);
-        }}
-        onScheduleWeakSpot={(topic, detail) => {
-          setTasks((prev) => [
-            {
-              id: `task-${Date.now()}`,
-              title: `Weak Spot Drill: ${topic}`,
-              category: "recall",
-              dayLabel: "Today",
-              suggestedTime: "18:00",
-              durationMinutes: 20,
-              completed: false,
-              gentleTip: detail || topic,
-            },
-            ...prev,
-          ]);
-        }}
-      />
+        {briefingOpen && (
+          <ReadinessBriefingModal
+            isOpen={briefingOpen}
+            onClose={() => setBriefingOpen(false)}
+            profile={profile}
+            decks={decks}
+            tasks={tasks}
+            exams={exams}
+            weakSpots={weakSpots}
+            studyStats={studyStats}
+            onJumpToView={(view, studyLabTab) => {
+              if (studyLabTab) setStudyLabInitialTab(studyLabTab);
+              setActiveView(view);
+            }}
+            onScheduleWeakSpot={(topic, detail) => {
+              setTasks((prev) => [
+                {
+                  id: `task-${Date.now()}`,
+                  title: `Weak Spot Drill: ${topic}`,
+                  category: "recall",
+                  dayLabel: "Today",
+                  suggestedTime: "18:00",
+                  durationMinutes: 20,
+                  completed: false,
+                  gentleTip: detail || topic,
+                },
+                ...prev,
+              ]);
+            }}
+          />
+        )}
+      </Suspense>
 
       {globalToast && (
         <div
@@ -4691,49 +4970,55 @@ export default function App() {
             setActiveView("study_lab");
           }}
         />
-        <FloatingVideoMiniPlayer
-          isOpen={floatingVideoOpen}
-          onClose={() => setFloatingVideoOpen(false)}
-          profile={profile}
-          onExplainFrameInStudyBuddy={({ base64Data, previewDataUrl, videoTitle }) => {
-            setActiveView("notebook");
-            handleSendMessage(
-              `Explain this captured frame from lecture/dissection video "${videoTitle}" in high-yield clinical & anatomical detail, highlighting key landmarks, mechanisms, and exam traps.`,
-              {
-                name: `${videoTitle} frame.jpg`,
-                mimeType: "image/jpeg",
-                data: base64Data,
-                previewUrl: previewDataUrl,
-              },
-              "synthesis"
-            );
-          }}
-          onJumpToAnatomyStructure={(sys, structureId) => {
-            setAtlasSystem(sys);
-            setAtlasStructureJump({ structureId, timestamp: Date.now() });
-            setActiveView("anatomy");
-          }}
-        />
-        <FeatureDiscoveryTourModal
-          isOpen={showTourModal}
-          onClose={() => setShowTourModal(false)}
-          onOpenView={(v) => {
-            if (!profile.visibleViews.includes(v)) {
-              setProfile((p) => ({
-                ...p,
-                visibleViews: p.visibleViews.includes(v)
-                  ? p.visibleViews
-                  : [...p.visibleViews, v],
-              }));
-            }
-            setActiveView(v);
-          }}
-          onOpenVideoPip={() => setFloatingVideoOpen(true)}
-          onOpenFocusTimer={() => {
-            setStudyLabInitialTab("focus_stats");
-            setActiveView("study_lab");
-          }}
-        />
+        <Suspense fallback={null}>
+          {floatingVideoOpen && (
+            <FloatingVideoMiniPlayer
+              isOpen={floatingVideoOpen}
+              onClose={() => setFloatingVideoOpen(false)}
+              profile={profile}
+              onExplainFrameInStudyBuddy={({ base64Data, previewDataUrl, videoTitle }) => {
+                setActiveView("notebook");
+                handleSendMessage(
+                  `Explain this captured frame from lecture/dissection video "${videoTitle}" in high-yield clinical & anatomical detail, highlighting key landmarks, mechanisms, and exam traps.`,
+                  {
+                    name: `${videoTitle} frame.jpg`,
+                    mimeType: "image/jpeg",
+                    data: base64Data,
+                    previewUrl: previewDataUrl,
+                  },
+                  "synthesis"
+                );
+              }}
+              onJumpToAnatomyStructure={(sys, structureId) => {
+                setAtlasSystem(sys);
+                setAtlasStructureJump({ structureId, timestamp: Date.now() });
+                setActiveView("anatomy");
+              }}
+            />
+          )}
+          {showTourModal && (
+            <FeatureDiscoveryTourModal
+              isOpen={showTourModal}
+              onClose={() => setShowTourModal(false)}
+              onOpenView={(v) => {
+                if (!profile.visibleViews.includes(v)) {
+                  setProfile((p) => ({
+                    ...p,
+                    visibleViews: p.visibleViews.includes(v)
+                      ? p.visibleViews
+                      : [...p.visibleViews, v],
+                  }));
+                }
+                setActiveView(v);
+              }}
+              onOpenVideoPip={() => setFloatingVideoOpen(true)}
+              onOpenFocusTimer={() => {
+                setStudyLabInitialTab("focus_stats");
+                setActiveView("study_lab");
+              }}
+            />
+          )}
+        </Suspense>
         <QuickUploadModal
           isOpen={showQuickUpload}
           onClose={() => setShowQuickUpload(false)}
@@ -4745,6 +5030,7 @@ export default function App() {
           }}
           onSaveToResourcesAndNotebook={async (files: ExtractedSimpleFile[], manual) => {
             const addedVault: ResourceVaultItem[] = [];
+            let failedCount = 0;
             for (const sf of files) {
               const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
               const stored = await saveVaultFilePayload(
@@ -4753,9 +5039,10 @@ export default function App() {
                 sf.fullText,
                 sf.pageTexts
               );
+              if (!stored) failedCount += 1;
               addedVault.push({
                 id,
-                vaultId: id,
+                vaultId: stored ? id : undefined,
                 title: sf.title,
                 fileName: sf.fileName,
                 mimeType: sf.mimeType,
@@ -4764,21 +5051,21 @@ export default function App() {
                 subjectTag: sf.suggestedSubject,
                 numPages: sf.numPages,
                 bookmarks: stored ? sf.bookmarks?.slice(0, 120) : sf.bookmarks,
-                previewText: stored ? sf.previewText.slice(0, 1800) : sf.previewText,
+                previewText: stored ? sf.previewText.slice(0, 2000) : sf.previewText.slice(0, 10000),
                 hasIndexedDbBlob: stored,
                 isScannedPdf: sf.isScannedPdf,
                 addedAt: Date.now(),
               });
               const content = sf.fullText || sf.previewText;
-              if (content.trim().length > 20) {
+              if (content.trim().length > 20 || stored) {
                 handleAddSource({
                   title: sf.title.slice(0, 80),
                   kind: "lecture_notes",
                   systemTag: "all",
-                  vaultId: id,
+                  vaultId: stored ? id : undefined,
                   pageCount: sf.numPages,
                   selected: true,
-                  content: content.slice(0, 24000),
+                  content: content.slice(0, stored ? 8000 : 24000),
                 });
               }
             }
@@ -4792,8 +5079,8 @@ export default function App() {
                 sizeBytes: manual.content.length,
                 category: "lecture_notes",
                 subjectTag: "General",
-                previewText: manual.content.slice(0, 3000),
-                aiSummary: manual.content,
+                previewText: manual.content.slice(0, 2500),
+                aiSummary: manual.content.slice(0, 1500),
                 hasIndexedDbBlob: false,
                 addedAt: Date.now(),
               });
@@ -4806,10 +5093,14 @@ export default function App() {
               });
             }
             if (addedVault.length > 0) {
-              handleSaveResourceVaultUnified([...addedVault, ...resourceVault]);
-              pushToast(
-                `Saved ${addedVault.length} file${addedVault.length === 1 ? "" : "s"} to Library & Study Chat!`
-              );
+              const { added, skipped } = addVaultItemsUnified(addedVault);
+              if (added.length > 0) {
+                pushToast(
+                  `Saved ${added.length} file${added.length === 1 ? "" : "s"} to Library & Study Chat${skipped > 0 ? ` (${skipped} duplicate skipped)` : ""}${failedCount > 0 ? " · Low disk storage for raw PDF" : ""}!`
+                );
+              } else if (skipped > 0) {
+                pushToast(`Skipped ${skipped} duplicate file${skipped === 1 ? "" : "s"} already in Library.`);
+              }
             }
           }}
           onSaveToCourse={async (courseId, termPeriod, kind, files, manual, options) => {
@@ -4844,13 +5135,39 @@ export default function App() {
               resolvedCaseId = newCaseId;
             }
 
+            const importedBanks: CustomUWorldBank[] = [];
+            const courseLabel = getCourseMeta(courseId, profile).shortTitle;
             for (const sf of files) {
               const id = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
               const saved = await saveVaultFilePayload(id, sf.file, sf.fullText, sf.pageTexts);
+              const effectiveKind: CourseResourceKind =
+                sf.mcqBankDetected || kind === "mcq_bank" ? "mcq_bank" : kind;
+              if (effectiveKind === "mcq_bank") {
+                const rawForMcq = (await sf.file.text().catch(() => "")) || sf.fullText || sf.previewText;
+                const parsed = parseClaudeMcqBank(rawForMcq, sf.fileName || sf.title);
+                if (parsed.questions.length > 0) {
+                  importedBanks.push({
+                    title: parsed.title || sf.title,
+                    system: courseLabel,
+                    courseId,
+                    termPeriod,
+                    createdAt: Date.now(),
+                    questions: parsed.questions.map((q) => ({
+                      id: q.id,
+                      system: courseLabel,
+                      vignette: q.vignette,
+                      question: q.question,
+                      options: q.options,
+                      explanation: q.explanation,
+                      educationalObjective: q.educationalObjective,
+                    })),
+                  });
+                }
+              }
               handleAddCourseUploadUnified({
                 courseId,
                 termPeriod,
-                kind,
+                kind: effectiveKind,
                 caseId: resolvedCaseId,
                 title: sf.title,
                 content: (sf.fullText || sf.previewText || "").slice(0, 40000),
@@ -4863,6 +5180,27 @@ export default function App() {
               });
             }
             if (manual) {
+              if (kind === "mcq_bank") {
+                const parsed = parseClaudeMcqBank(manual.content, manual.title);
+                if (parsed.questions.length > 0) {
+                  importedBanks.push({
+                    title: manual.title || parsed.title,
+                    system: courseLabel,
+                    courseId,
+                    termPeriod,
+                    createdAt: Date.now(),
+                    questions: parsed.questions.map((q) => ({
+                      id: q.id,
+                      system: courseLabel,
+                      vignette: q.vignette,
+                      question: q.question,
+                      options: q.options,
+                      explanation: q.explanation,
+                      educationalObjective: q.educationalObjective,
+                    })),
+                  });
+                }
+              }
               handleAddCourseUploadUnified({
                 courseId,
                 termPeriod,
@@ -4871,6 +5209,19 @@ export default function App() {
                 title: manual.title,
                 content: manual.content.slice(0, 40000),
               });
+            }
+            if (importedBanks.length > 0) {
+              setCustomUWorldBanks((prev) => {
+                const next = [...prev];
+                for (const b of importedBanks) {
+                  const idx = next.findIndex((item) => item.title === b.title);
+                  if (idx >= 0) next[idx] = b;
+                  else next.unshift(b);
+                }
+                return next;
+              });
+              const totalQ = importedBanks.reduce((sum, b) => sum + b.questions.length, 0);
+              pushToast(`Saved to ${courseLabel} & added ${totalQ} MCQs to Practice Q-Bank!`);
             }
           }}
           onBuildCasesFromText={async (combinedText, courseId, termPeriod) => {
@@ -5030,7 +5381,7 @@ export default function App() {
               const stored = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
               const item: ResourceVaultItem = {
                 id,
-                vaultId: id,
+                vaultId: stored ? id : undefined,
                 title: extractedItem.title,
                 fileName: extractedItem.fileName,
                 mimeType: extractedItem.mimeType,
@@ -5039,25 +5390,29 @@ export default function App() {
                 subjectTag: extractedItem.suggestedSubject,
                 numPages: extractedItem.numPages,
                 bookmarks: stored ? extractedItem.bookmarks?.slice(0, 120) : extractedItem.bookmarks,
-                previewText: stored ? extractedItem.previewText.slice(0, 1800) : rawText.slice(0, 14000),
+                previewText: stored ? extractedItem.previewText.slice(0, 2000) : rawText.slice(0, 10000),
                 hasIndexedDbBlob: stored,
                 googleDriveFileId: file.provider === "google_drive" ? file.driveFileId : undefined,
                 googleDriveWebLink: file.webViewLink,
                 addedAt: Date.now(),
               };
-              handleSaveResourceVaultUnified([item, ...resourceVault]);
-              if (rawText.trim().length > 20) {
+              const { added, skipped } = addVaultItemsUnified([item]);
+              if (added.length > 0 && (rawText.trim().length > 20 || stored)) {
                 handleAddSource({
                   title: extractedItem.title.slice(0, 80),
                   kind: "lecture_notes",
                   systemTag: "all",
-                  vaultId: id,
+                  vaultId: stored ? id : undefined,
                   pageCount: extractedItem.numPages,
                   selected: true,
-                  content: rawText.slice(0, 24000),
+                  content: rawText.slice(0, stored ? 8000 : 24000),
                 });
               }
-              pushToast(`Imported "${extractedItem.title}" to Library & Study Chat (0 AI usage)!`);
+              pushToast(
+                skipped > 0
+                  ? `"${extractedItem.title}" is already in Library.`
+                  : `Imported "${extractedItem.title}" to Library & Study Chat (0 AI usage)!`
+              );
             } else if (ctx.destination === "mcq") {
               const parsed = parseClaudeMcqBank(rawText, extractedItem.fileName);
               if (parsed.questions.length > 0) {
@@ -5173,7 +5528,7 @@ export default function App() {
                 const stored = await saveVaultFilePayload(id, fakeFile, rawText, file.pageTexts);
                 addedVault.push({
                   id,
-                  vaultId: id,
+                  vaultId: stored ? id : undefined,
                   title: file.title,
                   fileName: file.fileName || `${file.title}.pdf`,
                   mimeType: file.mimeType || "application/pdf",
@@ -5182,27 +5537,33 @@ export default function App() {
                   subjectTag: getCourseMeta(ctx.courseId, profile).shortTitle,
                   numPages: file.numPages,
                   bookmarks: stored ? file.bookmarks?.slice(0, 120) : file.bookmarks,
-                  previewText: stored ? (file.previewText || rawText).slice(0, 1800) : rawText.slice(0, 14000),
+                  previewText: stored ? (file.previewText || rawText).slice(0, 2000) : rawText.slice(0, 10000),
                   hasIndexedDbBlob: stored,
                   googleDriveFileId: file.provider === "google_drive" ? file.driveFileId : undefined,
                   googleDriveWebLink: file.webViewLink,
                   addedAt: Date.now(),
                 });
-                if (rawText.trim().length > 20) {
+                if (rawText.trim().length > 20 || stored) {
                   handleAddSource({
                     title: file.title.slice(0, 80),
                     kind: "lecture_notes",
                     systemTag: "all",
-                    vaultId: id,
+                    vaultId: stored ? id : undefined,
                     pageCount: file.numPages,
                     selected: true,
-                    content: rawText.slice(0, 24000),
+                    content: rawText.slice(0, stored ? 8000 : 24000),
                   });
                 }
               }
               if (addedVault.length > 0) {
-                handleSaveResourceVaultUnified([...addedVault, ...resourceVault]);
-                pushToast(`Imported ${addedVault.length} file(s) to Library & Study Chat (0 AI usage)!`);
+                const { added, skipped } = addVaultItemsUnified(addedVault);
+                if (added.length > 0) {
+                  pushToast(
+                    `Imported ${added.length} file(s) to Library & Study Chat${skipped > 0 ? ` (${skipped} duplicate skipped)` : ""} (0 AI usage)!`
+                  );
+                } else if (skipped > 0) {
+                  pushToast(`All ${skipped} selected file(s) are already in Library.`);
+                }
               }
               return;
             }

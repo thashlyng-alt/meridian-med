@@ -30,10 +30,15 @@ const wrappedFetch: typeof globalThis.fetch = async (
     try {
       const auth = getSyncAuth();
       if (auth) {
-        await auth.authStateReady();
-        const user = auth.currentUser;
-        if (user) {
-          const token = await user.getIdToken();
+        const token = await Promise.race<string | null>([
+          (async () => {
+            await auth.authStateReady();
+            const user = auth.currentUser;
+            return user ? await user.getIdToken() : null;
+          })(),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500)),
+        ]);
+        if (token) {
           const headers = new Headers(
             init?.headers ?? (input instanceof Request ? input.headers : undefined)
           );

@@ -262,6 +262,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   const [studioLoading, setStudioLoading] = useState(false);
   const [sortingCases, setSortingCases] = useState(false);
   const [sortToast, setSortToast] = useState<string | null>(null);
+  const [lastImportedBankTitle, setLastImportedBankTitle] = useState<string | null>(null);
   const [studioResult, setStudioResult] = useState<
     CourseQuizResult | CourseBriefResult | null
   >(null);
@@ -358,14 +359,21 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
   );
 
   const courseCases = useMemo(() => {
+    const targetNorm = termFilter.toLowerCase();
+    const targetShort =
+      termFilter !== "all" ? getTermMeta(termFilter, profile).short.toLowerCase() : "";
     return cases.filter((c) => {
       if (c.courseId !== activeCourse) return false;
-      if (termFilter !== "all" && c.termPeriod && c.termPeriod !== termFilter) {
-        return false;
+      if (termFilter !== "all" && c.termPeriod) {
+        const cTerm = c.termPeriod.toLowerCase();
+        const cShort = getTermMeta(c.termPeriod, profile).short.toLowerCase();
+        if (cTerm !== targetNorm && cShort !== targetShort) {
+          return false;
+        }
       }
       return true;
     });
-  }, [cases, activeCourse, termFilter]);
+  }, [cases, activeCourse, termFilter, profile]);
 
   const courseMcqBanks = useMemo(
     () => customUWorldBanks.filter((b) => b.courseId === activeCourse),
@@ -480,6 +488,15 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
   const guessKindFromName = (name: string, fallbackKind: CourseResourceKind): CourseResourceKind => {
     const low = name.toLowerCase();
+    if (
+      /\.(html|htm|json)$/i.test(low) ||
+      low.includes("mcq") ||
+      low.includes("qbank") ||
+      low.includes("q-bank") ||
+      low.includes("question bank")
+    ) {
+      return "mcq_bank";
+    }
     if (low.includes("objective") || /\blo[s]?\b/.test(low)) return "learning_objectives";
     if (low.includes("case") || low.includes("pbl") || low.includes("tutorial")) return "case_notes";
     if (
@@ -697,6 +714,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
     if (!files || files.length === 0 || !onSaveCustomUWorldBanks) return;
     setStudioError(null);
     let totalImported = 0;
+    let firstBankTitle: string | null = null;
     const updated = [...customUWorldBanks];
     const targetTerm = termFilter !== "all" ? termFilter : upTerm;
 
@@ -707,7 +725,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       if (parsed.questions.length > 0) {
         const bankQuestions: CustomUWorldQuestion[] = parsed.questions.map((q) => ({
           id: q.id,
-          system: q.system,
+          system: parsed.system,
           vignette: q.vignette,
           question: q.question,
           options: q.options,
@@ -725,12 +743,14 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         const idx = updated.findIndex((b) => b.title === parsed.title);
         if (idx >= 0) updated[idx] = nextBank;
         else updated.unshift(nextBank);
+        if (!firstBankTitle) firstBankTitle = parsed.title;
         totalImported += bankQuestions.length;
       }
     }
 
     if (totalImported > 0) {
       onSaveCustomUWorldBanks(updated);
+      setLastImportedBankTitle(firstBankTitle);
       setSortToast(
         `Imported ${totalImported} MCQs into ${courseMeta.shortTitle} Q-Bank!`
       );
@@ -742,12 +762,50 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
   const handleSaveUpload = async (e: React.FormEvent) => {
     e.preventDefault();
+    setStudioError(null);
     const readyQueued = queuedFiles.filter(
       (q) => q.status === "ready" && q.title.trim() && q.content.trim()
     );
 
     const newCasesToCreate: ClinicalCase[] = [];
     const customCaseMap = new Map<string, string>();
+    const updatedBanks = [...customUWorldBanks];
+    let importedMcqQuestions = 0;
+    let firstImportedBank: string | null = null;
+
+    const tryImportMcqPayload = (
+      rawText: string,
+      fileNameOrTitle: string,
+      courseId: CourseId,
+      termPeriod: string
+    ): number => {
+      if (!onSaveCustomUWorldBanks || !rawText.trim()) return 0;
+      const parsed = parseClaudeMcqBank(rawText, fileNameOrTitle);
+      if (parsed.questions.length === 0) return 0;
+      const bankTitle = parsed.title || fileNameOrTitle;
+      const nextBank: CustomUWorldBank = {
+        title: bankTitle,
+        system: parsed.system || getCourseMeta(courseId, profile).shortTitle,
+        courseId,
+        termPeriod,
+        createdAt: Date.now(),
+        questions: parsed.questions.map((q) => ({
+          id: q.id,
+          system: parsed.system || getCourseMeta(courseId, profile).shortTitle,
+          vignette: q.vignette,
+          question: q.question,
+          options: q.options,
+          explanation: q.explanation,
+          educationalObjective: q.educationalObjective,
+        })),
+      };
+      const idx = updatedBanks.findIndex((b) => b.title === nextBank.title);
+      if (idx >= 0) updatedBanks[idx] = nextBank;
+      else updatedBanks.unshift(nextBank);
+      if (!firstImportedBank) firstImportedBank = nextBank.title;
+      importedMcqQuestions += parsed.questions.length;
+      return parsed.questions.length;
+    };
 
     const createCaseFolderHelper = (
       caseTitle: string,
@@ -802,20 +860,32 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       batchNewCaseId = batchCase.id;
     }
 
+    const effectiveSelectedCaseId =
+      upCaseId && upCaseId !== "__new__" ? upCaseId : "";
+
+    // Allow creating a new empty case folder immediately and staying inside it to upload files
+    if (
+      readyQueued.length === 0 &&
+      !upTitle.trim() &&
+      !upContent.trim() &&
+      newCasesToCreate.length > 0
+    ) {
+      onAddCases(newCasesToCreate);
+      setUpCaseId(newCasesToCreate[0].id);
+      setCaseFilter("all");
+      setIsCreatingNewCase(false);
+      setNewCaseTitle("");
+      setLastImportedBankTitle(null);
+      setSortToast(
+        `Created Case Folder "${newCasesToCreate[0].title}" — drop notes or MCQ banks below!`
+      );
+      return;
+    }
+
     if (readyQueued.length > 0) {
       for (const item of readyQueued) {
-        let vaultId: string | undefined;
-        if (item.rawFile) {
-          const candidateId = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          const saved = await saveVaultFilePayload(
-            candidateId,
-            item.rawFile,
-            item.fullText || item.content,
-            item.pageTexts
-          );
-          if (saved) vaultId = candidateId;
-        }
         const targetCourse = item.suggestedCourseId || upCourse;
+        const targetTerm = item.customTermPeriod || upTerm;
         let targetCaseId: string | undefined;
 
         if (item.assignedCaseId === "__custom_new__" && item.customCaseName?.trim()) {
@@ -827,7 +897,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               cName,
               targetCourse,
               undefined,
-              item.customTermPeriod || upTerm
+              targetTerm
             );
             newCasesToCreate.push(indCase);
             customCaseMap.set(cName, indCase.id);
@@ -839,21 +909,44 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           targetCaseId = item.assignedCaseId || undefined;
         } else if (batchNewCaseId) {
           targetCaseId = batchNewCaseId;
-        } else if (upCaseId) {
-          targetCaseId = upCaseId;
+        } else if (effectiveSelectedCaseId) {
+          targetCaseId = effectiveSelectedCaseId;
         } else {
           targetCaseId =
             item.suggestedCaseId ||
             findExplicitCaseMatch(item.title, targetCourse, [...cases, ...newCasesToCreate]);
         }
 
+        const isMcqCandidate =
+          item.kind === "mcq_bank" ||
+          upKind === "mcq_bank" ||
+          /\.(html|htm|json)$/i.test(item.fileName);
+        if (isMcqCandidate) {
+          const rawForMcq = item.rawFile
+            ? await item.rawFile.text().catch(() => item.fullText || item.content)
+            : item.fullText || item.content;
+          tryImportMcqPayload(rawForMcq, item.fileName || item.title, targetCourse, targetTerm);
+        }
+
+        let vaultId: string | undefined;
+        if (item.rawFile) {
+          const candidateId = `cu-v-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const saved = await saveVaultFilePayload(
+            candidateId,
+            item.rawFile,
+            item.fullText || item.content,
+            item.pageTexts
+          );
+          if (saved) vaultId = candidateId;
+        }
+
         onAddUpload({
           courseId: targetCourse,
           kind: item.kind,
-          termPeriod: item.customTermPeriod || upTerm,
+          termPeriod: targetTerm,
           caseId: targetCaseId,
           title: item.title.trim(),
-          content: item.content.trim().slice(0, 40000),
+          content: item.content.trim().slice(0, vaultId ? 6000 : 24000),
           vaultId,
           fileName: item.fileName,
           mimeType: item.mimeType,
@@ -864,7 +957,10 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
       }
 
       if (upTitle.trim() && upContent.trim()) {
-        const singleCaseId = batchNewCaseId || upCaseId || undefined;
+        const singleCaseId = batchNewCaseId || effectiveSelectedCaseId || undefined;
+        if (upKind === "mcq_bank") {
+          tryImportMcqPayload(upContent, upTitle.trim(), upCourse, upTerm);
+        }
         onAddUpload({
           courseId: upCourse,
           kind: upKind,
@@ -875,13 +971,28 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         });
       }
 
+      if (importedMcqQuestions > 0 && onSaveCustomUWorldBanks) {
+        onSaveCustomUWorldBanks(updatedBanks);
+        setLastImportedBankTitle(firstImportedBank);
+      } else {
+        setLastImportedBankTitle(null);
+      }
+
       if (newCasesToCreate.length > 0) {
         onAddCases(newCasesToCreate);
+        setUpCaseId(newCasesToCreate[0].id);
+        setCaseFilter("all");
         setSortToast(
-          `Created Case Folder "${newCasesToCreate[0].title}" & saved ${readyQueued.length} file(s)!`
+          importedMcqQuestions > 0
+            ? `Created "${newCasesToCreate[0].title}" & imported ${importedMcqQuestions} MCQs + ${readyQueued.length} file(s)!`
+            : `Created Case Folder "${newCasesToCreate[0].title}" & saved ${readyQueued.length} file(s)!`
         );
       } else {
-        setSortToast(`Saved ${readyQueued.length} file(s) to ${getCourseMeta(upCourse, profile).shortTitle}!`);
+        setSortToast(
+          importedMcqQuestions > 0
+            ? `Saved ${readyQueued.length} file(s) & imported ${importedMcqQuestions} MCQs to Practice Q-Bank!`
+            : `Saved ${readyQueued.length} file(s) to ${getCourseMeta(upCourse, profile).shortTitle}!`
+        );
       }
 
       setQueuedFiles((prev) => prev.filter((q) => q.status !== "ready"));
@@ -899,12 +1010,30 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
 
     const singleCaseId =
       batchNewCaseId ||
-      upCaseId ||
+      effectiveSelectedCaseId ||
       findExplicitCaseMatch(upTitle, upCourse, [...cases, ...newCasesToCreate]);
+
+    if (upKind === "mcq_bank") {
+      tryImportMcqPayload(upContent, upTitle.trim(), upCourse, upTerm);
+      if (importedMcqQuestions > 0 && onSaveCustomUWorldBanks) {
+        onSaveCustomUWorldBanks(updatedBanks);
+        setLastImportedBankTitle(firstImportedBank);
+      }
+    } else {
+      setLastImportedBankTitle(null);
+    }
 
     if (newCasesToCreate.length > 0) {
       onAddCases(newCasesToCreate);
-      setSortToast(`Created Case Folder "${newCasesToCreate[0].title}"!`);
+      setUpCaseId(newCasesToCreate[0].id);
+      setCaseFilter("all");
+      setSortToast(
+        importedMcqQuestions > 0
+          ? `Created "${newCasesToCreate[0].title}" & imported ${importedMcqQuestions} MCQs!`
+          : `Created Case Folder "${newCasesToCreate[0].title}" & saved notes!`
+      );
+    } else if (importedMcqQuestions > 0) {
+      setSortToast(`Imported ${importedMcqQuestions} MCQs into Practice Q-Bank!`);
     }
 
     onAddUpload({
@@ -1734,7 +1863,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     multiple
                     isBusy={fileReading}
                     busyLabel="Extracting queued file(s)..."
-                    title="Drop multiple PDF, DOCX, PPTX, TXT, or Image files here"
+                    title="Drop PDF, DOCX, PPTX, TXT, HTML/JSON MCQ Banks, or Image files here"
                     onFilesSelected={handleCourseFilesSelected}
                   />
 
@@ -1932,18 +2061,26 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     <>
                       <input
                         type="text"
-                        required
+                        required={!isCreatingNewCase}
                         value={upTitle}
                         onChange={(e) => setUpTitle(e.target.value)}
-                        placeholder="Title (e.g., Week 4 LOs or OSCE Guide)"
+                        placeholder={
+                          upKind === "mcq_bank"
+                            ? "MCQ Bank title (e.g., Sem 5 Anaemia Q-Bank)"
+                            : "Note title (or leave blank when creating an empty case folder)"
+                        }
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs"
                       />
                       <textarea
                         rows={4}
-                        required
+                        required={!isCreatingNewCase}
                         value={upContent}
                         onChange={(e) => setUpContent(e.target.value)}
-                        placeholder={`Paste ${getCourseMeta(upCourse, profile).shortTitle} lecture notes, learning objectives, cases, or guidelines...`}
+                        placeholder={
+                          upKind === "mcq_bank"
+                            ? "Paste formatted MCQs (Q1..., A., B., C., Answer: A) or drop an HTML/JSON/TXT bank above..."
+                            : `Paste ${getCourseMeta(upCourse, profile).shortTitle} lecture notes, learning objectives, cases, or guidelines...`
+                        }
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-dim)] bg-[var(--bg-surface)] text-xs leading-relaxed"
                       />
                     </>
@@ -1964,7 +2101,11 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                       disabled={
                         fileReading ||
                         (queuedFiles.length > 0 &&
-                          !queuedFiles.some((q) => q.status === "ready"))
+                          !queuedFiles.some((q) => q.status === "ready")) ||
+                        (queuedFiles.length === 0 &&
+                          !upTitle.trim() &&
+                          !upContent.trim() &&
+                          (!isCreatingNewCase || !newCaseTitle.trim()))
                       }
                       className="px-3.5 py-1.5 rounded-lg bg-[var(--color-accent)] text-white text-xs font-medium hover:brightness-110 disabled:opacity-50"
                     >
@@ -1974,6 +2115,8 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                               ? ""
                               : "s"
                           }`
+                        : isCreatingNewCase && newCaseTitle.trim() && !upTitle.trim() && !upContent.trim()
+                        ? "Create Case Folder"
                         : "Save to Vault"}
                     </button>
                   </div>
@@ -2815,7 +2958,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
           <div className="lg:col-span-7 space-y-5">
             {/* Course-Relevant Cases Card */}
             <div className="rounded-2xl border border-[var(--border-dim)] bg-[var(--bg-surface)] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-sm font-semibold">
                     {courseMeta.shortTitle} Cases
@@ -2827,9 +2970,28 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
                     Jump straight into Notebook Synthesis, Case-Tailored 3D Anatomy, or Histology Microscope
                   </p>
                 </div>
-                <span className="font-mono text-xs text-[var(--color-accent)]">
-                  {courseCases.length} linked
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-[var(--color-accent)]">
+                    {courseCases.length} linked
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUpCourse(activeCourse);
+                      if (termFilter !== "all") setUpTerm(termFilter);
+                      setIsCreatingNewCase(true);
+                      setUpCaseId("__new__");
+                      setShowUploadBox(true);
+                      window.setTimeout(() => {
+                        uploadFormRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                      }, 60);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent)] text-[11px] font-semibold hover:brightness-95 cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3 h-3" />
+                    New Case
+                  </button>
+                </div>
               </div>
 
               {courseCases.length === 0 ? (
@@ -3816,7 +3978,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
             termPeriod: upTerm,
             caseId: upCaseId || undefined,
             title: file.title,
-            content: file.content.slice(0, 40000),
+            content: file.content.slice(0, vaultId ? 6000 : 24000),
             vaultId,
             fileName: file.fileName,
             mimeType: file.mimeType,
@@ -3851,7 +4013,7 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
               termPeriod: upTerm,
               caseId: upCaseId || undefined,
               title: file.title,
-              content: file.content.slice(0, 40000),
+              content: file.content.slice(0, vaultId ? 6000 : 24000),
               vaultId,
               fileName: file.fileName,
               mimeType: file.mimeType,
@@ -3890,9 +4052,26 @@ export const CoursesHub: React.FC<CoursesHubProps> = ({
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="max-w-[280px] truncate">{sortToast}</span>
+          {lastImportedBankTitle && onOpenMcqBank && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = lastImportedBankTitle;
+                setSortToast(null);
+                setLastImportedBankTitle(null);
+                onOpenMcqBank(target, activeCourse);
+              }}
+              className="px-2 py-0.5 rounded-md bg-[var(--color-accent)] text-white text-[11px] font-semibold hover:brightness-110 whitespace-nowrap cursor-pointer"
+            >
+              Practice Q-Bank →
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setSortToast(null)}
+            onClick={() => {
+              setSortToast(null);
+              setLastImportedBankTitle(null);
+            }}
             className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />

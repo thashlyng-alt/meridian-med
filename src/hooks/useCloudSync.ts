@@ -4,6 +4,7 @@ import type { User } from "firebase/auth";
 import {
   CLOUD_SYNC_AVAILABLE,
   handleFirestoreError,
+  MAX_SYNC_PAYLOAD_CHARS,
   metaRef,
   OperationType,
   pullValueFromServer,
@@ -186,7 +187,27 @@ export function useCloudSync(items: SyncItem[]) {
       const item = itemsRef.current.find((i) => i.key === key);
       if (!item) return;
 
-      const json = getJson(key, item.value);
+      let json = getJson(key, item.value);
+      if (json.length > MAX_SYNC_PAYLOAD_CHARS && Array.isArray(item.value)) {
+        const compacted = item.value.map((entry: any) => {
+          if (!entry || typeof entry !== "object") return entry;
+          const copy = { ...entry };
+          if (typeof copy.content === "string" && copy.content.length > 3000) {
+            copy.content = copy.content.slice(0, copy.vaultId ? 2000 : 8000);
+          }
+          if (typeof copy.previewText === "string" && copy.previewText.length > 1500) {
+            copy.previewText = copy.previewText.slice(0, 1500);
+          }
+          if (Array.isArray(copy.bookmarks) && copy.bookmarks.length > 60) {
+            copy.bookmarks = copy.bookmarks.slice(0, 60);
+          }
+          return copy;
+        });
+        const candidateJson = JSON.stringify(compacted);
+        if (candidateJson.length <= MAX_SYNC_PAYLOAD_CHARS) {
+          json = candidateJson;
+        }
+      }
       const updatedAt = readMeta()[key] || Date.now();
       lastSyncedJson.current[key] = json;
 
